@@ -50,6 +50,14 @@ python3 gobbo_ricerca_battuta/test/funzioni_jsfx.py || fail=1
 say "== 3d. JSFX: nessuna variabile nuova che differisce solo per maiuscole (in EEL2 sono la stessa)"
 python3 gobbo_ricerca_battuta/test/maiuscole_jsfx.py || fail=1
 
+say "== 3e. JSFX: sviluppatore dichiarato (riga 'author: ZP Suite by Paolo Balestri', REAPER la mostra nel browser FX)"
+while IFS= read -r f; do
+  grep -qxE 'author: ZP Suite by Paolo Balestri\r?' "$f" || { say "MANCA author: $f"; fail=1; }
+done < <(git ls-files -co --exclude-standard 'ZP Voce/*.jsfx' 'ZP Master/*.jsfx' 'ZP Misura/*.jsfx' 'ZP Lab/*.jsfx' 'ZP Reverb/*.jsfx')
+
+say "== 3f. JSFX: anti-regressione DSP (Magic Voice LAB) e UI (tema/COPIA/INCOLLA)"
+python3 gobbo_ricerca_battuta/test/test_jsfx_antiregressione.py || fail=1
+
 say "== 4. Test della logica pura"
 for t in gobbo_ricerca_battuta/test/test_*.lua; do
   out=$(lua "$t" 2>&1); last=$(printf '%s\n' "$out" | tail -1)

@@ -1,6 +1,6 @@
 // @description ZP Spoken Finish
-// @version 3.10.2
-// @author Paolo Balestri
+// @version 3.10.2.1
+// @author ZP Suite by Paolo Balestri
 // @about
 //   Eccitatore e de-eccitatore armonico per voce parlata, podcast e doppiaggio.
 //   Controllo fine di armoniche pari, dispari, saturazione naturale e aria,
@@ -17,12 +17,14 @@
 //   Complete documentation: https://latocardioide.it/strumenti/ or click '?'
 // @license GPL-3.0-or-later
 // @changelog
+//   3.10.2.1: Sviluppatore dichiarato: ZP Suite by Paolo Balestri (riga author: letta da REAPER). DSP e grafica invariati.
 //   3.10.2: telemetria ZP Shared Bus v3 multi-istanza verso Master Pro (armoniche, VOG/body, aria, dynamic drive e livelli).
 //   Grafica zoomabile: allargando la finestra del plugin tutta l'interfaccia scala in proporzione (ZP Proportional Zoom Engine). Solo grafica: audio, parametri e preset invariati.
 //   Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suite (con il Cue Navigator acceso;
 //     altrimenti dice dove trovarla). Testi di aiuto in italiano o inglese secondo la lingua della Suite.
 //   Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.
 desc:ZP Spoken Finish - Voice Harmonic Exciter / De-Exciter · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
 options:gmem=ZPVoiceoverSharedBus
 tags: exciter utility harmonics harmonic paolo balestri lato cardioide voice tool VOG AIR
 //autror: Paolo Balestri · Lato Cardioide

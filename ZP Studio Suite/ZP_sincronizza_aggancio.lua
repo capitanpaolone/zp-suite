@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- ZP Sincronizza (ad aggancio): take marker -> tracce testo nascoste, una per traccia voce
 -- (helper della Suite: lo usano la finestra ZP Trascrizione e i Gobbi per "Segui i tagli")
@@ -88,6 +89,37 @@ function M.item_lines(item, markers)
     local len = (nxt - m.src) / rate
     if len < min_len then len = min_len end
     out[#out + 1] = { src = m.src, text = m.text, pos = item.pos + (m.src - s0) / rate, len = len }
+  end
+  return out
+end
+
+-- Unisce le ripetizioni consecutive di "battuta in corso" (carry = true) dello stesso marker
+-- sulla stessa traccia entro max_gap secondi: dopo molti tagli consecutivi su una stessa frase
+-- il gobbo mostrava la riga ripetuta "… testo" piu' volte di fila.
+function M.coalesce_carry(entries, max_gap)
+  max_gap = max_gap or 4.0
+  local sorted = {}
+  for i, e in ipairs(entries or {}) do
+    local copy = {}
+    for k, v in pairs(e) do copy[k] = v end
+    copy._idx = i
+    sorted[#sorted + 1] = copy
+  end
+  table.sort(sorted, function(a, b)
+    if a.pos ~= b.pos then return a.pos < b.pos end
+    return a._idx < b._idx
+  end)
+  local out, last_by_track = {}, {}
+  for _, e in ipairs(sorted) do
+    e._idx = nil
+    local last = last_by_track[e.track]
+    if e.carry == true and last and last.base_src ~= nil and last.base_src == e.base_src
+      and e.pos <= (last.pos + last.len) + max_gap then
+      last.len = math.max(last.len, (e.pos + e.len) - last.pos)
+    else
+      out[#out + 1] = e
+      last_by_track[e.track] = e
+    end
   end
   return out
 end
@@ -312,6 +344,15 @@ local function translations_for(fname)
   return out
 end
 
+local function is_track_muted(tr)
+  local cur = tr
+  while cur do
+    if reaper.GetMediaTrackInfo_Value(cur, "B_MUTE") >= 0.5 then return true end
+    cur = reaper.GetParentTrack and reaper.GetParentTrack(cur) or nil
+  end
+  return false
+end
+
 local function take_markers(take)
   local out = {}
   for j = 0, reaper.GetNumTakeMarkers(take) - 1 do
@@ -328,12 +369,13 @@ local wanted = {}
 local voices_needed = {}
 for t = 0, reaper.CountTracks(0) - 1 do
   local voice = reaper.GetTrack(0, t)
-  if not is_text_track(voice) then
+  if not is_text_track(voice) and not is_track_muted(voice) then
     for i = 0, reaper.CountTrackMediaItems(voice) - 1 do
       local it = reaper.GetTrackMediaItem(voice, i)
       local take = reaper.GetActiveTake(it)
       if take and reaper.GetMediaItemInfo_Value(it, "B_MUTE") == 0 and reaper.GetNumTakeMarkers(take) > 0 then
         local _, tguid = reaper.GetSetMediaItemTakeInfo_String(take, "GUID", "", false)
+        local _, src_kind = reaper.GetSetMediaItemTakeInfo_String(take, "P_EXT:ZP_SOURCE_KIND", "", false)
         local src = reaper.GetMediaItemTake_Source(take)
         local fname = src and reaper.GetMediaSourceFileName(src, "") or ""
         local lines = M.item_lines({
@@ -352,6 +394,9 @@ for t = 0, reaper.CountTracks(0) - 1 do
               key = M.make_key(tguid, l.src) .. (l.carry and "|c" or ""),
               srckey = M.make_srckey(fname, l.src) .. (l.carry and "|c" or ""),
               track = ttr, pos = l.pos, len = l.len, text = l.text,
+              carry = l.carry == true,
+              base_src = fname .. "|" .. string.format("%.3f", l.src),
+              source_kind = src_kind,
             }
           end
           -- traduzioni: stessa battuta, stesso posto, traccia della lingua
@@ -365,6 +410,9 @@ for t = 0, reaper.CountTracks(0) - 1 do
                   key = M.make_key(tguid, l.src) .. "|" .. tr.lang .. (l.carry and "|c" or ""),
                   srckey = M.make_srckey(fname, l.src) .. "|" .. tr.lang .. (l.carry and "|c" or ""),
                   track = ltr, pos = l.pos, len = l.len, text = (l.carry and M.CARRY_PREFIX or "") .. t,
+                  carry = l.carry == true,
+                  base_src = fname .. "|" .. string.format("%.3f", l.src) .. "|" .. tr.lang,
+                  source_kind = "srt",
                 }
               end
             end
@@ -374,6 +422,7 @@ for t = 0, reaper.CountTracks(0) - 1 do
     end
   end
 end
+wanted = M.coalesce_carry(wanted, 4.0)
 
 -- B) item testo gia' presenti (solo quelli con la nostra chiave)
 local existing = {}
@@ -401,6 +450,7 @@ local plan = M.plan(wanted, existing)
 -- modifica al progetto e non deve riempire la cronologia di Undo vuoti.
 local function differs(u)
   if u.move or u.rebind or u.unmute or u.set_text then return true end
+  if u.w.source_kind and u.w.source_kind ~= "" and item_s(u.e.id, "P_EXT:ZP_SOURCE_KIND") ~= u.w.source_kind then return true end
   return math.abs(reaper.GetMediaItemInfo_Value(u.e.id, "D_POSITION") - u.w.pos) > EPS
       or math.abs(reaper.GetMediaItemInfo_Value(u.e.id, "D_LENGTH") - u.w.len) > EPS
 end
@@ -436,6 +486,9 @@ for _, u in ipairs(plan.update) do
   if u.unmute then
     reaper.SetMediaItemInfo_Value(it, "B_MUTE", 0); set_item_s(it, "P_EXT:ZP_SYNC_ORPH", ""); changed = true
   end
+  if u.w.source_kind and u.w.source_kind ~= "" and item_s(it, "P_EXT:ZP_SOURCE_KIND") ~= u.w.source_kind then
+    set_item_s(it, "P_EXT:ZP_SOURCE_KIND", u.w.source_kind); changed = true
+  end
   if changed then n_upd = n_upd + 1 end
 end
 
@@ -447,6 +500,7 @@ for _, w in ipairs(plan.create) do
   set_item_s(it, "P_EXT:ZP_SYNC_KEY", w.key)
   set_item_s(it, "P_EXT:ZP_SYNC_SRCKEY", w.srckey)
   set_item_s(it, "P_EXT:ZP_SYNC_TEXT", w.text)
+  if w.source_kind and w.source_kind ~= "" then set_item_s(it, "P_EXT:ZP_SOURCE_KIND", w.source_kind) end
 end
 
 for _, e in ipairs(plan.delete) do

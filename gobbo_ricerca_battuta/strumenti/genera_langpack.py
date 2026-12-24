@@ -27,7 +27,7 @@ OUTPUT_PATH = BASE_DIR / "REAPER_Italiano" / "Italiano (ZP).ReaperLangPack"
 REAPACK_HEADER = """; @description Italiano (ZP) — traduzione italiana di REAPER 7.86, con le spiegazioni delle preferenze
 ; @noindex
 ; @version 2.6.7
-; @author Paolo Balestri (Lato Cardioide)
+; @author ZP Suite by Paolo Balestri
 ; @about
 ;   Language pack italiano di REAPER, parte della ZP Studio Suite.
 ;   Dopo l'installazione: REAPER > Options > Preferences > General > Language > Browse e scegli "Italiano (ZP)".

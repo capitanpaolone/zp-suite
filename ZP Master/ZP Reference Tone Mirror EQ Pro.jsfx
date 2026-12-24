@@ -1,6 +1,6 @@
 // @description ZP Reference Tone Mirror EQ Pro
-// @version 1.0.0
-// @author Paolo Balestri
+// @version 1.0.1
+// @author ZP Suite by Paolo Balestri
 // @license GPL-3.0-or-later
 // @about
 //   ### ZP Reference Tone Mirror EQ Pro
@@ -13,8 +13,10 @@
 //   Sviluppata su un'idea di Paolo Balestri · Lato Cardioide (latocardioide.it)
 //   Guida completa: ZP Studio Suite/help/index.html#plugin-mirror-eq
 // @changelog
+//   v1.0.1: Sviluppatore dichiarato: ZP Suite by Paolo Balestri (riga author: letta da REAPER). DSP e grafica invariati.
 //   v1.0.0: Interfaccia hardware ZP Suite completa (vista FULL senza slider nativi sovrapposti + vista JSFX per OSARA), grafico live della curva EQ a 31 bande, 3 pannelli con pomelli rotativi (Match & Shape, Tone & Harmonics, Level & Output), Debug Overlay spento di default. DSP e slider 1..109 invariati.
 desc:ZP Reference Tone Mirror EQ Pro · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
 options:gmem=ZPVoiceoverSharedBus gfx_hz=30
 // Autore: Paolo Balestri / Codex prototype
 // Versione: 0.062 true-capture + low-control + diag null hunter

@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- ZP Studio Suite for REAPER
 -- Pulsante della toolbar "ZP Colori". Cosa fa lo dice il nome di questo file

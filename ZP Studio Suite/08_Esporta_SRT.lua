@@ -401,6 +401,7 @@ local function open_export_settings_visual(tracks, on_done)
     reaper.SetProjExtState(0, "ZP_STUDIO_SUITE", "SRT08_dir", custom_out_dir)
   end
   local last_mouse_down = false
+  local open_proj = reaper.EnumProjects(-1)   -- tracce, regioni e destinazione sono di questo progetto
 
   gfx.init("ZP Studio Suite v1.0.5 - Export SRT", 760, 500)
   gfx.setfont(1, "Arial", 16)
@@ -408,6 +409,13 @@ local function open_export_settings_visual(tracks, on_done)
   local function loop()
     local ch = gfx.getchar()
     if ch < 0 or ch == 27 then gfx.quit() return end
+    -- Cambio di scheda progetto: i flussi testo elencati sono del progetto di prima: si chiude.
+    local cur_proj = reaper.EnumProjects(-1)
+    if cur_proj and cur_proj ~= open_proj then
+      gfx.quit()
+      reaper.ShowMessageBox("Hai cambiato progetto: Export SRT si e' chiuso senza esportare.\nRiaprilo dal progetto da esportare.", "ZP Export SRT", 0)
+      return
+    end
 
     local mouse_down = (gfx.mouse_cap & 1) == 1
     local clicked = mouse_down and not last_mouse_down
@@ -613,16 +621,34 @@ local function run_export(sub_track, sub_track_name, mode, visual_out_dir)
     end
   end
 
-  reaper.ShowMessageBox(
-    "Export SRT completato.\n\nModo: " .. label_for_mode(mode) ..
-    "\nFlusso testi: " .. (sub_track_name or SUBTITLE_TRACK_NAME) ..
-    "\nBlocchi trovati: " .. #ranges ..
-    "\nSRT esportati: " .. exported ..
-    "\nBlocchi senza export/errori: " .. skipped ..
-    "\n\nCartella:\n" .. out_dir,
-    "ZP Studio Suite",
-    0
-  )
+  local _u08_ok, _ZP_UI08 = pcall(dofile, SCRIPT_DIR .. "/ZP_UI.lua")
+  if _u08_ok and _ZP_UI08 and _ZP_UI08.show_scrollable_dialog then
+    _ZP_UI08.show_scrollable_dialog({
+      title    = "ZP Studio Suite — Export SRT completato",
+      subtitle = "Esportazione completata.",
+      badge    = string.format("%d SRT", exported),
+      rows     = {
+        { idx = "1", left = "Modo",                       right = label_for_mode(mode),                   right_tone = "blue" },
+        { idx = "2", left = "Flusso testi",               right = sub_track_name or SUBTITLE_TRACK_NAME,  right_tone = "blue" },
+        { idx = "3", left = "Blocchi trovati",            right = tostring(#ranges),                      right_tone = "blue" },
+        { idx = "4", left = "SRT esportati",              right = tostring(exported),                     right_tone = "green" },
+        { idx = "5", left = "Blocchi senza export/errori",right = tostring(skipped),                      right_tone = skipped > 0 and "amber" or "green" },
+        { idx = "→", left = "Cartella",                   right = tostring(out_dir),                      right_tone = "blue" },
+      },
+      buttons  = { { id = "ok", label = "Chiudi", style = "green" } },
+    })
+  else
+    reaper.ShowMessageBox(
+      "Export SRT completato.\n\nModo: " .. label_for_mode(mode) ..
+      "\nFlusso testi: " .. (sub_track_name or SUBTITLE_TRACK_NAME) ..
+      "\nBlocchi trovati: " .. #ranges ..
+      "\nSRT esportati: " .. exported ..
+      "\nBlocchi senza export/errori: " .. skipped ..
+      "\n\nCartella:\n" .. out_dir,
+      "ZP Studio Suite",
+      0
+    )
+  end
 end
 
 local function main()

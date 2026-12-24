@@ -50,8 +50,12 @@ check("icona di serie tenuta, mancante -> riserva ZP, azione nativa col suo nume
   and t8:find("item_3=50125 Video", 1, true) and t8:find("icon_3=toolbar_video_screen.png", 1, true))
 local full = M.menu_text(M.LAYOUT, setmetatable({}, { __index = function() return "_RSx" end }), nil, function(n) return M.STOCK[n] end)
 local nitems = select(2, full:gsub("\nitem_", ""))
-check("layout completo con ZP Consolidate, Montaggio Parlato, Render & Copy e ZP Remote (29 voci)", nitems == 29 and full:find("item_20=50125", 1, true)
-  and full:find("item_21=42653", 1, true) and full:find("icon_1=ZP_tb_17_Regioni_Item.png", 1, true) and full:find("ZP_tb_23_Catena_FX.png", 1, true))
+check("layout 2026-12-22: 18 pulsanti + 6 separatori, Actor/Note e comandi Video spostati in ZP Strumenti",
+  nitems == 24 and not full:find("item_17=50125", 1, true) and not full:find("42653", 1, true)
+  and not full:find("Actor / Note", 1, true) and not full:find("50125", 1, true)
+  and full:find("icon_1=ZP_tb_17_Regioni_Item.png", 1, true) and full:find("ZP De-Breath", 1, true) and full:find("ZP Strumenti", 1, true)
+  and not full:find("Chain Builder", 1, true) and not full:find("Probe Guard", 1, true)
+  and not full:find("Set Comandi", 1, true) and not full:find("Montaggio Parlato", 1, true))
 -- scrittura diretta in reaper-menu.ini
 local ini = "[Main toolbar]\nitem_0=40001\n\n[Floating toolbar 1]\nitem_0=1 A\n\n[Floating toolbar 3]\nitem_0=2 B\ntitle=Mia\n\n[MIDI piano roll]\nitem_0=5\n"
 check("slot: primo libero fra 1 e 16", M.pick_slot(ini) == 2)
@@ -64,15 +68,26 @@ check("slot: titolo simile non vale", M.pick_slot("[Floating toolbar 1]\nitem_0=
 -- icone B (2026-10-08): se ci sono si usano, altrimenti restano quelle di prima (anche per le azioni native)
 local withB = M.menu_text(M.LAYOUT, setmetatable({}, { __index = function() return "_RSx" end }), nil, function() return true end)
 check("icone B quando sono installate", withB:find("icon_0=ZP_tbB_18_Project_Viewer.png", 1, true)
-  and withB:find("icon_2=ZP_tbB_37_Consolidate.png", 1, true)
-  and withB:find("icon_6=ZP_tbB_36_Montaggio_Parlato.png", 1, true)
-  and withB:find("icon_20=ZP_tbB_Video.png", 1, true) and withB:find("icon_28=ZP_tbB_00_Help.png", 1, true)
-  and withB:find("icon_24=ZP_tbB_35_Colori.png", 1, true) and withB:find("icon_25=ZP_tbB_34_Set_Comandi.png", 1, true)
-  and withB:find("icon_26=ZP_RenderCopy.png", 1, true) and withB:find("icon_27=ZP_Remote_Crea_Pacchetto.png", 1, true)
-  and withB:find("ZP_tb_25_SOLO_Recorder.png", 1, true))
-check("senza icone B: azione nativa usa la sua riserva", full:find("icon_2=toolbar_color_load_disk.png", 1, true) ~= nil
-  and full:find("icon_20=toolbar_video_screen.png", 1, true) ~= nil
-  and full:find("icon_21=ZP_tb_Importa_SRT_1_video.png", 1, true) ~= nil)
+  and withB:find("icon_4=ZP_tbB_02_Gobbo_Verticale.png", 1, true)
+  and withB:find("icon_8=ZP_tbB_41_DeBreath.png", 1, true)
+  and withB:find("icon_10=ZP_tb_25_SOLO_Recorder.png", 1, true)
+  and withB:find("icon_17=ZP_Remote_Crea_Pacchetto.png", 1, true) and withB:find("icon_19=ZP_RenderCopy.png", 1, true)
+  and withB:find("icon_20=ZP_tbB_37_Consolidate.png", 1, true)
+  and withB:find("icon_21=ZP_tbB_43_Strumenti.png", 1, true) and withB:find("icon_22=ZP_tbB_35_Colori.png", 1, true)
+  and withB:find("icon_23=ZP_tbB_00_Help.png", 1, true))
+check("senza icone B: riserva usata per Consolidate", full:find("icon_20=toolbar_color_load_disk.png", 1, true) ~= nil)
+-- ogni icona B della toolbar esiste nel pacchetto (Montaggio Parlato ne era senza fino al 2026-12-15)
+for _, e in ipairs(M.LAYOUT) do
+  if e ~= "-" then
+    local icon = e.cmd and e[2] or e[3]
+    local fh = io.open("ZP Studio Suite/icons/" .. icon, "rb")
+    local fh2 = io.open("ZP Studio Suite/icons/200/" .. icon, "rb")
+    -- le icone B hanno anche la versione 200%; SOLO Recorder ha ancora la sua icona storica senza
+    check("icona nel pacchetto: " .. icon, fh ~= nil and (fh2 ~= nil or not icon:find("^ZP_tbB_")))
+    if fh then fh:close() end
+    if fh2 then fh2:close() end
+  end
+end
 local sec = "[Floating toolbar 2]\nitem_0=_RS1 X\ntitle=ZP Studio Suite\n"
 local w1 = M.put_section(ini, sec)
 check("sezione nuova in coda, il resto intatto", w1:sub(1, #ini) == ini and w1:find("[Floating toolbar 2]", 1, true))

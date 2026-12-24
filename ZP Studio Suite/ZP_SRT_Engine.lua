@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- ZP Studio Suite for REAPER
 -- ZP_SRT_Engine.lua: motore unificato per sottotitoli SRT / WebVTT / Excel (.xlsx)
@@ -698,6 +699,10 @@ local function ZP_XLSX()  return mod("ZP_Xlsx_Copione.lua") end
 local function ZP_REG()   return mod("ZP_SRT_Progetto.lua") end
 
 local function native_color(hex)
+  if type(hex) == "string" then
+    hex = tonumber((hex:gsub("^#", "")), 16) or 0
+  end
+  hex = math.floor(tonumber(hex) or 0)
   local r = (hex >> 16) & 0xFF
   local g = (hex >> 8) & 0xFF
   local b = hex & 0xFF
@@ -808,7 +813,7 @@ end
 function M.setup_subtitle_track(track)
   if not track then return end
   reaper.SetMediaTrackInfo_Value(track, "B_FREEMODE", 1)
-  reaper.SetMediaTrackInfo_Value(track, "I_FREEMODE", 1)
+  reaper.SetMediaTrackInfo_Value(track, "I_FREEMODE", 2)
   if reaper.GetMediaTrackInfo_Value(track, "I_HEIGHTOVERRIDE") < 80 then
     reaper.SetMediaTrackInfo_Value(track, "I_HEIGHTOVERRIDE", 110)
   end
@@ -907,6 +912,26 @@ function M.collect_video_items(selected_only)
   return videos
 end
 
+function M.collect_selected_audio_items()
+  local items = {}
+  for i = 0, reaper.CountSelectedMediaItems(0) - 1 do
+    local item = reaper.GetSelectedMediaItem(0, i)
+    if reaper.GetMediaItemNumTakes(item) > 0 then
+      local path = item_source_path(item)
+      if path ~= "" and not M.is_video_file(path) then
+        local pos = reaper.GetMediaItemInfo_Value(item, "D_POSITION")
+        local len = reaper.GetMediaItemInfo_Value(item, "D_LENGTH")
+        items[#items + 1] = {
+          item = item, path = path, base = M.stem(path),
+          start_pos = pos, len = len, end_pos = pos + len
+        }
+      end
+    end
+  end
+  table.sort(items, function(a, b) return a.start_pos < b.start_pos end)
+  return items
+end
+
 function M.collect_regions()
   local regions = {}
   local _, num_markers, num_regions = reaper.CountProjectMarkers(0)
@@ -925,10 +950,17 @@ function M.collect_regions()
   return regions
 end
 
--- Regione "attiva": prima quella scelta con doppio clic (REAPER ne fa la selezione temporale, che coincide
--- con i bordi della regione), altrimenti quella sotto la playhead.
+-- Regione "attiva": prima quella sotto la playhead/cursore di modifica (cosi' una vecchia
+-- Time Selection non blocca mai la regione); se il cursore e' fuori da ogni regione, usa
+-- la selezione temporale se coincide con i bordi di una regione (doppio clic su regione).
 function M.region_at_cursor(regions)
   regions = regions or M.collect_regions()
+  local cur = reaper.GetCursorPosition()
+  for _, r in ipairs(regions) do
+    if cur >= r.start_pos - 0.0001 and cur <= r.end_pos + 0.0001 then
+      return r
+    end
+  end
   if reaper.GetSet_LoopTimeRange then
     local ts, te = reaper.GetSet_LoopTimeRange(false, false, 0, 0, false)
     if ts and te and te - ts > 0.01 then
@@ -939,12 +971,6 @@ function M.region_at_cursor(regions)
       end
     end
   end
-  local cur = reaper.GetCursorPosition()
-  for _, r in ipairs(regions) do
-    if cur >= r.start_pos - 0.0001 and cur <= r.end_pos + 0.0001 then
-      return r
-    end
-  end
   return nil
 end
 
@@ -953,7 +979,7 @@ function M.collect_text_items_on_track(track, start_pos, end_pos)
   if not track then return list end
   for i = 0, reaper.CountTrackMediaItems(track) - 1 do
     local item = reaper.GetTrackMediaItem(track, i)
-    if reaper.GetMediaItemNumTakes(item) == 0 then
+    if reaper.GetMediaItemNumTakes(item) == 0 and reaper.GetMediaItemInfo_Value(item, "B_MUTE") < 0.5 then
       local pos = reaper.GetMediaItemInfo_Value(item, "D_POSITION")
       local len = reaper.GetMediaItemInfo_Value(item, "D_LENGTH")
       local finish = pos + len
@@ -1131,6 +1157,61 @@ function M.choose_video_file(initial_dir)
   return M.trim(path)
 end
 
+local function is_abs_path(p)
+  p = tostring(p or "")
+  return p:sub(1, 1) == "/" or p:match("^[A-Za-z]:[/\\]") ~= nil
+end
+
+local function parse_js_multi_files(raw)
+  local parts = {}
+  for part in (tostring(raw or "") .. "\0"):gmatch("([^\0]*)\0") do
+    if part ~= "" then parts[#parts + 1] = part end
+  end
+  local files = {}
+  if #parts == 1 then
+    files[1] = parts[1]
+  elseif #parts > 1 then
+    -- Su macOS/Linux (e alcune versioni di js_ReaScriptAPI) ogni elemento e' gia' un percorso completo.
+    -- Su Windows (stile GetOpenFileName) parts[1] e' la cartella e parts[2..N] sono i soli nomi file.
+    if is_abs_path(parts[2]) then
+      for i = 1, #parts do
+        files[#files + 1] = parts[i]
+      end
+    else
+      local dir = parts[1]:gsub("[/\\]+$", "")
+      for i = 2, #parts do
+        files[#files + 1] = dir .. sep .. parts[i]
+      end
+    end
+  end
+  return files
+end
+
+local function natural_sort_key(s)
+  return tostring(s or ""):lower():gsub("(%d+)", function(d)
+    return string.format("%010d", tonumber(d) or 0)
+  end)
+end
+
+function M.choose_video_files_multi(initial_dir, title)
+  local def = initial_dir or M.default_dir()
+  if reaper.JS_Dialog_BrowseForOpenFiles then
+    local rv, raw = reaper.JS_Dialog_BrowseForOpenFiles(
+      title or "Scegli uno o piu' video o audio (Shift+Click per selezione multipla)",
+      def,
+      "",
+      "Video e Audio (*.mp4;*.mov;*.mkv;*.m4v;*.avi;*.webm;*.mp3;*.wav;*.m4a;*.flac;*.aif;*.aiff;*.ogg)\0*.mp4;*.mov;*.mkv;*.m4v;*.avi;*.webm;*.mp3;*.wav;*.m4a;*.flac;*.aif;*.aiff;*.ogg\0Tutti i file (*.*)\0*.*\0",
+      true
+    )
+    if rv ~= 1 or not raw or raw == "" then return nil end
+    local files = parse_js_multi_files(raw)
+    table.sort(files, function(a, b) return natural_sort_key(M.basename(a)) < natural_sort_key(M.basename(b)) end)
+    return files
+  end
+  local single = M.choose_video_file(def)
+  return single and { single } or nil
+end
+
 function M.choose_subtitle_file(initial_dir, title)
   local ok, path = reaper.GetUserFileNameForRead(
     (initial_dir or M.default_dir()) .. sep,
@@ -1142,6 +1223,103 @@ function M.choose_subtitle_file(initial_dir, title)
   local resolved, err = ZP_XLSX().resolve_choice(path, reaper, SCRIPT_DIR)
   if not resolved then return nil, err end
   return resolved, nil
+end
+
+-- Selezione multipla di file SRT/VTT/XLSX in una sola finestra (js_ReaScriptAPI) con ordine naturale per nome.
+function M.choose_subtitle_files_multi(initial_dir, title)
+  local def = initial_dir or M.default_dir()
+  if reaper.JS_Dialog_BrowseForOpenFiles then
+    local rv, raw = reaper.JS_Dialog_BrowseForOpenFiles(
+      title or "Seleziona uno o piu' file SRT / VTT / XLSX (Shift+Click per selezione multipla)",
+      def,
+      "",
+      "Sottotitoli (*.srt;*.vtt;*.xlsx)\0*.srt;*.vtt;*.xlsx\0Tutti i file (*.*)\0*.*\0",
+      true
+    )
+    if rv ~= 1 or not raw or raw == "" then return nil, nil end
+    local files = parse_js_multi_files(raw)
+    table.sort(files, function(a, b)
+      return natural_sort_key(M.basename(a)) < natural_sort_key(M.basename(b))
+    end)
+    return files, nil
+  end
+  local single, err = M.choose_subtitle_file(def, title)
+  if not single then return nil, err end
+  return { single }, nil
+end
+
+-- Estrae chiave di abbinamento da nome file: prima parola alfabetica o prima serie numerica
+function M.name_prefix_key(path_or_name)
+  local s = M.stem(M.basename(tostring(path_or_name or ""))):lower()
+  local tok = s:match("^%s*([%w]+)")
+  return tok or s
+end
+
+-- Abbina una lista di file (SRT/VTT/XLSX) a una lista di target (video/regioni):
+--   1) corrispondenza stem esatto o stem target prefisso del file (es. Cause-720p <-> Cause-720p_it.vtt)
+--   2) corrispondenza prima parola / prima serie numerica (name_prefix_key)
+--   3) fallback in ordine di lista per eventuali rimanenti
+function M.match_files_to_targets(targets, files)
+  local pairs_out = {}
+  local used_f = {}
+  local matched_t = {}
+
+  local function t_stem(t)
+    return M.stem(M.basename(t.label or t.source_id or "")):lower()
+  end
+
+  -- Pass 1: stem esatto o target-stem prefisso del file-stem (o viceversa)
+  for ti, t in ipairs(targets) do
+    local ts = t_stem(t)
+    if ts ~= "" then
+      for fi, f in ipairs(files) do
+        if not used_f[fi] then
+          local fs = M.stem(M.basename(f)):lower()
+          if fs == ts or fs:sub(1, #ts) == ts or ts:sub(1, #fs) == fs then
+            matched_t[ti] = fi
+            used_f[fi] = true
+            break
+          end
+        end
+      end
+    end
+  end
+
+  -- Pass 2: corrispondenza prima parola / prima serie numerica
+  for ti, t in ipairs(targets) do
+    if not matched_t[ti] then
+      local tk = M.name_prefix_key(t.label or t.source_id or "")
+      if tk ~= "" then
+        for fi, f in ipairs(files) do
+          if not used_f[fi] and M.name_prefix_key(f) == tk then
+            matched_t[ti] = fi
+            used_f[fi] = true
+            break
+          end
+        end
+      end
+    end
+  end
+
+  -- Pass 3: fallback in ordine naturale per i rimanenti
+  local next_f = 1
+  for ti = 1, #targets do
+    if not matched_t[ti] then
+      while next_f <= #files and used_f[next_f] do next_f = next_f + 1 end
+      if next_f <= #files then
+        matched_t[ti] = next_f
+        used_f[next_f] = true
+      end
+    end
+  end
+
+  for ti, t in ipairs(targets) do
+    local fi = matched_t[ti]
+    if fi then
+      pairs_out[#pairs_out + 1] = { target = t, file = files[fi] }
+    end
+  end
+  return pairs_out
 end
 
 function M.choose_folder(initial_dir, title)
@@ -1181,6 +1359,27 @@ function M.find_sidecar_subtitle(video_path)
   for _, ext in ipairs({ ".srt", ".vtt", ".SRT", ".VTT" }) do
     local p = dir .. sep .. base .. ext
     if M.file_exists(p) then return p end
+  end
+  -- Fallback: cerca nella stessa cartella un .srt/.vtt che inizia con lo stesso stem (es. Video_it.vtt)
+  if reaper and reaper.EnumerateFiles then
+    local base_l = base:lower()
+    local pref_k = M.name_prefix_key(base)
+    local pref_hit = nil
+    local i = 0
+    while true do
+      local fn = reaper.EnumerateFiles(dir, i)
+      if not fn then break end
+      if M.is_subtitle_file(fn) then
+        local st_l = M.stem(fn):lower()
+        if st_l:sub(1, #base_l) == base_l then
+          return dir .. sep .. fn
+        elseif (not pref_hit) and pref_k ~= "" and #pref_k >= 3 and M.name_prefix_key(fn) == pref_k then
+          pref_hit = dir .. sep .. fn
+        end
+      end
+      i = i + 1
+    end
+    if pref_hit then return pref_hit end
   end
   return nil
 end
@@ -1230,7 +1429,7 @@ function M.backup_and_clear_range(track, start_pos, end_pos, make_backup)
   local to_remove = {}
   for i = 0, reaper.CountTrackMediaItems(track) - 1 do
     local item = reaper.GetTrackMediaItem(track, i)
-    if reaper.GetMediaItemNumTakes(item) == 0 then
+    if reaper.GetMediaItemNumTakes(item) == 0 and reaper.GetMediaItemInfo_Value(item, "B_MUTE") < 0.5 then
       local pos = reaper.GetMediaItemInfo_Value(item, "D_POSITION")
       local len = reaper.GetMediaItemInfo_Value(item, "D_LENGTH")
       local mid = pos + len * 0.5
@@ -1287,6 +1486,11 @@ local function register_srt_if_saved(source_id, srt_path, lang, kind, copy_to_me
   return srt_path, false, err
 end
 
+function M.copy_and_register_srt(srt_path, source_id, kind)
+  local stored, copied = register_srt_if_saved(source_id, srt_path, "", kind or "importazione", true)
+  return stored, copied
+end
+
 ---------------------------------------------------------------------------
 -- 10. TAB 1 · CARICA (VIDEO + SRT, SOLO VIDEO, SOLO SRT, CARTELLA BATCH)
 ---------------------------------------------------------------------------
@@ -1331,12 +1535,16 @@ function M.resolve_anchor(pos_mode)
   if pos_mode == "selected_video" then
     local vids = M.collect_video_items(true)
     if #vids > 0 then return vids[1].start_pos, "video", vids[1].base end
+    local auds = M.collect_selected_audio_items()
+    if #auds > 0 then return auds[1].start_pos, "audio", auds[1].base end
   end
   if pos_mode == "auto" then
     local reg = M.region_at_cursor()
     if reg then return reg.start_pos, "region", reg.name end
     local vids = M.collect_video_items(true)
     if #vids > 0 then return vids[1].start_pos, "video", vids[1].base end
+    local auds = M.collect_selected_audio_items()
+    if #auds > 0 then return auds[1].start_pos, "audio", auds[1].base end
   end
   return reaper.GetCursorPosition(), "playhead", nil
 end
@@ -1517,6 +1725,489 @@ end
 -- 11. TAB 2 · SOSTITUISCI & LINGUE (CON BACKUP PULITO SU TRACCIA BKP)
 ---------------------------------------------------------------------------
 
+local function short_name(s, max_len)
+  s = tostring(s or "")
+  max_len = max_len or 36
+  if #s <= max_len then return s end
+  local head = math.floor(max_len * 0.62)
+  local tail = max_len - head - 1
+  return s:sub(1, head) .. "…" .. s:sub(-tail)
+end
+
+local function format_preview_list(lines, max_head, max_tail)
+  max_head = max_head or 6
+  max_tail = max_tail or 2
+  local n = #(lines or {})
+  if n <= (max_head + max_tail + 1) then
+    return table.concat(lines, "\n")
+  end
+  local out = {}
+  for i = 1, max_head do out[#out + 1] = lines[i] end
+  local hidden = n - max_head - max_tail
+  out[#out + 1] = string.format("  … e altri %d file …", hidden)
+  for i = n - max_tail + 1, n do out[#out + 1] = lines[i] end
+  return table.concat(out, "\n")
+end
+
+-- Importa 1 o N video/audio (Shift+Click) in timeline; se trova .srt/.vtt corrispondenti accanto (anche per prefisso),
+-- propone di abbinarli subito con 1 sola conferma.
+function M.import_videos_smart(opts)
+  opts = opts or {}
+  local files = M.choose_video_files_multi(opts.initial_dir or M.default_dir())
+  if not files or #files == 0 then return nil, nil end
+
+  local sidecars = {}
+  local sc_count = 0
+  for i, vp in ipairs(files) do
+    local sc = M.find_sidecar_subtitle(vp)
+    if sc then sidecars[i] = sc; sc_count = sc_count + 1 end
+  end
+
+  local has_any_video = false
+  for _, vp in ipairs(files) do
+    if M.is_video_file(vp) then has_any_video = true; break end
+  end
+  local start_pos = M.resolve_anchor(opts.pos_mode or "auto")
+  local gap = tonumber(opts.batch_gap) or 5.0
+  local target_track_name = M.trim(opts.track_name) ~= "" and M.trim(opts.track_name) or M.SUBTITLE_TRACK_NAME
+  local media_track_name = has_any_video and M.VIDEO_TRACK_NAME or "AUDIO REF"
+
+  local rgn_note = (opts.create_region ~= false) and ", con regioni" or ""
+  local function execute_media_import(load_sc)
+    reaper.Undo_BeginBlock()
+    reaper.PreventUIRefresh(1)
+    local vtrack = has_any_video
+      and M.get_or_create_plain_track(M.VIDEO_TRACK_NAME, M.COLOR_VIDEO, 0)
+      or  M.get_or_create_plain_track("AUDIO REF", 0x2E5A6B, 0)
+    local strack = load_sc and M.get_or_create_subtitle_track(target_track_name) or nil
+    if opts.create_vox_track then
+      M.get_or_create_plain_track(M.VOX_TRACK_NAME, M.COLOR_VOX, 2)
+    end
+
+    local cur_pos = start_pos
+    local tot_cues, tot_abs, tot_ov, loaded_srts, loaded_media = 0, 0, 0, 0, 0
+    local failed_files = {}
+    for i, vp in ipairs(files) do
+      local src = reaper.PCM_Source_CreateFromFile(vp)
+      local vlen = 0
+      if src then
+        vlen = reaper.GetMediaSourceLength(src) or 0
+        if vlen > 0.01 then
+          local it = reaper.AddMediaItemToTrack(vtrack)
+          reaper.SetMediaItemInfo_Value(it, "D_POSITION", cur_pos)
+          reaper.SetMediaItemInfo_Value(it, "D_LENGTH", vlen)
+          local tk = reaper.AddTakeToMediaItem(it)
+          reaper.SetMediaItemTake_Source(tk, src)
+          reaper.GetSetMediaItemTakeInfo_String(tk, "P_NAME", M.stem(vp), true)
+          reaper.UpdateItemInProject(it)
+          loaded_media = loaded_media + 1
+        else
+          failed_files[#failed_files + 1] = M.basename(vp)
+        end
+      else
+        failed_files[#failed_files + 1] = M.basename(vp)
+      end
+      if vlen > 0.01 then
+        if opts.create_region ~= false then
+          reaper.AddProjectMarker2(0, true, cur_pos, cur_pos + vlen, M.stem(vp), -1, 0)
+        end
+        if load_sc and sidecars[i] and strack then
+          local cues, resolved, abs = M.load_cues_from_file(sidecars[i], opts.coalesce_opts)
+          if cues and #cues > 0 then
+            local srt_final = resolved
+            if opts.copy_to_media ~= false then
+              srt_final = M.copy_and_register_srt(resolved, vp, target_track_name) or resolved
+            end
+            local w, ov = M.write_cues_to_track(strack, cues, cur_pos, opts.overlap_mode or "lane", srt_final)
+            tot_cues = tot_cues + (w or 0)
+            tot_abs = tot_abs + (abs or 0)
+            tot_ov = tot_ov + (ov or 0)
+            loaded_srts = loaded_srts + 1
+          end
+        end
+        cur_pos = cur_pos + vlen + gap
+      end
+    end
+
+    reaper.PreventUIRefresh(-1)
+    if reaper.TrackList_AdjustWindows then reaper.TrackList_AdjustWindows(false) end
+    reaper.UpdateArrange()
+    reaper.Main_OnCommand(40047, 0) -- Peaks: Build any missing peaks
+    reaper.Undo_EndBlock(string.format("ZP SRT: importa %d file media", loaded_media), -1)
+
+    if loaded_media == 0 and #failed_files > 0 then
+      return nil, "REAPER non e' riuscito a leggere i file selezionati: " .. table.concat(failed_files, ", ")
+    end
+    return { videos = loaded_media, srts = loaded_srts, cues = tot_cues, absorbed = tot_abs, overlaps = tot_ov }, nil
+  end
+
+  -- Finestra modale scrollabile dentro ZP SRT (se chiamata dalla GUI)
+  if opts.on_preview then
+    local rows = {}
+    for i, vp in ipairs(files) do
+      rows[#rows + 1] = {
+        idx        = i,
+        left       = M.basename(vp),
+        right      = sidecars[i] and ("+ " .. M.basename(sidecars[i])) or "(nessun .srt/.vtt accanto)",
+        right_tone = sidecars[i] and "green" or "amber",
+      }
+    end
+    local buttons = sc_count > 0 and {
+      { id = "cancel", label = "Annulla", style = "default" },
+      { id = "media",  label = "Solo media", style = "blue" },
+      { id = "both",   label = "Carica media + sottotitoli", style = "green" },
+    } or {
+      { id = "cancel", label = "Annulla", style = "default" },
+      { id = "media",  label = "Carica in timeline", style = "green" },
+    }
+    local subtitle = sc_count > 0
+      and string.format("Caricare %d file su «%s» (da %s, stacco %.0fs%s) + %d sottotitoli trovati?",
+          #files, media_track_name, M.format_time(start_pos), gap, rgn_note, sc_count)
+      or  string.format("Caricare %d file su «%s» (da %s, stacco %.0fs%s)? Nessun .srt/.vtt nella stessa cartella: potrai abbinarli subito dopo.",
+          #files, media_track_name, M.format_time(start_pos), gap, rgn_note)
+    opts.on_preview({
+      title    = "ZP SRT — Anteprima caricamento",
+      subtitle = subtitle,
+      rows     = rows,
+      buttons  = buttons,
+      on_choice = function(cid)
+        if cid == "cancel" then return end
+        local res, err = execute_media_import(cid == "both")
+        if opts.on_done then opts.on_done(res, err) end
+      end
+    })
+    return nil, nil
+  end
+
+  -- Fallback compatto ShowMessageBox (chiamate senza GUI)
+  local preview = {}
+  for i, vp in ipairs(files) do
+    local sc_tag = sidecars[i] and ("  +  " .. short_name(M.basename(sidecars[i]), 28)) or ""
+    preview[#preview + 1] = string.format("  %d. %s%s", i, short_name(M.basename(vp), 32), sc_tag)
+  end
+  local preview_str = format_preview_list(preview, 6, 2)
+  local load_sc = false
+  if sc_count > 0 then
+    local q = string.format(
+      "Caricare %d file su «%s» (da %s, stacco %.0fs%s) + %d sottotitoli trovati?\n\n%s\n\nSì = carica media + sottotitoli\nNo = carica solo i media\nAnnulla = non fare nulla",
+      #files, media_track_name, M.format_time(start_pos), gap, rgn_note, sc_count, preview_str
+    )
+    local ans = reaper.ShowMessageBox(q, "ZP SRT — Anteprima caricamento", 3)
+    if ans == 2 then return nil, nil end
+    load_sc = (ans == 6)
+  else
+    local q = string.format(
+      "Caricare %d file su «%s» (da %s, stacco %.0fs%s)?\n(Nessun .srt/.vtt nella stessa cartella: potrai abbinarli subito dopo con «Aggiungi Sottotitoli».)\n\n%s",
+      #files, media_track_name, M.format_time(start_pos), gap, rgn_note, preview_str
+    )
+    if reaper.ShowMessageBox(q, "ZP SRT — Anteprima caricamento", 1) ~= 1 then
+      return nil, nil
+    end
+  end
+  return execute_media_import(load_sc)
+end
+
+local function cues_max_end(cues)
+  local m = 0.0
+  for _, c in ipairs(cues or {}) do
+    local ce = tonumber(c.end_pos) or 0.0
+    if ce > m then m = ce end
+  end
+  return m
+end
+
+local function has_region_near(regions, s, e)
+  for _, r in ipairs(regions or {}) do
+    if math.abs(r.start_pos - s) < 0.05 and math.abs(r.end_pos - e) < 0.25 then
+      return true
+    end
+  end
+  return false
+end
+
+-- Unico ingresso smart per 1 o N file SRT/VTT/XLSX (Shift+Click):
+--   * 1 file -> usa il punto scelto (pos_mode: Auto / Playhead / Video o Audio selezionato / 00:00 / Coda)
+--     e crea la regione col nome del file/media se "Crea regione" e' attivo.
+--   * N file (>1) -> abbina per prefisso/prima parola (fallback ordine) a:
+--     video selezionati -> audio selezionati (MP3/WAV) -> regioni -> video del progetto;
+--     se non c'e' nulla in timeline, li posiziona in sequenza con stacco batch e crea una regione per ciascun file.
+function M.import_subtitles_smart(opts)
+  opts = opts or {}
+  local sel_vids = M.collect_video_items(true)
+  local sel_auds = (#sel_vids == 0) and M.collect_selected_audio_items() or {}
+  local init_dir = (#sel_vids > 0 and M.dirname(sel_vids[1].path))
+    or (#sel_auds > 0 and M.dirname(sel_auds[1].path))
+    or M.default_dir()
+  local files, ferr = M.choose_subtitle_files_multi(
+    init_dir,
+    "Seleziona 1 o piu' file SRT / VTT / Excel (Shift+Click per multipli)"
+  )
+  if not files or #files == 0 then
+    if ferr then return nil, ferr end
+    return nil, nil
+  end
+
+  local target_track_name = M.trim(opts.track_name) ~= "" and M.trim(opts.track_name) or M.SUBTITLE_TRACK_NAME
+  local existing_regs = M.collect_regions()
+
+  -- Caso 1 singolo file: posiziona esattamente dove scelto da pos_mode (+ regione opzionale)
+  if #files == 1 then
+    local cues, resolved, absorbed = M.load_cues_from_file(files[1], opts.coalesce_opts)
+    if not cues then return nil, tostring(resolved) end
+    local anchor, anchor_kind, anchor_name = M.resolve_anchor(opts.pos_mode or "auto")
+    reaper.Undo_BeginBlock()
+    reaper.PreventUIRefresh(1)
+    local track = M.get_or_create_subtitle_track(target_track_name)
+    local srt_final = resolved
+    local copied_media = false
+    if opts.copy_to_media ~= false then
+      local c = M.copy_and_register_srt(resolved, anchor_name or resolved, target_track_name)
+      if c then srt_final = c; copied_media = true end
+    end
+    local written, ov = M.write_cues_to_track(track, cues, anchor, opts.overlap_mode or "lane", srt_final)
+    local regions_created = 0
+    if opts.create_region ~= false and anchor_kind ~= "region" then
+      local rgn_end = anchor + cues_max_end(cues)
+      local rgn_name = M.stem(files[1])
+      if anchor_kind == "video" and #sel_vids > 0 then
+        rgn_end = math.max(rgn_end, sel_vids[1].end_pos)
+        rgn_name = sel_vids[1].base
+      elseif anchor_kind == "audio" and #sel_auds > 0 then
+        rgn_end = math.max(rgn_end, sel_auds[1].end_pos)
+        rgn_name = sel_auds[1].base
+      end
+      if rgn_end > anchor + 0.05 and not has_region_near(existing_regs, anchor, rgn_end) then
+        reaper.AddProjectMarker2(0, true, anchor, rgn_end, rgn_name, -1, 0)
+        regions_created = 1
+      end
+    end
+    reaper.PreventUIRefresh(-1)
+    reaper.UpdateArrange()
+    reaper.Undo_EndBlock("ZP SRT: carica " .. M.basename(files[1]), -1)
+    return {
+      matched = 1, target_kind = anchor_kind or "singolo", srt_name = M.basename(files[1]),
+      cues = written or 0, absorbed = absorbed or 0, overlaps = ov or 0,
+      regions_created = regions_created, copied_media = copied_media, track_name = target_track_name
+    }, nil
+  end
+
+  -- Caso N file multipli: raccogli i target (video sel -> audio sel -> regioni -> tutti i video)
+  local targets, target_kind = {}, ""
+  if #sel_vids > 0 then
+    target_kind = "video selezionati"
+    for _, v in ipairs(sel_vids) do
+      targets[#targets + 1] = { label = M.basename(v.path), source_id = v.path, start_pos = v.start_pos, end_pos = v.end_pos, make_region = true }
+    end
+  elseif #sel_auds > 0 then
+    target_kind = "audio selezionati"
+    for _, a in ipairs(sel_auds) do
+      targets[#targets + 1] = { label = M.basename(a.path), source_id = a.path, start_pos = a.start_pos, end_pos = a.end_pos, make_region = true }
+    end
+  else
+    local ts_s, ts_e = reaper.GetSet_LoopTimeRange(false, false, 0, 0, false)
+    local has_ts = (ts_e > ts_s + 0.005)
+    for _, rg in ipairs(existing_regs) do
+      if (not has_ts) or (rg.end_pos > ts_s and rg.start_pos < ts_e) then
+        targets[#targets + 1] = {
+          label = rg.name ~= "" and rg.name or ("Regione " .. tostring(rg.rgn_id or "")),
+          source_id = "region:" .. (rg.name or tostring(rg.rgn_id or "")) .. ":" .. string.format("%.3f", rg.start_pos),
+          start_pos = rg.start_pos, end_pos = rg.end_pos, make_region = false
+        }
+      end
+    end
+    if #targets > 0 then
+      target_kind = has_ts and "regioni nella Time Selection" or "regioni del progetto"
+    else
+      local all_vids = M.collect_video_items(false)
+      for _, v in ipairs(all_vids) do
+        targets[#targets + 1] = { label = M.basename(v.path), source_id = v.path, start_pos = v.start_pos, end_pos = v.end_pos, make_region = true }
+      end
+      if #targets > 0 then target_kind = "video del progetto" end
+    end
+  end
+
+  -- Nessun video, audio o regione in timeline: posiziona gli N file in sequenza con stacco batch + regioni!
+  if #targets == 0 then
+    local gap = tonumber(opts.batch_gap) or 3.0
+    local start_anchor = M.resolve_anchor(opts.pos_mode or "auto")
+    local loaded = {}
+    local cur_pos = start_anchor
+    local preview = {}
+    for i, fp in ipairs(files) do
+      local cues, resolved, absorbed = M.load_cues_from_file(fp, opts.coalesce_opts)
+      if cues and #cues > 0 then
+        local span = math.max(1.0, cues_max_end(cues))
+        loaded[#loaded + 1] = {
+          file = fp, resolved = resolved, cues = cues, absorbed = absorbed or 0,
+          start_pos = cur_pos, end_pos = cur_pos + span, span = span
+        }
+        preview[#preview + 1] = string.format("  %d. %s  →  %s (%s, %d cue)",
+          #loaded, short_name(M.basename(fp), 34), M.format_time(cur_pos), M.format_time(span), #cues)
+        cur_pos = cur_pos + span + gap
+      end
+    end
+    if #loaded == 0 then
+      return nil, "Nessuna battuta valida trovata nei file selezionati."
+    end
+    local rgn_note = (opts.create_region ~= false) and " + creazione regione per ciascun file" or ""
+    local function execute_seq_import()
+      reaper.Undo_BeginBlock()
+      reaper.PreventUIRefresh(1)
+      local track = M.get_or_create_subtitle_track(target_track_name)
+      local total_cues, total_absorbed, total_overlaps, regions_created = 0, 0, 0, 0
+      for _, item in ipairs(loaded) do
+        local srt_final = item.resolved
+        if opts.copy_to_media ~= false then
+          srt_final = M.copy_and_register_srt(item.resolved, item.file, target_track_name) or item.resolved
+        end
+        local written, ov = M.write_cues_to_track(track, item.cues, item.start_pos, opts.overlap_mode or "lane", srt_final)
+        total_cues = total_cues + (written or 0)
+        total_absorbed = total_absorbed + (item.absorbed or 0)
+        total_overlaps = total_overlaps + (ov or 0)
+        if opts.create_region ~= false then
+          reaper.AddProjectMarker2(0, true, item.start_pos, item.end_pos, M.stem(item.file), -1, 0)
+          regions_created = regions_created + 1
+        end
+      end
+      reaper.PreventUIRefresh(-1)
+      reaper.UpdateArrange()
+      reaper.Undo_EndBlock(string.format("ZP SRT: carica %d sottotitoli in sequenza", #loaded), -1)
+      return {
+        matched = #loaded, target_kind = "sequenza in timeline", cues = total_cues,
+        absorbed = total_absorbed, overlaps = total_overlaps,
+        regions_created = regions_created, track_name = target_track_name,
+      }, nil
+    end
+
+    if opts.on_preview then
+      local rows = {}
+      for i, item in ipairs(loaded) do
+        rows[#rows + 1] = {
+          idx        = i,
+          left       = M.basename(item.file),
+          right      = string.format("→ %s  (durata %s, %d cue)", M.format_time(item.start_pos), M.format_time(item.span), #item.cues),
+          right_tone = "green",
+        }
+      end
+      opts.on_preview({
+        title    = "ZP SRT — Sottotitoli in sequenza",
+        subtitle = string.format("Nessun video/audio selezionato: inserisco %d file in sequenza (stacco %.0fs%s).", #loaded, gap, rgn_note),
+        rows     = rows,
+        buttons  = {
+          { id = "cancel", label = "Annulla", style = "default" },
+          { id = "ok",     label = "Carica in timeline", style = "green" },
+        },
+        on_choice = function(cid)
+          if cid ~= "ok" then return end
+          local res, err = execute_seq_import()
+          if opts.on_done then opts.on_done(res, err) end
+        end
+      })
+      return nil, nil
+    end
+
+    local msg = string.format(
+      "Nessun video/audio selezionato: inserisco %d file in sequenza in timeline (stacco %.0fs%s):\n\n%s\n\nProcedere?",
+      #loaded, gap, rgn_note, format_preview_list(preview, 6, 2)
+    )
+    if reaper.ShowMessageBox(msg, "ZP SRT — Carica sottotitoli in sequenza", 1) ~= 1 then
+      return nil, nil
+    end
+    return execute_seq_import()
+  end
+
+  local pairs_list = M.match_files_to_targets(targets, files)
+  local warn = (#files ~= #targets)
+    and string.format("Nota: %d file per %d %s (abbinati %d).", #files, #targets, target_kind, #pairs_list) or ""
+
+  local function execute_matched_import()
+    reaper.Undo_BeginBlock()
+    reaper.PreventUIRefresh(1)
+    local track = M.get_or_create_subtitle_track(target_track_name)
+    local total_cues, total_absorbed, total_overlaps, total_bkp, regions_created = 0, 0, 0, 0, 0
+    local bkp_track = nil
+    for _, p in ipairs(pairs_list) do
+      local t = p.target
+      local cues, resolved, absorbed = M.load_cues_from_file(p.file, opts.coalesce_opts)
+      if cues and #cues > 0 then
+        local srt_final = resolved
+        if opts.copy_to_media ~= false then
+          srt_final = M.copy_and_register_srt(resolved, t.source_id, target_track_name) or resolved
+        end
+        local moved, bt = M.backup_and_clear_range(track, t.start_pos, t.end_pos, opts.make_backup ~= false)
+        total_bkp = total_bkp + (moved or 0)
+        if bt then bkp_track = bt end
+        local written, ov = M.write_cues_to_track(track, cues, t.start_pos, opts.overlap_mode or "lane", srt_final)
+        total_cues = total_cues + (written or 0)
+        total_absorbed = total_absorbed + (absorbed or 0)
+        total_overlaps = total_overlaps + (ov or 0)
+        if opts.create_region ~= false and t.make_region then
+          local rgn_end = math.max(t.end_pos, t.start_pos + cues_max_end(cues))
+          if rgn_end > t.start_pos + 0.05 and not has_region_near(existing_regs, t.start_pos, rgn_end) then
+            reaper.AddProjectMarker2(0, true, t.start_pos, rgn_end, M.stem(t.source_id), -1, 0)
+            regions_created = regions_created + 1
+          end
+        end
+      end
+    end
+    reaper.PreventUIRefresh(-1)
+    reaper.UpdateArrange()
+    reaper.Undo_EndBlock(string.format("ZP SRT: abbina %d sottotitoli", #pairs_list), -1)
+
+    return {
+      matched = #pairs_list, target_kind = target_kind, cues = total_cues,
+      absorbed = total_absorbed, overlaps = total_overlaps,
+      regions_created = regions_created,
+      backed_up = total_bkp, bkp_track = bkp_track, track_name = target_track_name,
+    }, nil
+  end
+
+  if opts.on_preview then
+    local rows = {}
+    for i, p in ipairs(pairs_list) do
+      rows[#rows + 1] = {
+        idx        = i,
+        left       = string.format("%s  (%s)", p.target.label, M.format_time(p.target.start_pos)),
+        right      = "← " .. M.basename(p.file),
+        right_tone = "green",
+      }
+    end
+    opts.on_preview({
+      title    = "ZP SRT — Abbinamento sottotitoli",
+      subtitle = string.format("Abbinamento automatico (prefisso / ordine) su %d %s:", #pairs_list, target_kind),
+      rows     = rows,
+      note     = warn,
+      buttons  = {
+        { id = "cancel", label = "Annulla", style = "default" },
+        { id = "ok",     label = "Abbina in timeline", style = "green" },
+      },
+      on_choice = function(cid)
+        if cid ~= "ok" then return end
+        local res, err = execute_matched_import()
+        if opts.on_done then opts.on_done(res, err) end
+      end
+    })
+    return nil, nil
+  end
+
+  local preview = {}
+  for i, p in ipairs(pairs_list) do
+    preview[#preview + 1] = string.format("  %d. %s (%s)  ←  %s",
+      i, short_name(p.target.label, 28), M.format_time(p.target.start_pos), short_name(M.basename(p.file), 28))
+  end
+  local warn_msg = warn ~= "" and ("\n\n" .. warn) or ""
+  local msg = string.format("Abbinamento automatico (prefisso / ordine) su %d %s:\n\n%s%s\n\nProcedere?",
+    #pairs_list, target_kind, format_preview_list(preview, 6, 2), warn_msg)
+  if reaper.ShowMessageBox(msg, "ZP SRT — Abbinamento sottotitoli", 1) ~= 1 then
+    return nil, nil
+  end
+  return execute_matched_import()
+end
+
+function M.import_subtitles_sequence(opts)
+  return M.import_subtitles_smart(opts)
+end
+
 function M.replace_or_add_language(opts)
   opts = opts or {}
   local operation = opts.operation or "replace" -- "replace" o "reference"
@@ -1528,24 +2219,117 @@ function M.replace_or_add_language(opts)
     and (M.SUBTITLE_TRACK_NAME .. " " .. lang_tag)
     or (M.trim(opts.track_name) ~= "" and M.trim(opts.track_name) or M.SUBTITLE_TRACK_NAME)
 
+  local function execute_replace_blocks(blk_list)
+    reaper.Undo_BeginBlock()
+    reaper.PreventUIRefresh(1)
+
+    local ok, res = pcall(function()
+      local sub_track = M.get_or_create_subtitle_track(target_track_name)
+      local backed_up, bkp_track_name = 0, nil
+      local total_cues, total_overlaps, total_abs = 0, 0, 0
+
+      for _, blk in ipairs(blk_list) do
+        local moved, bname = M.backup_and_clear_range(sub_track, blk.start_pos, blk.end_pos, opts.make_backup ~= false)
+        backed_up = backed_up + moved
+        if bname then bkp_track_name = bname end
+
+        local kind = (operation == "reference") and "riferimento" or "sostituzione"
+        local lang = (operation == "reference") and lang_tag:lower() or ""
+        local stored = register_srt_if_saved(blk.source_id, blk.srt_path, lang, kind, opts.copy_to_media)
+        local c_cnt, ov_cnt = M.write_cues_to_track(sub_track, blk.cues, blk.start_pos, opts.overlap_mode, stored)
+        total_cues = total_cues + c_cnt
+        total_overlaps = total_overlaps + ov_cnt
+        total_abs = total_abs + blk.absorbed
+      end
+
+      reaper.SetOnlyTrackSelected(sub_track)
+      if reaper.TrackList_AdjustWindows then reaper.TrackList_AdjustWindows(false) end
+      reaper.UpdateArrange()
+      return {
+        track_name = target_track_name,
+        blocks     = #blk_list,
+        cues       = total_cues,
+        overlaps   = total_overlaps,
+        absorbed   = total_abs,
+        backed_up  = backed_up,
+        bkp_track  = bkp_track_name
+      }
+    end)
+
+    reaper.PreventUIRefresh(-1)
+    reaper.Undo_EndBlock("ZP SRT: " .. (operation == "reference" and ("aggiungi lingua " .. lang_tag) or "sostituisci sottotitoli"), -1)
+    if not ok then
+      reaper.Undo_DoUndo2(0)
+      return nil, tostring(res)
+    end
+    return res, nil
+  end
+
   local blocks = {}
   if scope == "selected_videos" then
     local vids = M.collect_video_items(true)
     if #vids == 0 then return nil, "Seleziona almeno un item video sulla timeline." end
-    for _, v in ipairs(vids) do
-      local chosen, err = M.choose_subtitle_file(M.dirname(v.path), "Scegli SRT/VTT/XLSX per " .. M.basename(v.path))
-      if not chosen then
-        if err then return nil, err end
-        return nil, nil
-      end
-      local cues, resolved, abs = M.load_cues_from_file(chosen, opts.coalesce_opts)
-      if not cues then return nil, tostring(resolved) end
-      blocks[#blocks + 1] = {
-        label = M.basename(v.path), source_id = v.path,
-        start_pos = v.start_pos, end_pos = v.end_pos,
-        srt_path = resolved, cues = cues, absorbed = abs or 0
-      }
+    local files, ferr = M.choose_subtitle_files_multi(
+      M.dirname(vids[1].path),
+      string.format("Scegli %d file SRT/VTT/XLSX (Shift+Click per selezione multipla)", #vids)
+    )
+    if not files or #files == 0 then
+      if ferr then return nil, ferr end
+      return nil, nil
     end
+    local targets = {}
+    for _, v in ipairs(vids) do
+      targets[#targets + 1] = { label = M.basename(v.path), source_id = v.path, start_pos = v.start_pos, end_pos = v.end_pos }
+    end
+    local pairs_list = M.match_files_to_targets(targets, files)
+    local function build_and_apply_pairs()
+      local out_blocks = {}
+      for _, p in ipairs(pairs_list) do
+        local cues, resolved, abs = M.load_cues_from_file(p.file, opts.coalesce_opts)
+        if not cues then return nil, tostring(resolved) end
+        out_blocks[#out_blocks + 1] = {
+          label = p.target.label, source_id = p.target.source_id,
+          start_pos = p.target.start_pos, end_pos = p.target.end_pos,
+          srt_path = resolved, cues = cues, absorbed = abs or 0
+        }
+      end
+      return execute_replace_blocks(out_blocks)
+    end
+    if #pairs_list > 1 and opts.on_preview then
+      local rows = {}
+      for i, p in ipairs(pairs_list) do
+        rows[#rows + 1] = {
+          idx        = i,
+          left       = string.format("%s  (%s)", p.target.label, M.format_time(p.target.start_pos)),
+          right      = "← " .. M.basename(p.file),
+          right_tone = "green",
+        }
+      end
+      opts.on_preview({
+        title    = "ZP SRT — Sostituisci / Lingue",
+        subtitle = string.format("Abbinamento su %d video selezionati → traccia «%s»:", #pairs_list, target_track_name),
+        rows     = rows,
+        buttons  = {
+          { id = "cancel", label = "Annulla", style = "default" },
+          { id = "ok",     label = "Applica in timeline", style = "green" },
+        },
+        on_choice = function(cid)
+          if cid ~= "ok" then return end
+          local res, err = build_and_apply_pairs()
+          if opts.on_done then opts.on_done(res, err) end
+        end
+      })
+      return nil, nil
+    end
+    if #pairs_list > 1 then
+      local prev = {}
+      for i, p in ipairs(pairs_list) do
+        prev[#prev + 1] = string.format("  %d. %s (%s)  ←  %s", i, short_name(p.target.label, 28), M.format_time(p.target.start_pos), short_name(M.basename(p.file), 28))
+      end
+      local msg = string.format("Abbinamento (%d video selezionati):\n\n%s\n\nProcedere?", #pairs_list, format_preview_list(prev, 6, 2))
+      if reaper.ShowMessageBox(msg, "ZP SRT — Sostituisci / Lingue", 1) ~= 1 then return nil, nil end
+    end
+    return build_and_apply_pairs()
   elseif scope == "cursor_region" then
     local reg = M.region_at_cursor()
     if not reg then return nil, "Posiziona la playhead dentro una regione." end
@@ -1596,49 +2380,7 @@ function M.replace_or_add_language(opts)
     end
   end
 
-  reaper.Undo_BeginBlock()
-  reaper.PreventUIRefresh(1)
-
-  local ok, res = pcall(function()
-    local sub_track = M.get_or_create_subtitle_track(target_track_name)
-    local backed_up, bkp_track_name = 0, nil
-    local total_cues, total_overlaps, total_abs = 0, 0, 0
-
-    for _, blk in ipairs(blocks) do
-      local moved, bname = M.backup_and_clear_range(sub_track, blk.start_pos, blk.end_pos, opts.make_backup ~= false)
-      backed_up = backed_up + moved
-      if bname then bkp_track_name = bname end
-
-      local kind = (operation == "reference") and "riferimento" or "sostituzione"
-      local lang = (operation == "reference") and lang_tag:lower() or ""
-      local stored = register_srt_if_saved(blk.source_id, blk.srt_path, lang, kind, opts.copy_to_media)
-      local c_cnt, ov_cnt = M.write_cues_to_track(sub_track, blk.cues, blk.start_pos, opts.overlap_mode, stored)
-      total_cues = total_cues + c_cnt
-      total_overlaps = total_overlaps + ov_cnt
-      total_abs = total_abs + blk.absorbed
-    end
-
-    reaper.SetOnlyTrackSelected(sub_track)
-    if reaper.TrackList_AdjustWindows then reaper.TrackList_AdjustWindows(false) end
-    reaper.UpdateArrange()
-    return {
-      track_name = target_track_name,
-      blocks     = #blocks,
-      cues       = total_cues,
-      overlaps   = total_overlaps,
-      absorbed   = total_abs,
-      backed_up  = backed_up,
-      bkp_track  = bkp_track_name
-    }
-  end)
-
-  reaper.PreventUIRefresh(-1)
-  reaper.Undo_EndBlock("ZP SRT: " .. (operation == "reference" and ("aggiungi lingua " .. lang_tag) or "sostituisci sottotitoli"), -1)
-  if not ok then
-    reaper.Undo_DoUndo2(0)
-    return nil, tostring(res)
-  end
-  return res, nil
+  return execute_replace_blocks(blocks)
 end
 
 ---------------------------------------------------------------------------
@@ -1794,6 +2536,26 @@ local function merge_item_group_in_place(items)
   testo.name_text_item(reaper, first.item, merged_text)
   reaper.UpdateItemInProject(first.item)
   return true, first.item
+end
+
+-- Fonde esattamente due battute adiacenti (usato dal divisorio cliccabile [ Unisci ] in ZP SRT)
+function M.merge_two_items(item_a, item_b)
+  if not item_a or not item_b then return nil, "Servono due battute valide." end
+  if not (reaper.ValidatePtr2(0, item_a, "MediaItem*") and reaper.ValidatePtr2(0, item_b, "MediaItem*")) then
+    return nil, "Item non piu' valido."
+  end
+  local tr_a = reaper.GetMediaItem_Track(item_a)
+  local tr_b = reaper.GetMediaItem_Track(item_b)
+  if not tr_a or tr_a ~= tr_b then return nil, "Le due battute devono essere sulla stessa traccia." end
+  reaper.Undo_BeginBlock()
+  reaper.PreventUIRefresh(1)
+  -- pcall: anche se l'unione fallisce, Undo e ridisegno vengono sempre chiusi.
+  local run_ok, ok, merged = pcall(merge_item_group_in_place, { item_a, item_b })
+  reaper.PreventUIRefresh(-1)
+  reaper.UpdateArrange()
+  reaper.Undo_EndBlock("ZP SRT: unisci due battute", -1)
+  if not run_ok then return nil, "Impossibile unire le due battute: " .. tostring(ok) end
+  return ok and merged or nil, ok and nil or "Impossibile unire le due battute."
 end
 
 -- Esegue "Accorpa item brevi" su: "selected", "region" o "track"
@@ -2084,7 +2846,8 @@ function M.export_timeline_srt(opts)
   local scope = opts.scope or "selected_videos"
   local out_dir = M.trim(opts.out_dir or "")
   if out_dir == "" then out_dir = M.default_dir() .. sep .. "SRT_export" end
-  M.ensure_dir(out_dir)
+  local dry_run = (opts.dry_run == true)
+  if not dry_run then M.ensure_dir(out_dir) end
 
   local regions = M.collect_regions()
   local ranges = {}
@@ -2129,7 +2892,7 @@ function M.export_timeline_srt(opts)
     return nil, "La traccia testi scelta non contiene battute."
   end
 
-  local written, skipped_empty = {}, 0
+  local written, existing, skipped_empty = {}, {}, 0
   for _, rg in ipairs(ranges) do
     local rel_cues = {}
     for _, sub in ipairs(all_subs) do
@@ -2142,14 +2905,18 @@ function M.export_timeline_srt(opts)
     if #rel_cues > 0 then
       local fname = M.safe_filename(rg.base) .. ".srt"
       local out_path = out_dir .. sep .. fname
-      if opts.make_bak ~= false and M.file_exists(out_path) then
-        local old = M.read_file(out_path)
-        if old then M.write_file(out_path .. ".bak", old) end
+      local already = M.file_exists(out_path)
+      if already then existing[#existing + 1] = { path = out_path, name = fname, cues = #rel_cues } end
+      if not dry_run then
+        if opts.make_bak ~= false and already then
+          local old = M.read_file(out_path)
+          if old then M.write_file(out_path .. ".bak", old) end
+        end
+        local ok_w, werr = M.write_file(out_path, M.format_srt(rel_cues))
+        if not ok_w then return nil, werr end
+        register_srt_if_saved(rg.source_id, out_path, "", "esportazione:" .. fname:lower(), opts.copy_to_media)
       end
-      local ok_w, werr = M.write_file(out_path, M.format_srt(rel_cues))
-      if not ok_w then return nil, werr end
-      register_srt_if_saved(rg.source_id, out_path, "", "esportazione:" .. fname:lower(), opts.copy_to_media)
-      written[#written + 1] = { path = out_path, name = fname, cues = #rel_cues }
+      written[#written + 1] = { path = out_path, name = fname, cues = #rel_cues, exists = already }
     else
       skipped_empty = skipped_empty + 1
     end
@@ -2158,7 +2925,7 @@ function M.export_timeline_srt(opts)
   if #written == 0 then
     return nil, "Nessuna battuta cade negli intervalli scelti."
   end
-  return { files = written, skipped = skipped_empty, out_dir = out_dir }, nil
+  return { files = written, existing = existing, skipped = skipped_empty, out_dir = out_dir }, nil
 end
 
 function M.export_audio_markers_srt(opts)
@@ -2169,7 +2936,8 @@ function M.export_audio_markers_srt(opts)
   end
   local out_dir = M.trim(opts.out_dir or "")
   if out_dir == "" then out_dir = M.default_dir() .. sep .. "SRT_export" end
-  M.ensure_dir(out_dir)
+  local dry_run = (opts.dry_run == true)
+  if not dry_run then M.ensure_dir(out_dir) end
 
   local existing_mode = opts.existing_mode or "bak" -- "bak", "overwrite", "skip"
   local written, skipped = {}, 0

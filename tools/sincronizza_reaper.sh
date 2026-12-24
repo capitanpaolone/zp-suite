@@ -54,7 +54,7 @@ destinazione() {
     "ZP Lab/"*)
       # ZP Lab non fa parte della distribuzione: solo dove c'è già.
       [ -d "$DEST/Effects/ZP Suite/ZP Lab" ] && echo "Effects/ZP Suite/$f" ;;
-    "ZP Voce/"*|"ZP Master/"*|"ZP Misura/"*)
+    "ZP Voce/"*|"ZP Master/"*|"ZP Misura/"*|"ZP Reverb/"*)
       case "$f" in
         *.lua) echo "Scripts/ZP Suite/$f" ;;
         *)     echo "Effects/ZP Suite/$f" ;;
@@ -113,7 +113,7 @@ while IFS= read -r -d '' f; do
       ;;
   esac
 done < <(git -C "$REPO" ls-files -co --exclude-standard -z -- \
-  "ZP Studio Suite" "ZP Voce" "ZP Master" "ZP Misura" "ZP Lab" \
+  "ZP Studio Suite" "ZP Voce" "ZP Master" "ZP Misura" "ZP Reverb" "ZP Lab" \
   "REAPER_Italiano/Italiano (ZP).ReaperLangPack")
 
 sort "$ELENCO"

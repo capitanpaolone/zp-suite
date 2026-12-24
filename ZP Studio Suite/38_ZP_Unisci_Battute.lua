@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- ZP Studio Suite: UNISCI BATTUTE
 -- Unisce le battute di testo selezionate (stessa traccia) nella prima: i testi in fila,

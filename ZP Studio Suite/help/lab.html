@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ZP Suite — Beta</title>
+<title>ZP Suite — Lab</title>
 <style>
 :root{
   --carta:#f7f6f3; --inchiostro:#1f2b35; --tenue:#5d6a74;
@@ -64,6 +64,7 @@ a{color:var(--accento)}
 
 
 <h2 id="plugin-brownslope-guard">ZP BrownSlope Dynamic Guard</h2>
+  <p><strong>0.6.0-assist-dev.</strong> Il grafico è centrato su 0 dB. Confronta la traccia del segnale e quella dell’EQ attiva. Il corridoio verde indica la tolleranza e le aree colorate mostrano eccessi e carenze. Le 4 barre di controllo hanno etichette esplicite, i valori si aggiornano in live durante la riproduzione, il doppio clic riporta al valore predefinito ed è disponibile il caricamento di un file di riferimento. I parametri audio restano invariati.</p>
 <p>Versione avanzata e visibile del modulo Brown che sta gi&agrave; dentro ZP BUS Chain e ZP Master Pro: un <strong>guardiano tonale dinamico a 4 bande</strong> per la fine di una catena voce/musica, prima del limiter finale. Porta con dolcezza l'energia di lungo periodo delle bande verso una pendenza brown, poi applica i filtri broadcast HPF/LPF facoltativi.</p>
 <ul>
 <li><strong>MATCH</strong> applica una pendenza statica dolce verso il target brown.</li>
@@ -79,9 +80,9 @@ a{color:var(--accento)}
 <p>Pulizia impulsi e arrotondamento degli attacchi in tre stadi in serie con compensazione PDC fissa (<code>~14,7 ms</code> a 48 kHz, zero salti di latenza in automazione):</p>
 <ul>
 <li><strong>1A &middot; MACRO CLICK:</strong> attenuatore simmetrico pre/post a due bande per gli impulsi macro (<code>0,5&ndash;4 ms</code>), con <em>Protezione Consonanti</em> per preservare <code>p/t/k</code> prima delle vocali.</li>
-<li><strong>1B &middot; MICRO-CLICK (v1.3 &mdash; motore spettrale STFT + Freq Skew):</strong> stadio attivabile (<code>MICRO-CLICK: ON/OFF</code>) con analisi tempo-frequenza a finestra corta (<code>5,3 ms</code>, overlap <code>75%</code> Hann-COLA). Il controllo continuo <strong><code>Freq Skew</code></strong> (<code>-10..+10</code>, <code>LOW &harr; AIR</code>) calibra sia il pavimento spettrale (da <code>380 Hz</code> per i click bassi e umidi fino a <code>2,6 kHz</code> per i soli micro-impulsi in aria, lasciando sempre intatta la fondamentale vocale) sia il peso tra bande su Macro e Micro-Click. Il rotore <strong><code>Micro %</code></strong> (<code>slider20</code>) &egrave; pensato per l'<strong>automazione in timeline su REAPER</strong>, cos&igrave; da farlo intervenire solo dove serve.</li>
-<li><strong>2 &middot; ATTACK SOFTENER:</strong> smussa i primi millisecondi degli attacchi duri solo sopra la frequenza di taglio (crossover SVF coerente di fase, basse e corpo intatti).</li>
-<li><strong>DELTA, D&middot;MOLLA e Telemetria:</strong> ascolto <code>DELTA</code> globale (auto-off a <code>30 s</code>), <code>D&middot;MOLLA</code> per isolare al volo lo scarto del singolo stadio (<code>MACRO</code>, <code>MICRO</code> o <code>ATTACK</code>) e telemetria <strong>Shared Bus v3.1</strong> verso <em>ZP Master Pro</em> e <em>39 ZP Telemetry Engine</em>. Il Cue Navigator &egrave; facoltativo e serve solo al pulsante <code>?</code>.</li>
+<li><strong>1B &middot; MICRO-CLICK (v1.6.2 &mdash; motore spettrale STFT + Freq Skew + anti-blur):</strong> stadio attivabile (<code>MICRO-CLICK: ON/OFF</code>) con analisi tempo-frequenza a finestra corta (<code>5,3 ms</code>, overlap <code>75%</code> Hann-COLA). Il controllo continuo <strong><code>Freq Skew</code></strong> (<code>-10..+10</code>, <code>LOW &harr; AIR</code>) calibra sia il pavimento spettrale (da <code>380 Hz</code> per i click bassi e umidi fino a <code>2,6 kHz</code> per i soli micro-impulsi in aria, lasciando sempre intatta la fondamentale vocale) sia il peso tra bande su Macro e Micro-Click. Il rotore <strong><code>Micro %</code></strong> (<code>slider20</code>) &egrave; pensato per l'<strong>automazione in timeline su REAPER</strong>, cos&igrave; da farlo intervenire solo dove serve. Dalla 1.6 la risposta su <em>s/f/t/c/p</em> &egrave; pi&ugrave; selettiva e il release di <code>1A</code> scende a <code>1,8 ms</code>.</li>
+<li><strong>2 &middot; ATTACK SOFTENER:</strong> smussa i primi millisecondi degli attacchi duri solo sopra la frequenza di taglio (crossover SVF coerente di fase, basse e corpo intatti). Dalla <code>v1.6.2</code> la <strong><code>Freq. Taglio</code> scende fino a <code>180 Hz</code></strong> (default <code>1200 Hz</code>) per controllare anche le onde di energia medio-basse su consonanti dure e attacchi di gola.</li>
+<li><strong>DELTA, D&middot;MOLLA, Tema e Telemetria:</strong> ascolto <code>DELTA</code> globale (auto-off a <code>30 s</code>), <code>D&middot;MOLLA</code> per isolare al volo lo scarto del singolo stadio (<code>MACRO</code>, <code>MICRO</code> o <code>ATTACK</code>), switch tema unico chiaro/scuro e telemetria <strong>Shared Bus v3.1</strong> verso <em>ZP Master Pro</em> e <em>39 ZP Telemetry Engine</em>. Il Cue Navigator &egrave; facoltativo e serve solo al pulsante <code>?</code>.</li>
 </ul>
 <p class="nota">Provalo su copie di riprese vocali e confronta il risultato con il bypass o col DELTA prima di usarlo in una consegna.</p>
 

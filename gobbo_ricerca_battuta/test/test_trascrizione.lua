@@ -2,6 +2,12 @@
 local M = dofile("ZP Studio Suite/29_ZP_Trascrizione.lua")
 local fails = 0
 local function check(n, c) print((c and "ok   " or "FAIL ") .. n); if not c then fails = fails + 1 end end
+check("MOV su Mac", M.transcribable("/video/Film.MOV", true))
+check("MOV su Windows", M.transcribable("C:/video/Film.mov", false))
+check("WAV su Mac", M.transcribable("/audio/a.wav", true))
+check("MP3 Mac resta escluso", not M.transcribable("/audio/a.mp3", true))
+check("MP3 Windows", M.transcribable("C:/a.mp3", false))
+check("formato sconosciuto", not M.transcribable("/a.xyz", false))
 local rows = {
   { path = "/a/nuovo.wav", wav = true, srt = false, markers = 0, texts = 0 },
   { path = "/a/glued-01.wav", wav = true, srt = false, markers = 12, texts = 12 },   -- glue: marker, niente SRT
@@ -16,8 +22,8 @@ check("Ritrascrivi: tutti i WAV, ogni file una volta", #r == 3 and r[2] == "/a/g
 check("Ritrascrivi: conta gli item con marker (2) e i file con SRT (1)", nm == 2 and ns == 1)
 local steps = M.road({ rows[2] }, false)
 check("file glued con marker: tappa 1 risulta fatta (il pulsante diventa Ritrascrivi)", steps[1].done)
-check("riga di stato: 5 selezionati, 1 da trascrivere, 3 gia' fatti, 1 non WAV",
-  M.summary(rows) == "5 selezionati: 1 da trascrivere, 3 gia' fatti, 1 non WAV")
+check("riga di stato: 5 selezionati, 1 da trascrivere, 3 gia' fatti, 1 non supportati",
+  M.summary(rows) == "5 selezionati: 1 da trascrivere, 3 gia' fatti, 1 non supportati")
 check("riga di stato al singolare", M.summary({ rows[1] }) == "1 selezionato: 1 da trascrivere, 0 gia' fatti")
 check("nome breve large-v3", M.model_label("whisperkit:openai_whisper-large-v3-v20240930") == "large-v3")
 check("nome breve small", M.model_label("whisperkit:openai_whisper-small") == "small")

@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- ZP PROBE GUARD
 -- Mantiene Voice e Music Probe come ultimo FX dei rispettivi BUS. Nessuna modifica audio/routing.

@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 -- ZP Render & Copy: finestra di controllo + servizio di copia automatica.
 --
 -- Come si usa:
@@ -35,35 +36,48 @@ end
 local ui_path = reaper.GetResourcePath() .. sep .. 'Scripts' .. sep .. 'ZP Suite' .. sep .. 'ZP Studio Suite' .. sep .. 'ZP_UI.lua'
 local ok, UI = pcall(dofile, ui_path)
 if not ok then
-  reaper.ShowMessageBox('Impossibile caricare ZP_UI.lua. Verifica l’installazione di ZP Studio Suite.', 'ZP Render & Copy', 0)
+  reaper.ShowMessageBox('Cannot load ZP_UI.lua. Check the ZP Studio Suite installation. / Impossibile caricare ZP_UI.lua. Verifica l’installazione di ZP Studio Suite.', 'ZP Render & Copy', 0)
   return
 end
 
 local TITLE = 'ZP Render & Copy'
 local HELP = [[1. Scegli la cartella di consegna e premi «Salva stato» per salvarla nel progetto insieme alle impostazioni di render. «Apri render» apre la finestra di render di REAPER.
 
-2. Con la finestra aperta e «Copia automatica: ON», lo strumento controlla Mixdown e le sue sottocartelle. Se la cartella di render è separata, controlla anche quella al primo livello. Copia i file audio creati o aggiornati da quando hai acceso il servizio, quando data e dimensione si sono stabilizzate. In consegna conserva le sottocartelle di Mixdown.
+2. Con la finestra aperta e «Copia automatica: ON», lo strumento controlla Mixdown e le sue sottocartelle. Se la cartella di render è separata, controlla anche quella al primo livello. Per impostazione predefinita copia i file audio creati o aggiornati da quando hai acceso il servizio, quando data e dimensione si sono stabilizzate; con i pulsanti «Tipi file» puoi includere anche Video e Documenti. In consegna conserva le sottocartelle di Mixdown.
 
-3. Se renderizzi dal Gestore Progetto o dalla Render Queue, lascia aperto Render & Copy. Per la coda, quando REAPER passa al progetto temporaneo, la consegna è quella del progetto che ha messo in coda quel render.
+3. Se renderizzi dal Gestore Progetto o dalla Render Queue, lascia aperto Render & Copy con «Copia automatica: ON»: il pulsante «Copia ON» del Gestore diventa verde. Se il progetto ha una cartella di consegna e Render & Copy è chiuso, il Gestore propone di aprirlo e continuare, continuare senza copia oppure annullare. Se Render & Copy è aperto con la copia spenta, puoi continuare senza copia oppure annullare e accenderla. La scelta di continuare senza copia sospende l’avviso per quel progetto finché il Gestore resta aperto; l’avviso torna attivo dopo che il Gestore rileva la copia accesa. Per la coda, quando REAPER passa al progetto temporaneo, la consegna è quella del progetto che ha messo in coda quel render.
 
 4. «Sincronizza ora» confronta le cartelle sorvegliate con la consegna, anche con la copia automatica su OFF. Dopo la conferma, copia i file mancanti, più recenti o di dimensione diversa.
 
 5. Stesso nome in consegna: quando in consegna c’è già un file con lo stesso nome puoi sostituirlo oppure tenere tutte le versioni. Con «Tieni le versioni» il file che c’è resta e il nuovo viene copiato come «nome (vers 2)», «nome (vers 3)» e così via. Il pulsante «Stesso nome in consegna» vale per la copia automatica; «Sincronizza ora» te lo chiede ogni volta.
 
+La lingua dell’interfaccia e di questo aiuto segue la scelta Italiano/English della Suite. La guida del Gestore Progetto è disponibile in italiano e inglese.
+
 «Mostra in consegna» mostra l’ultima copia di questo progetto nel gestore file, oppure apre la sua cartella di consegna.
 
 Con più progetti aperti in tab, cartelle, stato e messaggi sono quelli del progetto in primo piano. Una copia già avviata per un altro progetto prosegue e lo stato lo dice.
+
+Copia a render finito: la copia automatica parte quando nessun file di Mixdown cambia da 30 secondi, cioè dopo l’ultimo file del render, non file per file mentre il render lavora. Con «SHA-256: ON», a copia finita ogni file copiato viene confrontato con l’originale (impronta SHA-256) e l’esito compare nello Stato; con OFF resta il controllo della dimensione.
+
+Guardia anti-file audio silenzioso: prima di copiare un file audio in consegna, ne viene verificato il picco reale (<= -65 dBFS, lettura nativa sui WAV e via FFmpeg su MP3/FLAC/OGG/AIFF/M4A). Se un render risulta vuoto o silenzioso, la copia viene bloccata, la durata viene confrontata con la regione corrispondente e compare un avviso per scegliere se saltare il file (consigliato) o copiarlo comunque.
 
 Su Windows, per la copia automatica e «Sincronizza ora» serve l’estensione js_ReaScriptAPI. Su Linux, per aprire il gestore file serve xdg-open.]]
 local SECTION, KEY = 'ZP_RENDER_COPY', 'DESTINATION'
 local ACTION_RENDER_DIALOG = 40015 -- File: Render project to disk...
 local POLL = 1.0       -- secondi tra un controllo e il successivo
 local STABLE = 3.0     -- secondi senza variazioni prima di considerare il file finito
+local QUIET = 30.0     -- secondi in cui nessun file di Mixdown cambia prima di copiare: il render e' finito
 local BUDGET = 0.02    -- secondi di copia per ciclo (REAPER resta reattivo)
 local CHUNK = 4 * 1024 * 1024
--- Estensioni copiate: solo audio, cosi' report e file di servizio restano fuori.
+-- Estensioni copiate, filtrabili per categoria (di default solo audio).
 local AUDIO_EXT = {wav = true, w64 = true, mp3 = true, flac = true, ogg = true, opus = true,
   aif = true, aiff = true, aifc = true, m4a = true, aac = true, wv = true, caf = true}
+local VIDEO_EXT = {mp4 = true, mov = true, mkv = true, avi = true, m4v = true,
+  webm = true, wmv = true, mpg = true, mpeg = true, ts = true, mxf = true}
+local DOC_EXT = {pdf = true, doc = true, docx = true, odt = true, rtf = true, txt = true, md = true,
+  csv = true, tsv = true, xls = true, xlsx = true, ods = true, xml = true, json = true,
+  srt = true, vtt = true, ass = true, ssa = true, sbv = true, edl = true,
+  pages = true, numbers = true, key = true, ppt = true, pptx = true, html = true, htm = true}
 
 local os_name = reaper.GetOS():lower()
 local WIN = os_name:find('win') ~= nil
@@ -75,7 +89,7 @@ local SERVICE_OK = true
 local SERVICE_WHY = nil
 if WIN and not reaper.JS_File_Stat then
   SERVICE_OK = false
-  SERVICE_WHY = 'su Windows serve l\'estensione js_ReaScriptAPI (installala da ReaPack)'
+  SERVICE_WHY = UI.T('su Windows serve l\'estensione js_ReaScriptAPI (installala da ReaPack)')
 end
 if USE_API then POLL = 2.0 end -- senza find, ogni controllo scorre le cartelle: meno frequente
 
@@ -185,6 +199,64 @@ local function latest_version(dst, exists)
 end
 -- Scelta per la copia automatica: sostituire il file con lo stesso nome, o tenerle tutte.
 local keep_versions = reaper.GetExtState and reaper.GetExtState('ZP_RENDER_COPY', 'same_name') == 'keep' or false
+-- Filtro tipi file (persistente): di default solo audio.
+local copy_audio = not (reaper.GetExtState and reaper.GetExtState('ZP_RENDER_COPY', 'filter_audio') == 'off')
+local copy_video = (reaper.GetExtState and reaper.GetExtState('ZP_RENDER_COPY', 'filter_video') == 'on') or false
+local copy_docs = (reaper.GetExtState and reaper.GetExtState('ZP_RENDER_COPY', 'filter_docs') == 'on') or false
+
+local function is_doc_file(name)
+  if not name or name == '' or name:sub(1, 1) == '.' then return false end
+  local ext = name:match('%.([^.]+)$')
+  return ext and DOC_EXT[ext:lower()] == true or false
+end
+
+local function file_seen_since(s, t0)
+  if not s or not t0 then return true end
+  if type(s.mtime) == 'number' and type(t0) == 'number' then
+    return math.max(s.mtime, s.ctime or s.mtime) >= t0
+  end
+  return s.mtime >= t0
+end
+
+local function is_allowed_file(name, opts)
+  if not name or name == '' or name:sub(1, 1) == '.' then return false end
+  local ext = name:match('%.([^.]+)$')
+  if not ext then return false end
+  ext = ext:lower()
+  local a = opts and opts.audio
+  local v = opts and opts.video
+  local d = opts and opts.docs
+  if a == nil then a = copy_audio end
+  if v == nil then v = copy_video end
+  if d == nil then d = copy_docs end
+  return (a and AUDIO_EXT[ext]) or (v and VIDEO_EXT[ext]) or (d and DOC_EXT[ext]) or false
+end
+
+local function active_filter_label()
+  local parts = {}
+  if copy_audio then parts[#parts + 1] = UI.T('Audio') end
+  if copy_video then parts[#parts + 1] = UI.T('Video') end
+  if copy_docs then parts[#parts + 1] = UI.T('Documenti') end
+  return table.concat(parts, ', ')
+end
+
+local function toggle_filter(which)
+  local a, v, d = copy_audio, copy_video, copy_docs
+  if which == 'audio' then a = not a
+  elseif which == 'video' then v = not v
+  elseif which == 'docs' then d = not d end
+  if not (a or v or d) then
+    log(UI.T('Almeno un tipo di file deve restare attivo.'), GENERAL)
+    return
+  end
+  copy_audio, copy_video, copy_docs = a, v, d
+  reaper.SetExtState('ZP_RENDER_COPY', 'filter_audio', copy_audio and 'on' or 'off', true)
+  reaper.SetExtState('ZP_RENDER_COPY', 'filter_video', copy_video and 'on' or 'off', true)
+  reaper.SetExtState('ZP_RENDER_COPY', 'filter_docs', copy_docs and 'on' or 'off', true)
+  local hint = (enabled and ((which == 'docs' and copy_docs) or (which == 'video' and copy_video)))
+    and UI.T(' (per file già presenti usa «Sincronizza ora»).') or '.'
+  log(UI.T('Tipi file copiati:') .. ' ' .. active_filter_label() .. hint, GENERAL)
+end
 
 local function choose_folder(title, initial)
   local chosen, path = reaper.GetUserFileName(3, title, initial or '', '')
@@ -200,12 +272,12 @@ local function set_destination(proj, path)
   path = norm(path)
   local ok_d, derr = ensure_dir(path)
   if not ok_d then
-    log('ERRORE: la cartella non e\' scrivibile: ' .. path .. ' ' .. tostring(derr))
+    log(UI.T('ERRORE: la cartella non e\' scrivibile: ') .. path .. ' ' .. tostring(derr))
     return false
   end
   reaper.SetProjExtState(proj, SECTION, KEY, path)
   reaper.MarkProjectDirty(proj)
-  log('Cartella di consegna aggiornata. Salva il progetto per conservarla.')
+  log(UI.T('Cartella di consegna aggiornata. Salva il progetto per conservarla.'))
   return true
 end
 
@@ -242,19 +314,22 @@ end
 -- chiamata a find+stat; -mmin riduce l'elenco ai file piu' recenti di 'since').
 local function scan_shell(root, recursive, since)
   local out = {}
-  local fmt = MAC and "-f '%m %z %N'" or "-c '%Y %s %n'"
-  local recent = since and (' -mmin -' .. (math.floor((os.time() - since) / 60) + 2)) or ''
+  local fmt = MAC and "-f '%m %c %z %N'" or "-c '%Y %Z %s %n'"
+  local recent = ''
+  if since then
+    local mins = math.floor((os.time() - since) / 60) + 2
+    recent = ' \\( -mmin -' .. mins .. ' -o -cmin -' .. mins .. ' \\)'
+  end
   local command = 'find ' .. shq(root) .. (recursive and '' or ' -maxdepth 1') ..
     ' -type f' .. recent .. ' -exec stat ' .. fmt .. ' {} + 2>/dev/null'
   local h = io.popen(command)
   if not h then return out end
   for line in h:lines() do
-    local m, s, name = line:match('^(%d+) (%d+) (.+)$')
+    local m, c, s, name = line:match('^(%d+) (%d+) (%d+) (.+)$')
     if m then
       local base = filename(name)
-      local ext = base:match('%.([^.]+)$')
-      if base:sub(1, 1) ~= '.' and ext and AUDIO_EXT[ext:lower()] then
-        out[name] = {mtime = tonumber(m), size = tonumber(s)}
+      if is_allowed_file(base) then
+        out[name] = {mtime = tonumber(m), ctime = tonumber(c), size = tonumber(s)}
       end
     end
   end
@@ -285,8 +360,7 @@ local function api_scan(root, recursive)
       local name = reaper.EnumerateFiles(native_dir, i)
       if not name then break end
       i = i + 1
-      local ext = name:match('%.([^.]+)$')
-      if name:sub(1, 1) ~= '.' and ext and AUDIO_EXT[ext:lower()] then
+      if is_allowed_file(name) then
         local path = join(dir, name)
         local st = api_stat(path)
         if st then out[path] = st end
@@ -357,7 +431,7 @@ local function project_key(proj, fn)
 end
 local function project_label(fn)
   local name = base_name(fn)
-  return name ~= '' and name or 'progetto non salvato'
+  return name ~= '' and name or UI.T('progetto non salvato')
 end
 
 -- Fra i progetti aperti, quello da cui viene un progetto accodato. REAPER chiama il file
@@ -405,6 +479,273 @@ end
 -- bloccano nemmeno con file grandi o verso un NAS lento. Scrive prima un file
 -- provvisorio (.zp-part) e lo rinomina solo a copia completata e verificata.
 local queue, job = {}, nil
+-- Guardia anti-file audio vuoto/silenzioso: controlla ogni audio prima di copiarlo in consegna.
+local GUARD = {
+  SILENCE_MAX_DB = -65.0,
+  precheck_q = {},
+  blocked = {},
+  ffmpeg_bin = nil,
+}
+
+function GUARD.is_audio_file(name)
+  if not name or name == '' or name:sub(1, 1) == '.' then return false end
+  local ext = name:match('%.([^.]+)$')
+  return ext and AUDIO_EXT[ext:lower()] == true or false
+end
+
+function GUARD.format_dur(sec)
+  if not sec or sec < 0 then return '?' end
+  local total = math.floor(sec + 0.5)
+  return ('%d:%02d'):format(math.floor(total / 60), total % 60)
+end
+
+function GUARD.parse_ffmpeg_volumedetect(out)
+  if not out or out == '' then return nil, nil end
+  local max_db = tonumber(out:match('max_volume:%s*([%-%d%.]+)%s*dB'))
+  local hh, mm, ss = out:match('Duration:%s*(%d+):(%d+):([%d%.]+)')
+  local dur_sec = hh and (tonumber(hh) * 3600 + tonumber(mm) * 60 + tonumber(ss)) or nil
+  return max_db, dur_sec
+end
+
+function GUARD.check_wav_peak_db(path)
+  local f = io.open(path, 'rb')
+  if not f then return nil, nil end
+  local hdr = f:read(12)
+  if not hdr or #hdr < 12 or hdr:sub(1, 4) ~= 'RIFF' or hdr:sub(9, 12) ~= 'WAVE' then
+    f:close()
+    return nil, nil
+  end
+  local audio_fmt, ch, sr, bps, data_off, data_size
+  while true do
+    local chdr = f:read(8)
+    if not chdr or #chdr < 8 then break end
+    local cid, csz = string.unpack('<c4I4', chdr)
+    if cid == 'fmt ' and csz >= 16 then
+      local fb = f:read(csz)
+      if not fb or #fb < 16 then f:close(); return nil, nil end
+      audio_fmt, ch, sr, bps = string.unpack('<I2I2I4xxxxxxI2', fb)
+      if (csz % 2) == 1 then f:seek('cur', 1) end
+    elseif cid == 'data' then
+      data_off = f:seek('cur', 0)
+      data_size = csz
+      break
+    else
+      f:seek('cur', csz + (csz % 2))
+    end
+  end
+  if not (audio_fmt and ch and ch > 0 and sr and sr > 0 and bps and data_off and data_size and data_size > 0) then
+    f:close()
+    return nil, nil
+  end
+  local sample_bytes = bps // 8
+  local fmt_spec, scale
+  if audio_fmt == 1 and bps == 16 then
+    fmt_spec, scale = '<i2', 32768.0
+  elseif audio_fmt == 1 and bps == 24 then
+    fmt_spec, scale = '<i3', 8388608.0
+  elseif audio_fmt == 1 and bps == 32 then
+    fmt_spec, scale = '<i4', 2147483648.0
+  elseif audio_fmt == 3 and bps == 32 then
+    fmt_spec, scale = '<f', 1.0
+  else
+    f:close()
+    return nil, nil
+  end
+  local frame_bytes = ch * sample_bytes
+  local dur_sec = data_size / (sr * frame_bytes)
+  local max_abs = 0.0
+  local win_bytes = 4096 - (4096 % frame_bytes)
+  if win_bytes < frame_bytes then win_bytes = frame_bytes end
+  local windows = 24
+  if data_size <= win_bytes * windows then
+    f:seek('set', data_off)
+    local buf = f:read(data_size) or ''
+    local pos, lim = 1, #buf - sample_bytes + 1
+    while pos <= lim do
+      local v = math.abs(string.unpack(fmt_spec, buf, pos)) / scale
+      if v > max_abs then max_abs = v end
+      pos = pos + sample_bytes
+    end
+  else
+    local span = data_size - win_bytes
+    for i = 0, windows - 1 do
+      local off = math.floor(span * i / (windows - 1))
+      off = off - (off % frame_bytes)
+      f:seek('set', data_off + off)
+      local buf = f:read(win_bytes) or ''
+      local pos, lim = 1, #buf - sample_bytes + 1
+      while pos <= lim do
+        local v = math.abs(string.unpack(fmt_spec, buf, pos)) / scale
+        if v > max_abs then max_abs = v end
+        pos = pos + sample_bytes
+      end
+    end
+  end
+  f:close()
+  local max_db = max_abs > 0 and (20.0 * math.log(max_abs, 10)) or -240.0
+  return max_db, dur_sec
+end
+
+function GUARD.find_ffmpeg()
+  if GUARD.ffmpeg_bin ~= nil then return GUARD.ffmpeg_bin end
+  local src_info = debug.getinfo(1, 'S')
+  local rc_dir = src_info and src_info.source and dirname(src_info.source:sub(2)) or ''
+  if rc_dir ~= '' and reaper.file_exists then
+    local mod_path = join(dirname(rc_dir), 'remote/zp_ffmpeg.lua')
+    local ok, FF = pcall(dofile, mod_path)
+    if ok and type(FF) == 'table' and type(FF.trova) == 'function' then
+      local found = FF.trova(reaper)
+      if found and found ~= '' then GUARD.ffmpeg_bin = found; return found end
+    end
+  end
+  local candidates = {'/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/opt/local/bin/ffmpeg', '/usr/bin/ffmpeg'}
+  for _, c in ipairs(candidates) do
+    if file_exists(c) then GUARD.ffmpeg_bin = c; return c end
+  end
+  if not WIN then
+    local h = io.popen('command -v ffmpeg 2>/dev/null')
+    if h then
+      local line = (h:read('*l') or ''):gsub('%s+$', '')
+      h:close()
+      if line ~= '' and file_exists(line) then GUARD.ffmpeg_bin = line; return line end
+    end
+  end
+  GUARD.ffmpeg_bin = false
+  return false
+end
+
+function GUARD.check_audio_file(path)
+  local name = filename(path)
+  if not GUARD.is_audio_file(name) then return {ok = true} end
+  local ext = (name:match('%.([^.]+)$') or ''):lower()
+  if ext == 'wav' then
+    local max_db, dur_sec = GUARD.check_wav_peak_db(path)
+    if max_db ~= nil then
+      if max_db <= GUARD.SILENCE_MAX_DB then
+        return {ok = false, silent = true, max_db = max_db, dur_sec = dur_sec}
+      end
+      return {ok = true, max_db = max_db, dur_sec = dur_sec}
+    end
+  end
+  local ff = GUARD.find_ffmpeg()
+  if not ff then return {ok = true, skipped = true} end
+  local out
+  if WIN then
+    out = reaper.ExecProcess('"' .. native_path(ff) .. '" -hide_banner -nostdin -i "' .. native_path(path) .. '" -af volumedetect -f null -', 30000)
+  else
+    local h = io.popen(shq(ff) .. ' -hide_banner -nostdin -i ' .. shq(path) .. ' -af volumedetect -f null - 2>&1')
+    if h then out = h:read('*a'); h:close() end
+  end
+  local max_db, dur_sec = GUARD.parse_ffmpeg_volumedetect(out)
+  if max_db ~= nil and max_db <= GUARD.SILENCE_MAX_DB then
+    return {ok = false, silent = true, max_db = max_db, dur_sec = dur_sec}
+  end
+  return {ok = true, max_db = max_db, dur_sec = dur_sec}
+end
+
+function GUARD.region_duration_hint(proj, rel)
+  if not (proj and reaper.ValidatePtr and reaper.ValidatePtr(proj, 'ReaProject*') and reaper.EnumProjectMarkers3) then
+    return nil
+  end
+  local stem = (filename(rel or ''):gsub('%.[^%.]+$', '')):lower()
+  if stem == '' then return nil end
+  local i = 0
+  while true do
+    local ret, isrgn, pos, rgnend, name = reaper.EnumProjectMarkers3(proj, i)
+    if ret == 0 then break end
+    if isrgn and name and name:lower() == stem then
+      return rgnend - pos
+    end
+    i = i + 1
+  end
+  return nil
+end
+
+function GUARD.enqueue(item)
+  if not item.skip_silence_check and GUARD.is_audio_file(filename(item.src)) then
+    GUARD.precheck_q[#GUARD.precheck_q + 1] = item
+  else
+    queue[#queue + 1] = item
+  end
+end
+
+function GUARD.show_alert()
+  local list = GUARD.blocked
+  GUARD.blocked = {}
+  if #list == 0 then return end
+  local lines = {(UI.T('I seguenti file audio risultano vuoti o silenziosi (picco <= %.0f dBFS) e NON sono stati copiati in consegna:')):format(GUARD.SILENCE_MAX_DB), ''}
+  for i = 1, math.min(#list, 10) do
+    lines[#lines + 1] = '  • ' .. list[i].detail
+  end
+  if #list > 10 then
+    lines[#lines + 1] = (UI.T('\n  … e altri %d')):format(#list - 10)
+  end
+  lines[#lines + 1] = UI.T('\n\nControlla il render in REAPER (es. Trim silence in Postprocess) e rifai il file prima di consegnarlo.')
+  local title = UI.T('ATTENZIONE: audio vuoto / silenzioso')
+  local body = table.concat(lines, '\n')
+  local function on_force()
+    for _, b in ipairs(list) do
+      b.item.skip_silence_check = true
+      queue[#queue + 1] = b.item
+      log(UI.T('Copia forzata su file silenzioso: ') .. b.item.rel, b.item.pkey)
+    end
+  end
+  local function on_skip()
+    log(UI.T('File audio silenziosi esclusi dalla consegna: rifai il render e riprova.'), list[1].item.pkey)
+  end
+  if window_open then
+    open_dialog(title, body, {
+      {UI.T('NON copiare (Consigliato)'), on_skip},
+      {UI.T('Copia comunque'), on_force, 'sync'},
+    })
+  else
+    local ans = reaper.ShowMessageBox(body .. UI.T('\n\nSì = NON copiare (consigliato)\nNo = copia comunque'), TITLE, 4)
+    if ans ~= 6 then on_force() else on_skip() end
+  end
+end
+
+function GUARD.step()
+  if job or #GUARD.precheck_q == 0 then return end
+  local item = table.remove(GUARD.precheck_q, 1)
+  local res = GUARD.check_audio_file(item.src)
+  if res.ok then
+    queue[#queue + 1] = item
+  else
+    local reg_dur = GUARD.region_duration_hint(item.proj, item.rel)
+    local reg_hint = (reg_dur and res.dur_sec and math.abs(res.dur_sec - reg_dur) > 2.5)
+      and (UI.T(' vs regione ') .. GUARD.format_dur(reg_dur)) or ''
+    local detail = item.rel .. string.format(' (%.1f dB, %s%s)', res.max_db or -240.0, GUARD.format_dur(res.dur_sec), reg_hint)
+    log(UI.T('ATTENZIONE: file audio vuoto/silenzioso NON copiato: ') .. detail, item.pkey)
+    GUARD.blocked[#GUARD.blocked + 1] = {item = item, detail = detail}
+  end
+  if #GUARD.precheck_q == 0 and #GUARD.blocked > 0 then
+    GUARD.show_alert()
+  end
+end
+-- Verifica SHA-256 (opzionale): dopo la copia, a coda vuota, si confrontano sorgente e consegna.
+local verify_sha = reaper.GetExtState and reaper.GetExtState('ZP_RENDER_COPY', 'sha256') == 'on' or false
+local verify_q = {}
+
+-- SHA-256 di un file con lo strumento del sistema: shasum (macOS), sha256sum (Linux),
+-- certutil (Windows, senza aprire finestre). Restituisce l'impronta, oppure nil e il motivo.
+local function sha256_file(path)
+  local out
+  if WIN then
+    local res = reaper.ExecProcess('certutil -hashfile "' .. native_path(path) .. '" SHA256', 600000)
+    out = res and res:gsub('^[^\n]*\n', '') or nil
+  else
+    local h = io.popen((MAC and 'shasum -a 256 ' or 'sha256sum ') .. shq(path) .. ' 2>/dev/null')
+    if h then out = h:read('*a'); h:close() end
+  end
+  if not out then return nil, UI.T('strumento SHA-256 non disponibile') end
+  for line in out:gmatch('[^\r\n]+') do
+    -- shasum/sha256sum: "impronta  nome"; certutil: l'impronta da sola (le vecchie versioni con spazi)
+    local hex = line:match('^%s*(%x+)%s')
+    if not (hex and #hex == 64) then hex = WIN and line:gsub('%s', '') or nil end
+    if hex and #hex == 64 and not hex:find('%X') then return hex:lower() end
+  end
+  return nil, UI.T('risposta non riconosciuta')
+end
 local last_delivered = {} -- per progetto: ultimo file copiato con successo in consegna
 
 local function close_job(remove_tmp)
@@ -425,15 +766,15 @@ local function start_job(item)
   end
   local ok_d, derr = ensure_dir(dirname(item.dst))
   if not ok_d then
-    return nil, 'Cartella di consegna non raggiungibile: ' .. dirname(item.dst) .. ' ' .. tostring(derr)
+    return nil, UI.T('Cartella di consegna non raggiungibile: ') .. dirname(item.dst) .. ' ' .. tostring(derr)
   end
   local inp = io.open(item.src, 'rb')
-  if not inp then return nil, 'Impossibile leggere ' .. filename(item.src) end
+  if not inp then return nil, UI.T('Impossibile leggere ') .. filename(item.src) end
   local tmp = item.dst .. '.zp-part'
   local out, oerr = io.open(tmp, 'wb')
   if not out then
     inp:close()
-    return nil, 'Impossibile scrivere ' .. tmp .. ' ' .. tostring(oerr)
+    return nil, UI.T('Impossibile scrivere ') .. tmp .. ' ' .. tostring(oerr)
   end
   return {item = item, inp = inp, out = out, tmp = tmp, total = 0}
 end
@@ -446,11 +787,11 @@ local function finish_job()
   local closed, cerr = j.out:close()
   if not closed then
     os.remove(j.tmp)
-    return log('ERRORE: scrittura fallita: ' .. filename(j.item.dst) .. ' ' .. tostring(cerr), j.item.pkey)
+    return log(UI.T('ERRORE: scrittura fallita: ') .. filename(j.item.dst) .. ' ' .. tostring(cerr), j.item.pkey)
   end
   if src_size ~= j.total then
     os.remove(j.tmp)
-    return log('ERRORE: copia incompleta: ' .. filename(j.item.src), j.item.pkey)
+    return log(UI.T('ERRORE: copia incompleta: ') .. filename(j.item.src), j.item.pkey)
   end
   local moved, merr = os.rename(j.tmp, j.item.dst)
   if WIN and not moved and file_exists(j.item.dst) then
@@ -460,22 +801,41 @@ local function finish_job()
     if not file_exists(backup) and os.rename(j.item.dst, backup) then
       moved, merr = os.rename(j.tmp, j.item.dst)
       if moved then
-        if not os.remove(backup) then log('Versione precedente conservata in ' .. backup, j.item.pkey) end
+        if not os.remove(backup) then log(UI.T('Versione precedente conservata in ') .. backup, j.item.pkey) end
       elseif not os.rename(backup, j.item.dst) then
-        log('ERRORE: versione precedente da recuperare in ' .. backup, j.item.pkey)
+        log(UI.T('ERRORE: versione precedente da recuperare in ') .. backup, j.item.pkey)
       end
     end
   end
   if not moved then
     os.remove(j.tmp)
-    return log('ERRORE: impossibile completare ' .. filename(j.item.dst) .. ' ' .. tostring(merr), j.item.pkey)
+    return log(UI.T('ERRORE: impossibile completare ') .. filename(j.item.dst) .. ' ' .. tostring(merr), j.item.pkey)
   end
+  if verify_sha then verify_q[#verify_q + 1] = {src = j.item.src, dst = j.item.dst, rel = j.item.rel, pkey = j.item.pkey} end
   if j.item.pkey then last_delivered[j.item.pkey] = j.item.dst end
   if j.item.version then
-    log(('Copiato: %s in %s come «%s» (la versione precedente resta)'):format(j.item.rel, j.item.destname, filename(j.item.dst)), j.item.pkey)
+    log((UI.T('Copiato: %s in %s come «%s» (la versione precedente resta)')):format(j.item.rel, j.item.destname, filename(j.item.dst)), j.item.pkey)
   else
-    log('Copiato: ' .. j.item.rel .. ' in ' .. j.item.destname, j.item.pkey)
+    log(UI.T('Copiato: ') .. j.item.rel .. UI.T(' in ') .. j.item.destname, j.item.pkey)
   end
+end
+
+-- Un file per ciclo, solo quando la copia e' finita: la verifica non compete con la copia.
+local function step_verify()
+  if job or #queue > 0 or #verify_q == 0 then return end
+  local item = table.remove(verify_q, 1)
+  local a, ea = sha256_file(item.src)
+  local b, eb = sha256_file(item.dst)
+  if not a or not b then
+    verify_q = {}
+    return log(UI.T('Verifica SHA-256 non riuscita: ') .. tostring(ea or eb), item.pkey)
+  end
+  if a == b then
+    log(UI.T('SHA-256 uguale: ') .. item.rel, item.pkey)
+  else
+    log(UI.T('ERRORE: SHA-256 DIVERSO tra Mixdown e consegna: ') .. item.rel .. UI.T(' (ricopia il file)'), item.pkey)
+  end
+  if #verify_q == 0 then log(UI.T('Verifica SHA-256 completata.'), item.pkey) end
 end
 
 local function step_copy()
@@ -483,7 +843,7 @@ local function step_copy()
     local item = table.remove(queue, 1)
     if not item then return end
     local j, err = start_job(item)
-    if not j then return log('ERRORE: ' .. err, item.pkey) end
+    if not j then return log(UI.T('ERRORE: ') .. err, item.pkey) end
     job = j
   end
   local t0 = reaper.time_precise()
@@ -494,7 +854,7 @@ local function step_copy()
     if not ok_w then
       local name, key = filename(job.item.dst), job.item.pkey
       close_job(true)
-      return log('ERRORE: scrittura fallita: ' .. name .. ' ' .. tostring(werr), key)
+      return log(UI.T('ERRORE: scrittura fallita: ') .. name .. ' ' .. tostring(werr), key)
     end
     job.total = job.total + #chunk
   until reaper.time_precise() - t0 >= BUDGET
@@ -519,21 +879,43 @@ local function refresh_indicators()
     reaper.RefreshToolbar2(sec, cmd)
   end
   reaper.SetExtState(SECTION, 'service', on and 'on' or 'off', false)
+  if not window_open then reaper.SetExtState(SECTION, 'aperto', '', false) end
+end
+
+-- Segnale "finestra aperta" per il Gestore Progetto (17): l'ora di reaper.time_precise(),
+-- rinnovata due volte al secondo. Se REAPER interrompe lo script senza atexit il segnale
+-- invecchia e il Gestore lo considera chiuso dopo pochi secondi.
+local last_alive = 0
+local function publish_alive()
+  local t = reaper.time_precise()
+  if t - last_alive >= 0.5 then
+    last_alive = t
+    reaper.SetExtState(SECTION, 'aperto', string.format('%.3f', t), false)
+  end
+end
+
+local GESTORE_STALE = 3.0
+local function gestore_state()
+  if not (reaper.GetExtState and reaper.time_precise) then return false, '' end
+  local stamp = tonumber(reaper.GetExtState(SECTION, 'gestore_open'))
+  local open = stamp ~= nil and math.abs(reaper.time_precise() - stamp) < GESTORE_STALE
+  if not open then return false, '' end
+  return true, reaper.GetExtState(SECTION, 'gestore_format') or ''
 end
 
 local function ask_destination(proj, why)
   local function choose()
     if not reaper.ValidatePtr(proj, 'ReaProject*') then return false end
-    local path = choose_folder(TITLE .. ' - cartella di consegna', reaper.GetProjectPathEx(proj))
+    local path = choose_folder(TITLE .. UI.T(' - cartella di consegna'), reaper.GetProjectPathEx(proj))
     return path ~= nil and set_destination(proj, path)
   end
   if window_open then
-    open_dialog('Manca la cartella di consegna', why .. '\n\nVuoi scegliere ora la cartella di consegna?',
-      {{'Scegli cartella', choose, 'auto'}, {'Non ora'}})
+    open_dialog(UI.T('Manca la cartella di consegna'), why .. UI.T('\n\nVuoi scegliere ora la cartella di consegna?'),
+      {{UI.T('Scegli cartella'), choose, 'auto'}, {UI.T('Non ora')}})
     return false
   end
   -- Finestra gia' chiusa (si sta solo finendo una copia): resta il riquadro di sistema.
-  local answer = reaper.ShowMessageBox(why .. '\n\nVuoi scegliere ora la cartella di consegna?', TITLE, 4)
+  local answer = reaper.ShowMessageBox(why .. UI.T('\n\nVuoi scegliere ora la cartella di consegna?'), TITLE, 4)
   if answer ~= 6 then return false end
   return choose()
 end
@@ -545,17 +927,18 @@ local function set_enabled(v)
   refresh_indicators()
   if v then
     T0 = now_stamp() -- i file creati mentre era spenta non vengono copiati
-    log('Copia automatica ATTIVA: i nuovi file di Mixdown verranno copiati nella consegna.', GENERAL)
+    log(UI.T('Copia automatica ATTIVA: i nuovi file di Mixdown verranno copiati nella consegna.'), GENERAL)
     local proj, projfn = work_project()
     if proj and not get_destination(proj) then
       asked[projfn or ''] = true
-      ask_destination(proj, 'Non so dove copiare i file secondari: in questo progetto non c\'e\' una cartella di consegna.')
+      ask_destination(proj, UI.T('Non so dove copiare i file secondari: in questo progetto non c\'e\' una cartella di consegna.'))
     end
   else
-    log('Copia automatica SPENTA: i render restano solo in locale.', GENERAL)
+    log(UI.T('Copia automatica SPENTA: i render restano solo in locale.'), GENERAL)
   end
 end
 
+local last_change = -1e9 -- ultimo istante in cui un file di Mixdown e' comparso o cambiato
 local function poll(now)
   local proj, projfn, queued_p = work_project()
   if not proj then return end
@@ -563,24 +946,65 @@ local function poll(now)
   local found = {}
   for _, r in ipairs(watch_roots(proj, projfn, queued_p)) do
     for path, s in pairs(scan_new(r.path, r.recursive, T0)) do
-      if s.size > 0 and s.mtime >= T0 and not found[path] then found[path] = {s = s, root = r.path} end
+      if s.size > 0 and file_seen_since(s, T0) and not found[path] then found[path] = {s = s, root = r.path} end
     end
   end
+  -- Prima si osserva tutto: ogni file nuovo o che cambia (anche uno solo, con piu' file in
+  -- un render) riporta indietro l'orologio. Si copia solo a render fermo da QUIET secondi,
+  -- cosi' la copia non compete con il render e parte dopo l'ultimo file.
   for path, f in pairs(found) do
     local sig = f.s.mtime .. ':' .. f.s.size
     if done[path] ~= sig then
       local w = watch[path]
       if not w or w.sig ~= sig then
         watch[path] = {sig = sig, since = now}
-      elseif now - w.since >= STABLE then
+        last_change = now
+      end
+    end
+  end
+  local render_quiet = now - last_change >= QUIET
+  local touched_dirs = {}
+  for path, f in pairs(found) do
+    local sig = f.s.mtime .. ':' .. f.s.size
+    if done[path] ~= sig then
+      local w = watch[path]
+      if render_quiet and w and w.sig == sig and now - w.since >= STABLE then
         if dest then
           done[path] = sig
           watch[path] = nil
+          touched_dirs[dirname(path)] = f.root
           local rel = path:sub(#join(f.root, '') + 1)
-          queue[#queue + 1] = {src = path, rel = rel, size = f.s.size, dst = join(dest, rel), destname = filename(dest),
-            pkey = project_key(proj, projfn), pname = project_label(projfn), keep = keep_versions}
+          GUARD.enqueue({src = path, rel = rel, size = f.s.size, dst = join(dest, rel), destname = filename(dest),
+            proj = proj, pkey = project_key(proj, projfn), pname = project_label(projfn), keep = keep_versions})
         else
           need_dest = true -- resta in attesa: si copiera' appena c'e' una destinazione
+        end
+      end
+    end
+  end
+  -- Con Documenti attivo, copia anche eventuali documenti sidecar gia' presenti nella stessa cartella renderizzata.
+  if copy_docs and dest and next(touched_dirs) ~= nil then
+    local extra, dst_paths = {}, {}
+    for dir, root in pairs(touched_dirs) do
+      for p, s in pairs(scan_new(dir, false, nil)) do
+        local sig = s.mtime .. ':' .. s.size
+        if s.size > 0 and is_doc_file(filename(p)) and done[p] ~= sig and not extra[p] then
+          local rel = p:sub(#join(root, '') + 1)
+          local dst = join(dest, rel)
+          extra[p] = {src = p, rel = rel, s = s, sig = sig, dst = dst}
+          dst_paths[#dst_paths + 1] = dst
+        end
+      end
+    end
+    if #dst_paths > 0 then
+      local dstat = stat_files(dst_paths)
+      for p, f in pairs(extra) do
+        local d = dstat[f.dst]
+        local same = d ~= nil and d.size == f.s.size and f.s.mtime <= d.mtime
+        if not same then
+          done[p] = f.sig
+          queue[#queue + 1] = {src = f.src, rel = f.rel, size = f.s.size, dst = f.dst, destname = filename(dest),
+            pkey = project_key(proj, projfn), pname = project_label(projfn), keep = keep_versions}
         end
       end
     end
@@ -591,7 +1015,7 @@ local function poll(now)
 end
 
 local function busy()
-  return job ~= nil or #queue > 0 or next(watch) ~= nil
+  return job ~= nil or #queue > 0 or #GUARD.precheck_q > 0 or next(watch) ~= nil or #verify_q > 0
 end
 
 local function current_state()
@@ -599,27 +1023,31 @@ local function current_state()
     local pct = job.item.size > 0 and math.floor(100 * job.total / job.item.size) or 0
     pct = math.max(0, math.min(100, pct))
     if job.item.pkey and job.item.pkey ~= current_key then
-      return ('Copia %d%%  %s  (progetto «%s»)'):format(pct, job.item.rel, job.item.pname or '?'), pct
+      return (UI.T('Copia %d%%  %s  (progetto «%s»)')):format(pct, job.item.rel, job.item.pname or '?'), pct
     end
-    return ('Copia %d%%  %s'):format(pct, job.item.rel), pct
+    return (UI.T('Copia %d%%  %s')):format(pct, job.item.rel), pct
+  end
+  if #GUARD.precheck_q > 0 then
+    return (UI.T('Controllo audio anti-silenzio: %d file')):format(#GUARD.precheck_q)
   end
   if #queue > 0 then
     local others = 0
     for _, item in ipairs(queue) do
       if item.pkey and item.pkey ~= current_key then others = others + 1 end
     end
-    if others == #queue then return ('In coda: %d file di un altro progetto'):format(#queue) end
-    if others > 0 then return ('In coda: %d file (%d di un altro progetto)'):format(#queue, others) end
-    return ('In coda: %d file'):format(#queue)
+    if others == #queue then return (UI.T('In coda: %d file di un altro progetto')):format(#queue) end
+    if others > 0 then return (UI.T('In coda: %d file (%d di un altro progetto)')):format(#queue, others) end
+    return (UI.T('In coda: %d file')):format(#queue)
   end
-  if not SERVICE_OK then return 'Copia automatica non disponibile: ' .. (SERVICE_WHY or 'sistema non supportato') end
-  if not enabled then return 'Copia automatica SPENTA: i render restano solo in locale' end
+  if not SERVICE_OK then return UI.T('Copia automatica non disponibile: ') .. (SERVICE_WHY or UI.T('sistema non supportato')) end
+  if not enabled then return UI.T('Copia automatica SPENTA: i render restano solo in locale') end
   local proj = work_project()
   if proj and not get_destination(proj) then
-    return 'ATTENZIONE: manca la cartella di consegna, i nuovi file non vengono copiati'
+    return UI.T('ATTENZIONE: manca la cartella di consegna, i nuovi file non vengono copiati')
   end
-  if next(watch) ~= nil then return 'Render in chiusura: attendo che il file sia completo...' end
-  return 'In attesa di nuovi file in Mixdown'
+  if #verify_q > 0 then return (UI.T('Verifica SHA-256: %d file')):format(#verify_q) end
+  if next(watch) ~= nil then return UI.T('Render in corso o appena finito: copio quando il render e\' fermo...') end
+  return UI.T('In attesa di nuovi file in Mixdown')
 end
 
 -- ---------------------------------------------------------------- finestra
@@ -715,10 +1143,10 @@ local function reveal_delivery(destination)
   local last = last_delivered[current_key]
   if last and destination ~= '' and is_inside(last, norm(destination)) and file_exists(last) then
     open_in_file_manager(last, true)
-    log('Mostrato nel ' .. fm .. ': ' .. filename(last))
+    log(UI.T('Mostrato nel ') .. fm .. ': ' .. filename(last))
   elseif destination ~= '' then
     open_in_file_manager(destination, false)
-    log('Aperta la cartella di consegna (nessuna copia recente da mostrare).')
+    log(UI.T('Aperta la cartella di consegna (nessuna copia recente da mostrare).'))
   end
 end
 
@@ -730,7 +1158,7 @@ local function run_sync()
   if not proj then return end
   local dest = get_destination(proj)
   if not dest then
-    ask_destination(proj, 'Non so dove copiare i file: in questo progetto non c\'e\' una cartella di consegna.')
+    ask_destination(proj, UI.T('Non so dove copiare i file: in questo progetto non c\'e\' una cartella di consegna.'))
     return
   end
   local src = {}
@@ -760,48 +1188,49 @@ local function run_sync()
     end
   end
   if #todo == 0 then
-    log('Sincronizza: la consegna e\' gia\' aggiornata.')
+    log(UI.T('Sincronizza: la consegna e\' gia\' aggiornata.'))
     return
   end
   table.sort(todo, function(a, b) return a.rel < b.rel end)
   local key = project_key(proj, projfn)
   local lines = {
-    ('Progetto «%s»'):format(project_label(projfn)),
-    'Consegna: ' .. dest,
+    (UI.T('Progetto «%s»')):format(project_label(projfn)),
+    UI.T('Consegna: ') .. dest,
     '',
-    (#todo == 1 and 'In Mixdown c\'è 1 file nuovo o diverso rispetto alla consegna:'
-      or ('In Mixdown ci sono %d file nuovi o diversi rispetto alla consegna:'):format(#todo)),
+    (#todo == 1 and UI.T('In Mixdown c\'è 1 file nuovo o diverso rispetto alla consegna:')
+      or (UI.T('In Mixdown ci sono %d file nuovi o diversi rispetto alla consegna:')):format(#todo)),
   }
   for i = 1, math.min(#todo, 12) do
-    lines[#lines + 1] = '  ' .. todo[i].rel .. (todo[i].clash and '   (c\'è già in consegna)' or '')
+    lines[#lines + 1] = '  ' .. todo[i].rel .. (todo[i].clash and UI.T('   (c\'è già in consegna)') or '')
   end
-  if #todo > 12 then lines[#lines + 1] = ('  … e altri %d'):format(#todo - 12) end
+  if #todo > 12 then lines[#lines + 1] = (UI.T('  … e altri %d')):format(#todo - 12) end
   local function start(keep)
     return function()
       for _, item in ipairs(todo) do
         item.keep = keep
+        item.proj = proj
         done[item.src] = item.sig
-        queue[#queue + 1] = item
+        GUARD.enqueue(item)
       end
-      log(('Sincronizza: %d file in copia%s.'):format(#todo,
-        clashes > 0 and (keep and ', le versioni già in consegna restano' or ', sostituendo quelli con lo stesso nome') or ''), key)
+      log((UI.T('Sincronizza: %d file in copia%s.')):format(#todo,
+        clashes > 0 and (keep and UI.T(', le versioni già in consegna restano') or UI.T(', sostituendo quelli con lo stesso nome')) or ''), key)
     end
   end
-  local cancel = {'Annulla', function() log('Sincronizza annullato.', key) end}
+  local cancel = {UI.T('Annulla'), function() log(UI.T('Sincronizza annullato.'), key) end}
   local buttons
   if clashes == 0 then
-    buttons = {{(#todo == 1 and 'Copia il file' or ('Copia %d file'):format(#todo)), start(false), 'sync'}, cancel}
+    buttons = {{(#todo == 1 and UI.T('Copia il file') or (UI.T('Copia %d file')):format(#todo)), start(false), 'sync'}, cancel}
   else
     lines[#lines + 1] = ''
-    lines[#lines + 1] = (clashes == 1 and '1 file ha già in consegna un file con lo stesso nome.'
-      or ('%d file hanno già in consegna un file con lo stesso nome.'):format(clashes))
-    lines[#lines + 1] = '«Sostituisci» lo rimpiazza. «Tieni le versioni» lascia quello che c\'è e copia il nuovo come «nome (vers 2)», «(vers 3)»…'
-    local replace = {'Sostituisci', start(false), 'sync'}
-    local keep = {'Tieni le versioni', start(true), 'auto'}
+    lines[#lines + 1] = (clashes == 1 and UI.T('1 file ha già in consegna un file con lo stesso nome.')
+      or (UI.T('%d file hanno già in consegna un file con lo stesso nome.')):format(clashes))
+    lines[#lines + 1] = UI.T('«Sostituisci» lo rimpiazza. «Tieni le versioni» lascia quello che c\'è e copia il nuovo come «nome (vers 2)», «(vers 3)»…')
+    local replace = {UI.T('Sostituisci'), start(false), 'sync'}
+    local keep = {UI.T('Tieni le versioni'), start(true), 'auto'}
     -- Invio sceglie quello che fa gia' la copia automatica.
     buttons = keep_versions and {keep, replace, cancel} or {replace, keep, cancel}
   end
-  open_dialog('Sincronizza ora', table.concat(lines, '\n'), buttons)
+  open_dialog(UI.T('Sincronizza ora'), table.concat(lines, '\n'), buttons)
 end
 
 local closing, last_err = false, nil
@@ -820,14 +1249,16 @@ local function service_tick()
       local k = projfn or ''
       if enabled and proj and not asked[k] and not get_destination(proj) then
         asked[k] = true
-        ask_destination(proj, 'Sono comparsi nuovi file in Mixdown, ma non so dove copiarli: questo progetto non ha una cartella di consegna.')
+        ask_destination(proj, UI.T('Sono comparsi nuovi file in Mixdown, ma non so dove copiarli: questo progetto non ha una cartella di consegna.'))
       end
     end
+    GUARD.step()
     step_copy()
+    step_verify()
   end)
   if not ok_s and err ~= last_err then
     last_err = err
-    log('ERRORE: ' .. tostring(err), GENERAL)
+    log(UI.T('ERRORE: ') .. tostring(err), GENERAL)
   end
 end
 
@@ -847,8 +1278,8 @@ local function loop()
     refresh_indicators()
     if enabled and busy() then
       local answer = reaper.ShowMessageBox(
-        'Una copia e\' ancora in corso o in attesa.\n\nVuoi aspettare che finisca prima di chiudere?\n' ..
-        '(No = interrompi: in consegna non resta nessun file a meta)', TITLE, 4)
+        UI.T('Una copia e\' ancora in corso o in attesa.\n\nVuoi aspettare che finisca prima di chiudere?\n') ..
+        UI.T('(No = interrompi: in consegna non resta nessun file a meta)'), TITLE, 4)
       if answer == 6 then
         closing = true
         reaper.defer(loop)
@@ -860,6 +1291,7 @@ local function loop()
   end
 
   service_tick()
+  publish_alive()
 
   local proj, project_path = work_project()
   current_key = project_key(proj, project_path)
@@ -871,7 +1303,7 @@ local function loop()
       last_delivered[current_key], last_delivered[old_key] = last_delivered[old_key], nil
       log_scroll[current_key], log_scroll[old_key] = log_scroll[old_key], nil
     end
-    log('Progetto in primo piano: ' .. project_label(project_path) .. '.')
+    log(UI.T('Progetto in primo piano: ') .. project_label(project_path) .. '.')
     last_project, last_project_path = proj, project_path
   end
   local _, render_path = reaper.GetSetProjectInfo_String(proj, 'RENDER_FILE', '', false)
@@ -887,72 +1319,100 @@ local function loop()
   UI.draw_header({
     title = TITLE, title_size = 24, credit_size = 15, description_size = 17,
     icon_id = header_icon, icon_src_size = 96,
-    description = 'Impostazioni di render e consegna del progetto',
+    description = UI.T('Impostazioni di render e consegna del progetto'),
   })
   if UI.draw_button({x = gfx.w - 56, y = 16, w = 34, h = 28}, '?', false, true, clicked, 'tab') or (key == 63 and not had_dialog) then
-    open_dialog(TITLE .. ' · Aiuto', HELP, {{'Chiudi'}})
+    open_dialog(TITLE .. UI.T(' · Aiuto'), UI.T(HELP), {{UI.T('Chiudi')}})
   end
 
   UI.draw_panel({x = 22, y = 104, w = width, h = 90}, '')
-  label('CARTELLA DEL RENDER', 34, 110, UI.colors.muted)
-  label(render_path ~= '' and render_path or (reaper.GetProjectPathEx(proj) .. ' (cartella del progetto)'), 34, 132)
-  if UI.draw_button({x = 34, y = 154, w = 165, h = 30, font = 17}, 'Scegli cartella', false, true, clicked) then
-    local path = choose_folder('Cartella del render', render_path ~= '' and render_path or reaper.GetProjectPathEx(proj))
+  label(UI.T('CARTELLA DEL RENDER'), 34, 110, UI.colors.muted)
+  label(render_path ~= '' and render_path or (reaper.GetProjectPathEx(proj) .. UI.T(' (cartella del progetto)')), 34, 132)
+  if UI.draw_button({x = 34, y = 154, w = 165, h = 30, font = 17}, UI.T('Scegli cartella'), false, true, clicked) then
+    local path = choose_folder(UI.T('Cartella del render'), render_path ~= '' and render_path or reaper.GetProjectPathEx(proj))
     if path then
       reaper.GetSetProjectInfo_String(proj, 'RENDER_FILE', path, true)
       reaper.MarkProjectDirty(proj)
-      log('Cartella del render aggiornata. Salva il progetto per conservarla.')
+      log(UI.T('Cartella del render aggiornata. Salva il progetto per conservarla.'))
     end
   end
 
   UI.draw_panel({x = 22, y = 204, w = width, h = 90}, '')
-  label('CARTELLA DI CONSEGNA', 34, 210, UI.colors.muted)
-  label(destination ~= '' and destination or 'Nessuna cartella selezionata', 34, 232)
-  if UI.draw_button({x = 34, y = 254, w = 165, h = 30, font = 17}, 'Scegli cartella', false, true, clicked) then
-    local path = choose_folder('Cartella di consegna', destination ~= '' and destination or reaper.GetProjectPathEx(proj))
+  label(UI.T('CARTELLA DI CONSEGNA'), 34, 210, UI.colors.muted)
+  label(destination ~= '' and destination or UI.T('Nessuna cartella selezionata'), 34, 232)
+  if UI.draw_button({x = 34, y = 254, w = 165, h = 30, font = 17}, UI.T('Scegli cartella'), false, true, clicked) then
+    local path = choose_folder(UI.T('Cartella di consegna'), destination ~= '' and destination or reaper.GetProjectPathEx(proj))
     if path then set_destination(proj, path) end
   end
-  if UI.draw_button({x = 209, y = 254, w = 200, h = 30, font = 17}, 'Mostra in consegna', false, destination ~= '', clicked, 'reveal') then
+  if UI.draw_button({x = 209, y = 254, w = 200, h = 30, font = 17}, UI.T('Mostra in consegna'), false, destination ~= '', clicked, 'reveal') then
     reveal_delivery(destination)
   end
-  if UI.draw_button({x = 419, y = 254, w = 170, h = 30, font = 17}, 'Sincronizza ora', false, SERVICE_OK and destination ~= '', clicked, 'sync') then
+  if UI.draw_button({x = 419, y = 254, w = 170, h = 30, font = 17}, UI.T('Sincronizza ora'), false, SERVICE_OK and destination ~= '', clicked, 'sync') then
     run_sync()
   end
 
-  local on_label = 'Copia automatica: ' .. (enabled and 'ON' or 'OFF')
+  local on_label = UI.T('Copia automatica: ') .. (enabled and 'ON' or 'OFF')
   if UI.draw_button({x = 22, y = 307, w = 250, h = 36, font = 17}, on_label, enabled, SERVICE_OK, clicked, 'auto') then
     set_enabled(not enabled)
   end
-  if UI.draw_button({x = 282, y = 307, w = 150, h = 36, font = 17}, 'Apri render', false, true, clicked, 'render') then
-    log(enabled and 'Finestra di render aperta: copia automatica attiva.' or 'Finestra di render aperta: copia automatica spenta.')
-    reaper.Main_OnCommand(ACTION_RENDER_DIALOG, 0)
+  local g_open, g_fmt = gestore_state()
+  local render_btn_label = g_open and UI.T('Render (Gestore)') or UI.T('Apri render')
+  if UI.draw_button({x = 282, y = 307, w = 150, h = 36, font = 17}, render_btn_label, g_open, true, clicked, 'render') then
+    if g_open then
+      local seq = (tonumber(reaper.GetExtState(SECTION, 'request_render_seq')) or 0) + 1
+      reaper.SetExtState(SECTION, 'request_render_seq', tostring(seq), false)
+      local fmt_info = (g_fmt ~= '' and (' [' .. g_fmt .. ']') or '')
+      log((enabled and UI.T('Render delegato al Gestore Progetto') or UI.T('Render delegato al Gestore Progetto (copia automatica spenta)')) .. fmt_info .. '.')
+    else
+      log(enabled and UI.T('Finestra di render aperta: copia automatica attiva.') or UI.T('Finestra di render aperta: copia automatica spenta.'))
+      reaper.Main_OnCommand(ACTION_RENDER_DIALOG, 0)
+    end
     last_cap = gfx.mouse_cap
   end
-  if UI.draw_button({x = 442, y = 307, w = 150, h = 36, font = 17}, 'Salva stato', false, true, clicked, 'save') then
+  if UI.draw_button({x = 442, y = 307, w = 150, h = 36, font = 17}, UI.T('Salva stato'), false, true, clicked, 'save') then
     reaper.Main_SaveProject(proj, false)
     local _, saved_path = reaper.EnumProjects(-1)
     if saved_path ~= '' and reaper.GetSetProjectInfo(proj, 'DIRTY', 0, false) == 0 then
-      log('Impostazioni salvate nel progetto: ' .. saved_path)
+      log(UI.T('Impostazioni salvate nel progetto: ') .. saved_path)
     else
-      log('Il progetto non risulta salvato. Controlla e riprova.')
+      log(UI.T('Il progetto non risulta salvato. Controlla e riprova.'))
     end
   end
 
-  local same_label = 'Stesso nome in consegna: ' .. (keep_versions and 'TIENI LE VERSIONI' or 'SOSTITUISCI')
+  local same_label = UI.T('Stesso nome in consegna: ') .. (keep_versions and UI.T('TIENI LE VERSIONI') or UI.T('SOSTITUISCI'))
   if UI.draw_button({x = 22, y = 351, w = 410, h = 32, font = 17}, same_label, keep_versions, true, clicked, 'auto') then
     keep_versions = not keep_versions
     reaper.SetExtState('ZP_RENDER_COPY', 'same_name', keep_versions and 'keep' or 'replace', true)
-    log(keep_versions and 'Stesso nome in consegna: il file che c\'è resta, il nuovo viene copiato come «nome (vers 2)», «(vers 3)»…'
-      or 'Stesso nome in consegna: il nuovo file sostituisce quello che c\'è.', GENERAL)
+    log(keep_versions and UI.T('Stesso nome in consegna: il file che c\'è resta, il nuovo viene copiato come «nome (vers 2)», «(vers 3)»…')
+      or UI.T('Stesso nome in consegna: il nuovo file sostituisce quello che c\'è.'), GENERAL)
   end
 
-  local panel_h = math.max(90, gfx.h - 418)
-  local bottom = 396 + panel_h
-  UI.draw_panel({x = 22, y = 396, w = width, h = panel_h}, '')
-  label('STATO', 34, 401, UI.colors.muted)
+  if UI.draw_button({x = 442, y = 351, w = 150, h = 32, font = 17}, 'SHA-256: ' .. (verify_sha and 'ON' or 'OFF'), verify_sha, SERVICE_OK, clicked, 'auto') then
+    verify_sha = not verify_sha
+    reaper.SetExtState('ZP_RENDER_COPY', 'sha256', verify_sha and 'on' or 'off', true)
+    if not verify_sha then verify_q = {} end
+    log(verify_sha and UI.T('Verifica SHA-256: a fine copia confronto ogni file copiato con l\'originale.')
+      or UI.T('Verifica SHA-256 spenta: resta il controllo della dimensione.'), GENERAL)
+  end
+
+  label(UI.T('Tipi file:'), 22, 397, UI.colors.muted)
+  if UI.draw_button({x = 104, y = 391, w = 135, h = 30, font = 17}, UI.T('Audio'), copy_audio, true, clicked, 'auto') then
+    toggle_filter('audio')
+  end
+  if UI.draw_button({x = 249, y = 391, w = 135, h = 30, font = 17}, UI.T('Video'), copy_video, true, clicked, 'auto') then
+    toggle_filter('video')
+  end
+  if UI.draw_button({x = 394, y = 391, w = 198, h = 30, font = 17}, UI.T('Documenti'), copy_docs, true, clicked, 'auto') then
+    toggle_filter('docs')
+  end
+
+  local panel_h = math.max(90, gfx.h - 456)
+  local bottom = 434 + panel_h
+  UI.draw_panel({x = 22, y = 434, w = width, h = panel_h}, '')
+  label(UI.T('STATO'), 34, 439, UI.colors.muted)
   local state, pct = current_state()
-  label(state, 34, 425)
-  local y = 452
+  label(state, 34, 463)
+  local y = 490
   if pct then
     gfx.set(0.45, 0.45, 0.45, 0.35)
     gfx.rect(34, y, width - 24, 8, 1)
@@ -1030,7 +1490,7 @@ local function loop()
     gfx.setfont(1, 'Arial', 14)
     local cw = gfx.measurestr(cnt_text)
     local cx = 22 + width - 12 - cw
-    local chov = not had_dialog and sc > 0 and gfx.mouse_x >= cx - 6 and gfx.mouse_x <= 22 + width - 6 and gfx.mouse_y >= 398 and gfx.mouse_y <= 420
+    local chov = not had_dialog and sc > 0 and gfx.mouse_x >= cx - 6 and gfx.mouse_x <= 22 + width - 6 and gfx.mouse_y >= 436 and gfx.mouse_y <= 458
     if clicked and chov then
       sc = 0
       cnt_text = ('%d–%d / %d'):format(1, math.min(#log_lines, visible_rows), #log_lines)
@@ -1039,7 +1499,7 @@ local function loop()
       chov = false
     end
     UI.set_color(chov and UI.colors.gold or UI.colors.muted)
-    gfx.x, gfx.y = cx, 402
+    gfx.x, gfx.y = cx, 440
     gfx.drawstr(cnt_text)
   end
 
@@ -1073,7 +1533,10 @@ end
 if rawget(_G, 'ZP_RENDER_COPY_TEST') then
   return {queued_owner = queued_owner, project_key = project_key, project_label = project_label,
     is_inside = is_inside, work_project = work_project, version_path = version_path, latest_version = latest_version,
-    collect_log_lines = collect_log_lines, clamp_log_scroll = clamp_log_scroll}
+    collect_log_lines = collect_log_lines, clamp_log_scroll = clamp_log_scroll, is_allowed_file = is_allowed_file,
+    file_seen_since = file_seen_since, parse_ffmpeg_volumedetect = GUARD.parse_ffmpeg_volumedetect,
+    check_wav_peak_db = GUARD.check_wav_peak_db, is_audio_file = GUARD.is_audio_file,
+    format_dur = GUARD.format_dur, SILENCE_MAX_DB = GUARD.SILENCE_MAX_DB}
 end
 
 -- ---------------------------------------------------------------- avvio
@@ -1085,13 +1548,15 @@ reaper.atexit(function()
 end)
 
 if SERVICE_OK then
-  log('Pronto. Copia automatica attiva: copia i nuovi file audio che compaiono in Mixdown.', GENERAL)
+  log(UI.T('Pronto. Copia automatica attiva: copia i nuovi file audio che compaiono in Mixdown.'), GENERAL)
 else
-  log('Copia automatica non disponibile: ' .. (SERVICE_WHY or 'sistema non supportato') .. '. La finestra serve per le impostazioni.', GENERAL)
+  log(UI.T('Copia automatica non disponibile: ') .. (SERVICE_WHY or UI.T('sistema non supportato')) .. UI.T('. La finestra serve per le impostazioni.'), GENERAL)
 end
 
 local d, x, y, w, h = (reaper.GetExtState('ZP_RENDER_COPY', 'window') .. ','):match('([^,]*),([^,]*),([^,]*),([^,]*),([^,]*)')
-gfx.init(TITLE, tonumber(w) or 650, math.max(tonumber(h) or 0, 540), tonumber(d) or 0, tonumber(x) or 200, tonumber(y) or 150)
+-- misura salvata = pixel veri: riaprire senza l'ingrandimento di apertura del modulo di zoom
+local init_fn = tonumber(w) and gfx.init_saved or gfx.init
+init_fn(TITLE, tonumber(w) or 650, math.max(tonumber(h) or 0, 580), tonumber(d) or 0, tonumber(x) or 200, tonumber(y) or 150)
 local script_dir = dirname(debug.getinfo(1, 'S').source:sub(2))
 header_icon = gfx.loadimg(0, join(script_dir, 'assets/zp_render_copy.png'))
 loop()

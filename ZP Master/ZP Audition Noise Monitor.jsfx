@@ -1,51 +1,65 @@
 // @description ZP Audition Noise Monitor (Monitor FX)
-// @version 1.1
-// @author Paolo Balestri
+// @version 1.2
+// @author ZP Suite by Paolo Balestri
 // @license GPL-3.0-or-later
 // @about
-//   ### ZP Audition Noise Monitor (Monitor FX)
-//   Simulatore di ascolto in auto e ambienti rumorosi + simulatore diffusori da inserire nella catena Monitor FX di REAPER
-//   (non entra mai nel mix ne' nei render). Offre 4 profili acustici calibrati a 0 dBFS RMS (Auto Citta', Autostrada,
-//   Ambiente Rosa, Treno/Aereo), livello riferito al programma (SNR -24..+6 dB), 4 profili diffusore Monitor FX
-//   (Studio Flat, Auto / Furgone, Soffitto / Ufficio mono, Cuffiette Open con filtro passivo sul rumore),
-//   gate automatico allo stop, soft-limiter di sicurezza (-0.3 dBFS) e telecomando da ZP Master Pro via gmem[3670..3683].
+//   ### ZP Audition & Phase Monitor (Monitor FX)
+//   Console compatta di ascolto simulato, diffusori e verifica fase/M-S per la catena Monitor FX di REAPER
+//   (non entra mai nel mix ne' nei render). Include 4 ambienti rumorosi calibrati a 0 dBFS RMS (Auto Citta',
+//   Autostrada, Ambiente Rosa, Treno/Aereo) con SNR -24..+6 dB, 4 simulazioni diffusore (Studio Flat, Auto/Furgone,
+//   Soffitto Mono, Cuffiette Open), selettore di monitoraggio fase/M-S mutuamente esclusivo (Stereo, Mono/Mid L+R,
+//   Side/Diff L-R, Controfase Ø R, Solo L, Solo R, Swap L/R), Correlation Meter reale (-1..+1), soft-limiter
+//   protettivo -0.3 dBFS e telecomando bidirezionale da ZP Master Pro via gmem[3670..3689].
 //
-//   Car and noisy-environment audition simulator + Monitor FX speaker simulator for REAPER's Monitor FX chain
-//   (never printed to the mix or renders). Features 4 RMS-calibrated acoustic profiles (City Car, Highway,
-//   Pink Environment, Train/Cabin), program-referenced SNR (-24..+6 dB), 4 Monitor FX speaker sims
-//   (Studio Flat, Car / Van, Ceiling / Office mono, Open Earbuds), stop auto-mute, -0.3 dBFS safety soft-limiter
-//   and remote control from ZP Master Pro over ZP Shared Bus (gmem[3670..3683]).
+//   Compact audition, speaker sim and stereo/phase monitor console for REAPER's Monitor FX chain
+//   (never printed to mix or renders). Features 4 RMS-calibrated noise profiles, SNR -24..+6 dB,
+//   4 speaker simulations, mutually-exclusive phase/M-S monitor selector (Stereo, Mono/Mid, Side/Diff,
+//   Phase Flip Ø R, Solo L, Solo R, Swap L/R), real-time Correlation Meter, -0.3 dBFS safety limiter
+//   and bidirectional remote control from ZP Master Pro over gmem[3670..3689].
 //
 //   Sviluppata su un'idea di Paolo Balestri · Lato Cardioide (latocardioide.it)
 // @changelog
+//   1.2: Nuova console compatta hardware stile ZP Magic Voice LAB (slider nativi nascosti + vista GUI/JSFX per OSARA),
+//     selettori rotativi per Ambiente/Diffusore/Fase, manopola SNR continua, ascolto Fase/M-S mutuamente esclusivo
+//     (Stereo, Mono/Mid L+R, Side/Diff L-R, Controfase Ø R, Solo L, Solo R, Swap L/R — risolto il conflitto DIFF+ØR),
+//     simulazione fisica diffusori potenziata per Auto/Furgone (24 dB/oct + risonanza portiera/scavo plancia +
+//     crossfeed 28% + prime riflessioni abitacolo) e Soffitto/Ufficio (24 dB/oct 320 Hz-4.2 kHz + risonanza cono 100V +
+//     riflessioni ambiente e coda corta ~0.4 s decorrelata L/R, volume pareggiato RMS),
+//     Correlation Meter reale e telecomando diretto da ZP Master Pro 2.53 via gmem[3684..3689].
 //   1.1: Calibrazione RMS reale 0 dBFS per i 4 profili ambiente (+24.8 dB di allineamento al target LUFS/dBFS),
-//     range SNR esteso a +6 dB (tasti -18..-3, 0, +3 dB), simulazione diffusori in Monitor FX (Studio Flat,
-//     Auto / Furgone, Soffitto / Ufficio mono, Cuffiette Open con attenuazione passiva -3.5 dB @ 2.5 kHz sul rumore),
-//     soft-limiter protettivo Monitor FX (-1.0..-0.3 dBFS), banner ambra con ascolto simulato attivo e controllo srate.
-//   1.0: Prima versione — 4 profili calibrati (Auto Citta', Autostrada, Ambiente Rosa, Treno/Aereo),
-//     stereofonia decorrelata, calibrazione SNR rispetto al target LUFS, gate allo stop e ponte gmem con ZP Master Pro.
+//     range SNR esteso a +6 dB, simulazione diffusori Monitor FX e soft-limiter protettivo (-0.3 dBFS).
+//   1.0: Prima versione — 4 profili calibrati, stereofonia decorrelata, gate allo stop e ponte gmem con Master Pro.
 
 desc:ZP Audition Noise Monitor (Monitor FX) · latocardioide.it · dubbertools.com
-tags: monitor audition noise car speaker pink highway reference zp paolo balestri
+author: ZP Suite by Paolo Balestri
+tags: monitor audition noise car speaker phase mono side correlation zp paolo balestri
 options:gmem=ZPVoiceoverSharedBus
 
-slider1:noise_on=0<0,1,1{Off,On}>Audition Noise
-slider2:noise_profile=1<0,3,1{Auto Citta',Autostrada,Ambiente Rosa,Treno / Aereo}>Environment Profile
-slider3:noise_snr_db=-12<-24,6,0.5>Noise vs Program [dB]
-slider4:ref_lufs=-16<-30,-9,0.5>Program Ref [LUFS]
-slider5:play_only=1<0,1,1{Continuo,Solo in Play}>Play Gate
-slider6:spk_profile=0<0,3,1{Studio Flat,Auto / Furgone,Soffitto / Ufficio,Cuffiette Open}>Playback / Speaker Sim
+slider1:noise_on=0<0,1,1{Off,On}>-Audition Noise
+slider2:noise_profile=1<0,3,1{Auto Citta',Autostrada,Ambiente Rosa,Treno / Aereo}>-Environment Profile
+slider3:noise_snr_db=-12<-24,6,0.5>-Noise vs Program [dB]
+slider4:ref_lufs=-16<-30,-9,0.5>-Program Ref [LUFS]
+slider5:play_only=1<0,1,1{Continuo,Solo in Play}>-Play Gate
+slider6:spk_profile=0<0,3,1{Studio Flat,Auto / Furgone,Soffitto / Ufficio,Cuffiette Open}>-Playback / Speaker Sim
+slider7:mon_mode=0<0,6,1{Stereo,Mono (Mid L+R),Side (Diff L-R),Controfase Ø R,Solo L,Solo R,Swap L/R}>-Monitor Stereo / Phase Mode
+slider8:gfx_view=0<0,1,1{GUI,JSFX}>-View Mode
 
 @init
 ext_noinit = 1;
 // ---- ZP Proportional Zoom Engine (GUI-only, zero DSP impact) ----
-zp_sc = 1.0; zp_ox = 0.0; zp_vw = 560.0; zp_vh = 374.0; zp_gx = 0.0; zp_gy = 0.0; zp_mx = 0.0; zp_my = 0.0;
+zp_sc = 1.0; zp_ox = 0.0; zp_vw = 640.0; zp_vh = 398.0; zp_gx = 0.0; zp_gy = 0.0; zp_mx = 0.0; zp_my = 0.0;
 function zp_rect(x, y, w, h) (
   (x <= 0 && y <= 0 && w >= zp_vw && h >= zp_vh - 1) ? gfx_rect(0, 0, gfx_w, gfx_h) :
   gfx_rect(floor(zp_ox + (x) * zp_sc + 0.5), floor((y) * zp_sc + 0.5), max(1, floor((w) * zp_sc + 0.5)), max(1, floor((h) * zp_sc + 0.5)));
 );
 function zp_circle(x, y, r, fill) (
   gfx_circle(zp_ox + (x) * zp_sc, (y) * zp_sc, max(1, (r) * zp_sc), fill, 1);
+);
+function zp_line(x1, y1, x2, y2) (
+  gfx_line(zp_ox + (x1) * zp_sc, (y1) * zp_sc, zp_ox + (x2) * zp_sc, (y2) * zp_sc, 1);
+);
+function zp_arc(cx, cy, r, a1, a2) (
+  gfx_arc(zp_ox + (cx) * zp_sc, (cy) * zp_sc, max(1, (r) * zp_sc), a1, a2, 1);
 );
 function zp_setfont(idx, fname, sz) ( gfx_setfont(idx, fname, max(7, floor((sz) * zp_sc + 0.5))); );
 function zp_setfont(idx, fname, sz, flg) ( gfx_setfont(idx, fname, max(7, floor((sz) * zp_sc + 0.5)), flg); );
@@ -127,10 +141,6 @@ function anm_bq_proc_r(xin) local(yout) (
   yout;
 );
 
-// Nascondi slider nativi (GUI dedicata zoomabile)
-slider_show(slider1, 0); slider_show(slider2, 0); slider_show(slider3, 0);
-slider_show(slider4, 0); slider_show(slider5, 0); slider_show(slider6, 0);
-
 // Generatore PRNG leggero indipendente L/R (LCG 24-bit sicuro in EEL2)
 rng_l = 1234567;
 rng_r = 7654321;
@@ -155,15 +165,40 @@ lp_hiL=lp_hiR=0;
 hp_dcL=hp_dcR=0;
 
 env_g = 0;
+// Ring buffer Vectorscope stereo (256 punti L/R in memoria 1024..1535)
+vs_buf_l = 1024;
+vs_buf_r = 1280;
+vs_n = 256;
+vs_w = 0;
+vs_dec = 0;
+// Buffer acustici per prime riflessioni abitacolo (Auto/Furgone) e stanza/coda corta (Soffitto/Ufficio)
+// Memoria 4096..102399 (sicuro fino a 192 kHz, zero collisione con il Vectorscope 1024..1535)
+spk_dly_max = 32768;
+spk_dly_mask = 32767;
+spk_buf_l = 4096;
+spk_buf_r = spk_buf_l + spk_dly_max;
+spk_tail_max = 16384;
+spk_tail_a = spk_buf_r + spk_dly_max;
+spk_tail_b = spk_tail_a + spk_tail_max;
+spk_dly_w = 0; spk_ta_w = 0; spk_tb_w = 0;
+spk_er_lp_l = 0; spk_er_lp_r = 0; spk_ta_lp = 0; spk_tb_lp = 0;
 prog_rms_env = 0.000000000001;
 noise_rms_env = 0.000000000001;
+corr_xy = 0;
+corr_xx = 0.000000000001;
+corr_yy = 0.000000000001;
+ui_corr = 1.0;
 ui_prog_db = -90;
 ui_noise_db = -90;
 ui_snr_real = 0;
 last_cmd_seq = -1;
 ui_lang = 0;
 last_cap = 0;
+drag_id = 0;
+drag_y0 = 0;
+drag_v0 = 0;
 host_warn_non_master = 0;
+cur_mon_mode = clamp(floor(mon_mode + 0.5), 0, 6);
 cur_spk = clamp(floor(spk_profile + 0.5), 0, 3);
 spk_act = cur_spk;
 spk_wet = cur_spk > 0 ? 1.0 : 0.0;
@@ -178,41 +213,55 @@ function spk_reset_filters() (
   spk_f3.anm_bq_reset();
   spk_f4.anm_bq_reset();
   spk_f5.anm_bq_reset();
+  spk_f6.anm_bq_reset();
+  spk_f7.anm_bq_reset();
   amb_ear_hs.anm_bq_reset();
+  memset(spk_buf_l, 0, spk_dly_max * 2);
+  memset(spk_tail_a, 0, spk_tail_max * 2);
+  spk_dly_w = 0; spk_ta_w = 0; spk_tb_w = 0;
+  spk_er_lp_l = 0; spk_er_lp_r = 0; spk_ta_lp = 0; spk_tb_lp = 0;
 );
 
 function spk_apply_coefs(ps) (
   ps == 1 ? (
-    // Auto / Furgone: cassa portiera/cruscotto 85 Hz - 10.5 kHz + leggero crossfeed abitacolo
-    spk_f1.anm_bq_hp(85, 0.75);
-    spk_f2.anm_bq_pk(135, 1.10, 3.0);
-    spk_f3.anm_bq_pk(380, 0.90, -3.5);
-    spk_f4.anm_bq_pk(2800, 1.00, 2.5);
-    spk_f5.anm_bq_lp(10500, 0.7071);
-    spk_mk = 1.004; spk_mono = 0; spk_xf = 0.08;
+    // Auto / Furgone: 24 dB/oct HP 82 Hz + boom portiera 135 Hz + scavo plancia/sedili 360 Hz +
+    // presenza parabrezza 2.4 kHz + 24 dB/oct LP 8.5 kHz + crossfeed 28% + prime riflessioni abitacolo
+    spk_f1.anm_bq_hp(82, 0.72);
+    spk_f2.anm_bq_hp(82, 0.72);
+    spk_f3.anm_bq_pk(135, 1.35, 5.5);
+    spk_f4.anm_bq_pk(360, 1.00, -6.0);
+    spk_f5.anm_bq_pk(2400, 1.15, 4.0);
+    spk_f6.anm_bq_lp(8500, 0.7071);
+    spk_f7.anm_bq_lp(8500, 0.7071);
+    spk_mk = 0.97; spk_mono = 0; spk_xf = 0.28;
   ) : ps == 2 ? (
-    // Soffitto / Ufficio: altoparlante mono incassato 250 Hz - 5.2 kHz
-    spk_f1.anm_bq_hp(250, 0.85);
-    spk_f2.anm_bq_pk(1800, 1.10, 3.5);
-    spk_f3.anm_bq_lp(5200, 0.80);
-    spk_f4.anm_bq_bypass();
-    spk_f5.anm_bq_bypass();
-    spk_mk = 1.04; spk_mono = 1; spk_xf = 0;
+    // Soffitto / Ufficio (altoparlante 100V in cartongesso): Mono + 24 dB/oct 320 Hz..4.2 kHz +
+    // risonanza cassa 750 Hz + nasale cono di carta 1.75 kHz + riflessioni stanza e coda ~0.4 s
+    spk_f1.anm_bq_hp(320, 0.75);
+    spk_f2.anm_bq_hp(320, 0.75);
+    spk_f3.anm_bq_pk(750, 1.50, 2.5);
+    spk_f4.anm_bq_pk(1750, 1.25, 6.5);
+    spk_f5.anm_bq_lp(4200, 0.75);
+    spk_f6.anm_bq_lp(4200, 0.75);
+    spk_f7.anm_bq_bypass();
+    spk_mk = 0.95; spk_mono = 1; spk_xf = 0;
   ) : ps == 3 ? (
-    // Cuffiette Open: driver aperto + leggera presenza 3.2 kHz
     spk_f1.anm_bq_hp(105, 0.65);
     spk_f2.anm_bq_pk(3200, 0.90, 2.0);
     spk_f3.anm_bq_lp(14500, 0.7071);
     spk_f4.anm_bq_bypass();
     spk_f5.anm_bq_bypass();
+    spk_f6.anm_bq_bypass();
+    spk_f7.anm_bq_bypass();
     spk_mk = 1.015; spk_mono = 0; spk_xf = 0;
   ) : (
-    // Studio Flat: bypass bit-identico
     spk_f1.anm_bq_bypass();
     spk_f2.anm_bq_bypass();
     spk_f3.anm_bq_bypass();
     spk_f4.anm_bq_bypass();
     spk_f5.anm_bq_bypass();
+    spk_f6.anm_bq_bypass();
+    spk_f7.anm_bq_bypass();
     spk_mk = 1.0; spk_mono = 0; spk_xf = 0;
   );
 );
@@ -232,6 +281,30 @@ function update_coefs() local(sr) (
   c_fade = exp(-1 / (0.030 * sr));
   c_spk_fade = exp(-1 / (0.008 * sr));
   c_meter = exp(-1 / (0.300 * sr));
+  // Tap acustici scalati per sample rate (Auto/Furgone e Soffitto/Ufficio)
+  c_car_er = exp(-2 * $pi * 4200 / sr);
+  c_ceil_er = exp(-2 * $pi * 3000 / sr);
+  c_ceil_tl = exp(-2 * $pi * 2600 / sr);
+  car_dl1 = clamp(floor(0.0018 * sr + 0.5), 1, spk_dly_mask);
+  car_dl2 = clamp(floor(0.0041 * sr + 0.5), 1, spk_dly_mask);
+  car_dl3 = clamp(floor(0.0076 * sr + 0.5), 1, spk_dly_mask);
+  car_dl4 = clamp(floor(0.0123 * sr + 0.5), 1, spk_dly_mask);
+  car_dr1 = clamp(floor(0.0024 * sr + 0.5), 1, spk_dly_mask);
+  car_dr2 = clamp(floor(0.0053 * sr + 0.5), 1, spk_dly_mask);
+  car_dr3 = clamp(floor(0.0089 * sr + 0.5), 1, spk_dly_mask);
+  car_dr4 = clamp(floor(0.0141 * sr + 0.5), 1, spk_dly_mask);
+  ceil_dl1 = clamp(floor(0.0092 * sr + 0.5), 1, spk_dly_mask);
+  ceil_dl2 = clamp(floor(0.0168 * sr + 0.5), 1, spk_dly_mask);
+  ceil_dl3 = clamp(floor(0.0254 * sr + 0.5), 1, spk_dly_mask);
+  ceil_dl4 = clamp(floor(0.0361 * sr + 0.5), 1, spk_dly_mask);
+  ceil_dl5 = clamp(floor(0.0487 * sr + 0.5), 1, spk_dly_mask);
+  ceil_dr1 = clamp(floor(0.0111 * sr + 0.5), 1, spk_dly_mask);
+  ceil_dr2 = clamp(floor(0.0193 * sr + 0.5), 1, spk_dly_mask);
+  ceil_dr3 = clamp(floor(0.0289 * sr + 0.5), 1, spk_dly_mask);
+  ceil_dr4 = clamp(floor(0.0397 * sr + 0.5), 1, spk_dly_mask);
+  ceil_dr5 = clamp(floor(0.0523 * sr + 0.5), 1, spk_dly_mask);
+  ceil_ta_len = clamp(floor(0.0373 * sr + 0.5), 16, spk_tail_max - 1);
+  ceil_tb_len = clamp(floor(0.0531 * sr + 0.5), 16, spk_tail_max - 1);
 );
 update_coefs();
 update_speaker_coefs();
@@ -241,21 +314,17 @@ last_srate = srate;
 function sync_profile_params() local(pr) (
   pr = clamp(floor(noise_profile + 0.5), 0, 3);
   cur_prof = pr;
-  // Pesi spettrali + norm_g calibrato a 0 dBFS RMS reale (verificato 48/96 kHz)
   pr == 0 ? (
-    // Auto Citta': rotolamento moderato + corpo urbano + rolloff dolci alti
     w_sub = 1.65; w_low = 0.85; w_mid = 0.45; w_hi = 0.16; norm_g = 5.90;
   ) : pr == 1 ? (
-    // Autostrada: forti bassi rotolamento 40-250 Hz + fruscio aerodinamico 500-2500 Hz
     w_sub = 2.50; w_low = 1.10; w_mid = 0.62; w_hi = 0.22; norm_g = 4.01;
   ) : pr == 2 ? (
-    // Ambiente Rosa: rumore rosa classico -3 dB/oct a banda intera
     w_sub = 0.72; w_low = 0.72; w_mid = 0.72; w_hi = 0.72; norm_g = 8.75;
   ) : (
-    // Treno / Aereo: drone basso profondo + soffio cabina pressurizzata
     w_sub = 2.85; w_low = 0.65; w_mid = 0.48; w_hi = 0.44; norm_g = 3.81;
   );
   cur_spk = clamp(floor(spk_profile + 0.5), 0, 3);
+  cur_mon_mode = clamp(floor(mon_mode + 0.5), 0, 6);
   tgt_noise_dbfs = clamp(ref_lufs + noise_snr_db, -60, 0);
   tgt_noise_lin = db2lin(tgt_noise_dbfs);
 );
@@ -279,7 +348,7 @@ _hfx = 0; _hfl = 0;
 _htr = get_host_placement(_hfx, _hfl);
 host_warn_non_master = (_htr >= 0) ? 1 : 0;
 
-// Ricezione comandi da ZP Master Pro via gmem[3670..3676]
+// Ricezione comandi da ZP Master Pro via gmem[3670..3676] + [3684..3686]
 _now = time_precise();
 (gmem[3670] == 905367 && (_now - gmem[3676]) <= 4.0) ? (
   _cseq = floor(gmem[3671] + 0.5);
@@ -290,6 +359,11 @@ _now = time_precise();
     noise_snr_db = clamp(gmem[3674], -24, 6);
     _rl = gmem[3675];
     (_rl > -40 && _rl < -3) ? (ref_lufs = clamp(_rl, -30, -9););
+    // Solo se Master Pro >= 2.53 ha segnalato la presenza del campo fase (gmem[3685] == 905369)
+    gmem[3685] == 905369 ? (
+      _mm = gmem[3684];
+      (_mm >= 0 && _mm <= 6.5) ? (mon_mode = clamp(floor(_mm + 0.5), 0, 6); sliderchange(slider7););
+    );
     sliderchange(slider1); sliderchange(slider2); sliderchange(slider3); sliderchange(slider4);
   );
   master_link_ok = 1;
@@ -301,18 +375,75 @@ sync_profile_params();
 gate_open = (noise_on >= 0.5) && (play_only < 0.5 || (play_state & 1)) ? 1 : 0;
 target_env = gate_open ? tgt_noise_lin : 0;
 
-// Pubblica stato e heartbeat verso ZP Master Pro su gmem[3678..3683]
+// Pubblica stato e heartbeat verso ZP Master Pro e ZP Monitor Tally su gmem[3678..3689]
 gmem[3678] = 905368;
 gmem[3679] = _now;
 gmem[3680] = noise_on >= 0.5 ? 1 : 0;
 gmem[3681] = cur_prof;
 gmem[3682] = noise_snr_db;
 gmem[3683] = tgt_noise_dbfs;
+gmem[3686] = cur_spk;
+gmem[3687] = cur_mon_mode;
+gmem[3688] = 905369;
+gmem[3689] = ui_corr;
+
+// Reset / A-B Restore da ZP Monitor Tally (gmem[3695]: 905370 = FLAT, 905371 = Restore profilo A/B)
+gmem[3695] == 905370 ? (
+  spk_profile = 0;
+  mon_mode = 0;
+  noise_on = 0;
+  sliderchange(-1);
+  sync_profile_params();
+  gmem[3695] = 0;
+) : gmem[3695] == 905371 ? (
+  spk_profile = clamp(floor(gmem[3697] + 0.5), 0, 3);
+  mon_mode = clamp(floor(gmem[3698] + 0.5), 0, 6);
+  noise_on = gmem[3699] >= 0.5 ? 1 : 0;
+  noise_profile = clamp(floor(gmem[3700] + 0.5), 0, 3);
+  sliderchange(-1);
+  sync_profile_params();
+  gmem[3695] = 0;
+);
+
+// Auto-apertura ZP Monitor Tally (42_ZP_Monitor_Tally.lua via Cue Navigator plugin_num=102):
+// si apre da solo la prima volta che il plugin si avvia o quando si attiva un ascolto simulato,
+// ma solo se la spia non e' gia' aperta (heartbeat gmem[3696] fresco).
+_tally_alive = ((_now - gmem[3696]) <= 2.5 && gmem[3696] > 0) ? 1 : 0;
+_sim_active = (cur_spk > 0 || cur_mon_mode > 0 || noise_on >= 0.5) ? 1 : 0;
+(!_tally_alive && gmem[3900] > 0 && (_now - tally_req_t) > 5.0 && (!tally_boot_sent || _sim_active)) ? (
+  tally_boot_sent = 1;
+  tally_req_t = _now;
+  gmem[3902] = 102;
+  gmem[3903] += 1;
+);
 
 @sample
-// Misura programma in ingresso (prima di simulazione diffusore o rumore)
-_pp = 0.5 * (spl0 * spl0 + spl1 * spl1);
+// Misura programma e correlazione di fase reale in ingresso (prima di fase/diffusore/rumore)
+_inL = spl0; _inR = spl1;
+_pp = 0.5 * (_inL * _inL + _inR * _inR);
 prog_rms_env = _pp + c_meter * (prog_rms_env - _pp);
+corr_xy = (_inL * _inR) + c_meter * (corr_xy - (_inL * _inR));
+corr_xx = (_inL * _inL) + c_meter * (corr_xx - (_inL * _inL));
+corr_yy = (_inR * _inR) + c_meter * (corr_yy - (_inR * _inR));
+_cden = sqrt(max(corr_xx * corr_yy, 0.000000000000000001));
+ui_corr = _pp > 0.000000001 ? clamp(corr_xy / _cden, -1.0, 1.0) : (ui_corr * 0.999 + 0.001);
+
+// Matrice Ascolto Stereo / Fase mutuamente esclusiva (0=Stereo, 1=Mono Mid, 2=Side L-R, 3=Controfase ØR, 4=Solo L, 5=Solo R, 6=Swap)
+cur_mon_mode == 1 ? (
+  _ms = 0.5 * (_inL + _inR);
+  spl0 = _ms; spl1 = _ms;
+) : cur_mon_mode == 2 ? (
+  _ms = 0.5 * (_inL - _inR);
+  spl0 = _ms; spl1 = _ms;
+) : cur_mon_mode == 3 ? (
+  spl0 = _inL; spl1 = -_inR;
+) : cur_mon_mode == 4 ? (
+  spl0 = _inL; spl1 = _inL;
+) : cur_mon_mode == 5 ? (
+  spl0 = _inR; spl1 = _inR;
+) : cur_mon_mode == 6 ? (
+  spl0 = _inR; spl1 = _inL;
+);
 
 // Transizione click-free del profilo diffusore (Monitor FX only)
 cur_spk != spk_act ? (
@@ -345,6 +476,53 @@ spk_wet > 0.000001 ? (
   spk_act == 1 ? (
     _spl_fx = spk_f4.anm_bq_proc_l(_spl_fx); _spr_fx = spk_f4.anm_bq_proc_r(_spr_fx);
     _spl_fx = spk_f5.anm_bq_proc_l(_spl_fx); _spr_fx = spk_f5.anm_bq_proc_r(_spr_fx);
+    _spl_fx = spk_f6.anm_bq_proc_l(_spl_fx); _spr_fx = spk_f6.anm_bq_proc_r(_spr_fx);
+    _spl_fx = spk_f7.anm_bq_proc_l(_spl_fx); _spr_fx = spk_f7.anm_bq_proc_r(_spr_fx);
+    // Prime riflessioni strette dell'abitacolo (vetri/plancia, smorzate a 4.2 kHz)
+    spk_buf_l[spk_dly_w] = _spl_fx;
+    spk_buf_r[spk_dly_w] = _spr_fx;
+    _er_l = 0.34 * spk_buf_l[(spk_dly_w - car_dl1) & spk_dly_mask]
+          - 0.28 * spk_buf_r[(spk_dly_w - car_dl2) & spk_dly_mask]
+          + 0.22 * spk_buf_l[(spk_dly_w - car_dl3) & spk_dly_mask]
+          - 0.16 * spk_buf_r[(spk_dly_w - car_dl4) & spk_dly_mask];
+    _er_r = 0.34 * spk_buf_r[(spk_dly_w - car_dr1) & spk_dly_mask]
+          - 0.28 * spk_buf_l[(spk_dly_w - car_dr2) & spk_dly_mask]
+          + 0.22 * spk_buf_r[(spk_dly_w - car_dr3) & spk_dly_mask]
+          - 0.16 * spk_buf_l[(spk_dly_w - car_dr4) & spk_dly_mask];
+    spk_er_lp_l = _er_l + c_car_er * (spk_er_lp_l - _er_l);
+    spk_er_lp_r = _er_r + c_car_er * (spk_er_lp_r - _er_r);
+    _spl_fx += 0.38 * spk_er_lp_l;
+    _spr_fx += 0.38 * spk_er_lp_r;
+    spk_dly_w = (spk_dly_w + 1) & spk_dly_mask;
+  ) : spk_act == 2 ? (
+    _spl_fx = spk_f4.anm_bq_proc_l(_spl_fx);
+    _spl_fx = spk_f5.anm_bq_proc_l(_spl_fx);
+    _spl_fx = spk_f6.anm_bq_proc_l(_spl_fx);
+    // Sorgente mono a soffitto + prime riflessioni decorrelate L/R e coda corta (~0.4 s) della stanza
+    spk_buf_l[spk_dly_w] = _spl_fx;
+    _er_l = 0.36 * spk_buf_l[(spk_dly_w - ceil_dl1) & spk_dly_mask]
+          - 0.30 * spk_buf_l[(spk_dly_w - ceil_dl2) & spk_dly_mask]
+          + 0.25 * spk_buf_l[(spk_dly_w - ceil_dl3) & spk_dly_mask]
+          - 0.20 * spk_buf_l[(spk_dly_w - ceil_dl4) & spk_dly_mask]
+          + 0.16 * spk_buf_l[(spk_dly_w - ceil_dl5) & spk_dly_mask];
+    _er_r = 0.36 * spk_buf_l[(spk_dly_w - ceil_dr1) & spk_dly_mask]
+          - 0.30 * spk_buf_l[(spk_dly_w - ceil_dr2) & spk_dly_mask]
+          + 0.25 * spk_buf_l[(spk_dly_w - ceil_dr3) & spk_dly_mask]
+          - 0.20 * spk_buf_l[(spk_dly_w - ceil_dr4) & spk_dly_mask]
+          + 0.16 * spk_buf_l[(spk_dly_w - ceil_dr5) & spk_dly_mask];
+    spk_er_lp_l = _er_l + c_ceil_er * (spk_er_lp_l - _er_l);
+    spk_er_lp_r = _er_r + c_ceil_er * (spk_er_lp_r - _er_r);
+    _ta_rd = spk_tail_a[spk_ta_w];
+    _tb_rd = spk_tail_b[spk_tb_w];
+    spk_ta_lp = _ta_rd + c_ceil_tl * (spk_ta_lp - _ta_rd);
+    spk_tb_lp = _tb_rd + c_ceil_tl * (spk_tb_lp - _tb_rd);
+    spk_tail_a[spk_ta_w] = _spl_fx + 0.35355339 * (spk_ta_lp + spk_tb_lp);
+    spk_tail_b[spk_tb_w] = _spl_fx + 0.35355339 * (spk_ta_lp - spk_tb_lp);
+    spk_ta_w += 1; spk_ta_w >= ceil_ta_len ? spk_ta_w = 0;
+    spk_tb_w += 1; spk_tb_w >= ceil_tb_len ? spk_tb_w = 0;
+    _spr_fx = _spl_fx * 0.85 + 0.34 * spk_er_lp_r + 0.28 * spk_tb_lp;
+    _spl_fx = _spl_fx * 0.85 + 0.34 * spk_er_lp_l + 0.28 * spk_ta_lp;
+    spk_dly_w = (spk_dly_w + 1) & spk_dly_mask;
   );
   _spl_fx *= spk_mk; _spr_fx *= spk_mk;
   spl0 = spl0 + spk_wet * (_spl_fx - spl0);
@@ -355,7 +533,6 @@ spk_wet > 0.000001 ? (
 env_g = target_env + c_fade * (env_g - target_env);
 
 env_g > 0.000001 ? (
-  // Rumore bianco decorrelato L/R -> filtro Rosa Paul Kellet
   _wL = rand_l();
   pb0L = 0.99886 * pb0L + _wL * 0.0555179;
   pb1L = 0.99332 * pb1L + _wL * 0.0750759;
@@ -376,7 +553,6 @@ env_g > 0.000001 ? (
   _pkR = (pb0R + pb1R + pb2R + pb3R + pb4R + pb5R + pb6R + _wR * 0.5362) * 0.11;
   pb6R = _wR * 0.115926;
 
-  // Rimozione DC (< 28 Hz) e modellazione 4 bande ambiente
   hp_dcL = _pkL + c_dc * (hp_dcL - _pkL); _sL = _pkL - hp_dcL;
   lp_subL = _sL + c_sub * (lp_subL - _sL); _r1L = _sL - lp_subL;
   lp_lowL = _r1L + c_low * (lp_lowL - _r1L); _r2L = _r1L - lp_lowL;
@@ -391,12 +567,10 @@ env_g > 0.000001 ? (
   lp_hiR  = _r3R + c_hi  * (lp_hiR  - _r3R);
   _nR = (lp_subR * w_sub + lp_lowR * w_low + lp_midR * w_mid + lp_hiR * w_hi) * norm_g * env_g;
 
-  // Leggera coerenza centrale (abitacolo reale)
   _nM = 0.25 * (_nL + _nR);
   _nL = _nL * 0.75 + _nM;
   _nR = _nR * 0.75 + _nM;
 
-  // Cuffiette Open: attenuazione passiva alta frequenza del rumore esterno (-3.5 dB @ 2.5 kHz) sincronizzata al crossfade spk_wet
   (spk_act == 3 && spk_wet > 0.000001) ? (
     _nL = _nL + spk_wet * (amb_ear_hs.anm_bq_proc_l(_nL) - _nL);
     _nR = _nR + spk_wet * (amb_ear_hs.anm_bq_proc_r(_nR) - _nR);
@@ -410,7 +584,7 @@ env_g > 0.000001 ? (
   noise_rms_env = 0.000000000001 + c_meter * (noise_rms_env - 0.000000000001);
 );
 
-// Soft-limiter di protezione Monitor FX (-1.0 dBFS knee -> -0.3 dBFS tetto), bypass se inattivo
+// Soft-limiter di protezione Monitor FX (-1.0 dBFS knee -> -0.3 dBFS tetto)
 (env_g > 0.000001 || spk_wet > 0.000001) ? (
   _pk_lim = max(abs(spl0), abs(spl1));
   _pk_lim > 0.8912509381337456 ? (
@@ -425,8 +599,22 @@ ui_prog_db = lin2db(sqrt(max(prog_rms_env, 0.000000000001)));
 ui_noise_db = lin2db(sqrt(max(noise_rms_env, 0.000000000001)));
 ui_snr_real = ui_prog_db - ui_noise_db;
 
-@gfx 560 374
-zp_dw = 560.0; zp_dh = 374.0;
+// Campiona Vectorscope sul segnale monitorato (decimato 1:4 per scia fluida)
+vs_dec += 1;
+vs_dec >= 4 ? (
+  vs_dec = 0;
+  vs_buf_l[vs_w] = spl0;
+  vs_buf_r[vs_w] = spl1;
+  vs_w = (vs_w + 1) & 255;
+);
+
+@gfx 640 398
+// Vista GUI nasconde il pannello slider nativo REAPER (OSARA usa il tasto JSFX)
+_is_jsfx = floor(gfx_view + 0.5) == 1 ? 1 : 0;
+gfx_ext_flags = _is_jsfx ? 0 : (1|2|4|8);
+slider_show(127, _is_jsfx);
+
+zp_dw = 640.0; zp_dh = 398.0;
 zp_sc = max(0.55, min(2.8, min(gfx_w / zp_dw, gfx_h / zp_dh)));
 zp_ox = max(0, (gfx_w - zp_dw * zp_sc) * 0.5);
 zp_vw = zp_dw; zp_vh = max(zp_dh, gfx_h / zp_sc);
@@ -435,183 +623,353 @@ ui_lang = (gmem[3901] == 1) ? 1 : 0;
 zp_hb = gmem[3900]; zp_hb_now = time_precise();
 !zp_hb_seen ? (zp_hb_last = zp_hb; zp_hb_seen = 1; zp_hb_t = -10;) : zp_hb != zp_hb_last ? (zp_hb_last = zp_hb; zp_hb_t = zp_hb_now;);
 zp_hb_ok = zp_hb > 0 && zp_hb_now - zp_hb_t < 3;
-click = (mouse_cap & 1) && !(last_cap & 1);
+btn_down = mouse_cap & 1;
+click = btn_down && !(last_cap & 1);
+rclick = (mouse_cap & 2) && !(last_cap & 2);
+!btn_down ? drag_id = 0;
 last_cap = mouse_cap;
 
 function hit(x, y, w, h) ( zp_mx >= x && zp_mx <= x + w && zp_my >= y && zp_my <= y + h; );
+function hit_c(cx, cy, r) local(dx, dy) ( dx = zp_mx - cx; dy = zp_my - cy; (dx * dx + dy * dy) <= (r * r); );
 
-// Sfondo
-gfx_set(0.06, 0.07, 0.09, 1); zp_rect(0, 0, zp_vw, zp_vh);
-
-// Banner di sicurezza Monitor FX (rosso se su traccia normale, ambra se simulazione attiva, verde a riposo)
-host_warn_non_master ? (
-  gfx_set(0.58, 0.14, 0.12, 1); zp_rect(0, 0, zp_vw, 24);
-  zp_setfont(1, "Arial", 11, 'b'); gfx_set(1, 0.92, 0.88, 1);
-  zp_gx = 14; zp_gy = 6;
-  zp_drawstr(ui_lang == 0 ? "ATTENZIONE: SPOSTAMI NELLA CATENA MONITOR FX (qui rischi di renderizzare il rumore!)" : "WARNING: MOVE TO REAPER MONITOR FX CHAIN (do not leave on regular track!)");
-) : (noise_on >= 0.5 || cur_spk > 0) ? (
-  gfx_set(0.52, 0.30, 0.05, 1); zp_rect(0, 0, zp_vw, 24);
-  zp_setfont(1, "Arial", 10, 'b'); gfx_set(1.0, 0.90, 0.62, 1);
-  zp_gx = 14; zp_gy = 6;
-  zp_drawstr(ui_lang == 0 ? "MONITOR FX ATTIVO — ASCOLTO SIMULATO (rumore o diffusore inserito solo in ascolto)" : "MONITOR FX ACTIVE — AUDITION COLORED (noise or speaker sim active in monitoring)");
-) : (
-  gfx_set(0.10, 0.24, 0.18, 1); zp_rect(0, 0, zp_vw, 24);
-  zp_setfont(1, "Arial", 10, 'b'); gfx_set(0.52, 0.94, 0.72, 1);
-  zp_gx = 14; zp_gy = 6;
-  zp_drawstr(ui_lang == 0 ? "MONITOR FX — ASCOLTO SIMULATO (non entra nel mix ne' nei render)" : "MONITOR FX — AUDITION SIMULATOR (never printed to mix or renders)");
+function anm_border(x, y, w, h) (
+  zp_rect(x, y, w, 1); zp_rect(x, y + h - 1, w, 1);
+  zp_rect(x, y, 1, h); zp_rect(x + w - 1, y, 1, h);
 );
 
-// Titolo + link stato Master Pro
-zp_setfont(1, "Arial", 18, 'b'); gfx_set(0.92, 0.95, 0.99, 1);
-zp_gx = 16; zp_gy = 34; zp_drawstr("ZP AUDITION NOISE");
-master_link_ok ? gfx_set(0.28, 0.90, 0.58, 1) : gfx_set(0.62, 0.68, 0.76, 0.8);
-zp_circle(248, 44, 4, 1);
-zp_setfont(1, "Arial", 10, 'b'); zp_gx = 258; zp_gy = 38;
-zp_drawstr(master_link_ok ? "MASTER PRO LINK OK" : (ui_lang == 0 ? "AUTONOMO (Monitor FX)" : "STANDALONE (Monitor FX)"));
+function anm_draw_c(x, y, w, str) local(tw, th) (
+  gfx_measurestr(str, tw, th); tw /= zp_sc;
+  zp_gx = x + max(2, floor((w - tw) * 0.5));
+  zp_gy = y; zp_drawstr(str);
+);
 
-// Tasto guida ? (ponte Cue Navigator -> #plugin-audition-noise)
-_hqx = zp_vw - 150; _hqy = 34; _hqw = 26; _hqh = 30;
-hit(_hqx, _hqy, _hqw, _hqh) ? gfx_set(0.20, 0.34, 0.56, 1) : gfx_set(0.12, 0.15, 0.21, 1);
-zp_rect(_hqx, _hqy, _hqw, _hqh);
-zp_setfont(1, "Arial", 13, 'b'); gfx_set(0.86, 0.93, 1.0, 1);
-zp_gx = _hqx + 9; zp_gy = _hqy + 7; zp_drawstr("?");
-click && hit(_hqx, _hqy, _hqw, _hqh) ? (
-  zp_hb_ok ? (
-    gmem[3902] = 15;
-    gmem[3903] += 1;
-    help_warn_until = 0;
+// Pannello hardware stile Magic Voice LAB
+function anm_panel(x, y, w, h, title, ar, ag, ab) (
+  gfx_set(0.095, 0.11, 0.14, 1); zp_rect(x, y, w, h);
+  gfx_set(ar, ag, ab, 0.78); zp_rect(x, y, w, 2);
+  gfx_set(0.18, 0.21, 0.27, 1); anm_border(x, y, w, h);
+  zp_setfont(1, "Arial", 9, 'b'); gfx_set(0.60, 0.68, 0.80, 1);
+  zp_gx = x + 10; zp_gy = y + 7; zp_drawstr(title);
+);
+
+// Pulsante hardware tattile serigrafato stile Magic Voice LAB (con bevel e LED)
+function anm_hw_push(x, y, w, h, lbl, is_on, ar, ag, ab) local(hov) (
+  hov = hit(x, y, w, h);
+  is_on ? (
+    gfx_set(ar * 0.28, ag * 0.28, ab * 0.30, 1); zp_rect(x, y, w, h);
+    gfx_set(ar, ag, ab, 0.55); zp_rect(x + 1, y + 1, w - 2, 1);
+    gfx_set(0.03, 0.04, 0.05, 0.85); zp_rect(x + 1, y + h - 2, w - 2, 1);
+    gfx_set(ar, ag, ab, 0.92); anm_border(x, y, w, h);
+    gfx_set(ar, ag, ab, 0.28); zp_circle(x + 11, y + h * 0.5, 5.5, 1);
+    gfx_set(ar, ag, ab, 1); zp_circle(x + 11, y + h * 0.5, 3, 1);
+  ) : hov ? (
+    gfx_set(0.18, 0.21, 0.27, 1); zp_rect(x, y, w, h);
+    gfx_set(0.32, 0.37, 0.46, 0.65); zp_rect(x + 1, y + 1, w - 2, 1);
+    gfx_set(0.04, 0.05, 0.07, 0.85); zp_rect(x + 1, y + h - 2, w - 2, 1);
+    gfx_set(0.36, 0.42, 0.52, 1); anm_border(x, y, w, h);
+    gfx_set(0.40, 0.46, 0.56, 1); zp_circle(x + 11, y + h * 0.5, 2.8, 1);
   ) : (
-    help_warn_until = time_precise() + 4.0;
+    gfx_set(0.13, 0.145, 0.185, 1); zp_rect(x, y, w, h);
+    gfx_set(0.24, 0.27, 0.34, 0.55); zp_rect(x + 1, y + 1, w - 2, 1);
+    gfx_set(0.04, 0.05, 0.07, 0.85); zp_rect(x + 1, y + h - 2, w - 2, 1);
+    gfx_set(0.22, 0.25, 0.32, 1); anm_border(x, y, w, h);
+    gfx_set(0.28, 0.32, 0.38, 1); zp_circle(x + 11, y + h * 0.5, 2.5, 1);
   );
+  zp_setfont(1, "Arial", 9.5, 'b');
+  is_on ? gfx_set(0.98, 0.99, 1.0, 1) : gfx_set(0.78, 0.84, 0.92, 1);
+  anm_draw_c(x + 14, y + floor((h - 10) * 0.5), w - 16, lbl);
 );
 
-// Grande tasto ON/OFF
-_onx = zp_vw - 118; _ony = 34; _onw = 102; _onh = 30;
-noise_on >= 0.5 ? gfx_set(0.84, 0.34, 0.18, 1) : gfx_set(0.14, 0.17, 0.22, 1);
-zp_rect(_onx, _ony, _onw, _onh);
-zp_setfont(1, "Arial", 12, 'b'); gfx_set(0.98, 0.98, 0.99, 1);
-zp_gx = _onx + (noise_on >= 0.5 ? 14 : 26); zp_gy = _ony + 8;
-zp_drawstr(noise_on >= 0.5 ? "NOISE ON" : "OFF");
-click && hit(_onx, _ony, _onw, _onh) ? (noise_on = 1 - (noise_on >= 0.5 ? 1 : 0); sliderchange(slider1); sync_profile_params(););
-
-// 4 Profili acustici calibrati
-_py = 76; _pw = 126; _ph = 44; _pg = 8;
-_pi = 0;
-loop(4,
-  _px = 16 + _pi * (_pw + _pg);
-  cur_prof == _pi ? gfx_set(0.18, 0.48, 0.86, 1) : gfx_set(0.12, 0.14, 0.19, 1);
-  zp_rect(_px, _py, _pw, _ph);
-  zp_setfont(1, "Arial", 11, 'b'); gfx_set(0.95, 0.97, 1.0, 1);
-  zp_gx = _px + 10; zp_gy = _py + 8;
-  _pi == 0 ? zp_drawstr(ui_lang == 0 ? "AUTO CITTA'" : "CITY CAR") :
-  _pi == 1 ? zp_drawstr(ui_lang == 0 ? "AUTOSTRADA" : "HIGHWAY") :
-  _pi == 2 ? zp_drawstr(ui_lang == 0 ? "AMBIENTE ROSA" : "PINK ROOM") :
-             zp_drawstr(ui_lang == 0 ? "TRENO / AEREO" : "TRAIN / JET");
-  zp_setfont(1, "Arial", 9); gfx_set(0.72, 0.80, 0.90, 0.9);
-  zp_gx = _px + 10; zp_gy = _py + 25;
-  _pi == 0 ? zp_drawstr("50 km/h · urban") :
-  _pi == 1 ? zp_drawstr("120 km/h · sub+wind") :
-  _pi == 2 ? zp_drawstr("-3 dB/oct ref") :
-             zp_drawstr("cabin drone + air");
-  click && hit(_px, _py, _pw, _ph) ? (noise_profile = _pi; sliderchange(slider2); sync_profile_params(););
-  _pi += 1;
-);
-
-// Controlli SNR / Livello (-18..-3, 0, +3 dB) + Play Gate
-_sy = 132;
-zp_setfont(1, "Arial", 10, 'b'); gfx_set(0.62, 0.70, 0.80, 1);
-zp_gx = 16; zp_gy = _sy + 6;
-zp_drawstr(ui_lang == 0 ? "RUMORE:" : "NOISE:");
-
-_si = 0;
-loop(6,
-  _sv = _si == 0 ? -18 : _si == 1 ? -12 : _si == 2 ? -6 : _si == 3 ? -3 : _si == 4 ? 0 : 3;
-  _sx = 78 + _si * 55;
-  abs(noise_snr_db - _sv) < 0.6 ? gfx_set(0.20, 0.56, 0.82, 1) : gfx_set(0.12, 0.14, 0.19, 1);
-  zp_rect(_sx, _sy, 50, 24);
+// Manopola / Selettore rotativo hardware stile Magic Voice LAB
+function anm_rotary(cx, cy, r, norm, steps, ar, ag, ab, val_lbl, sub_lbl) local(ang, a0, a1, i, ta, tx1, ty1, tx2, ty2, px, py) (
+  a0 = -2.3561945; // -135 deg
+  a1 =  2.3561945; // +135 deg
+  // Tacche esterne (selettore a scatti o scala continua)
+  steps > 1 ? (
+    i = 0;
+    loop(steps,
+      ta = a0 + (i / (steps - 1)) * (a1 - a0) - $pi * 0.5;
+      tx1 = cx + cos(ta) * (r + 4); ty1 = cy + sin(ta) * (r + 4);
+      tx2 = cx + cos(ta) * (r + 8); ty2 = cy + sin(ta) * (r + 8);
+      abs(norm - (i / (steps - 1))) < (0.4 / (steps - 1)) ? gfx_set(ar, ag, ab, 1) : gfx_set(0.32, 0.37, 0.46, 0.85);
+      zp_line(tx1, ty1, tx2, ty2);
+      i += 1;
+    );
+  ) : (
+    gfx_set(0.18, 0.21, 0.28, 1); zp_arc(cx, cy, r + 5, a0, a1);
+    gfx_set(ar, ag, ab, 0.95); zp_arc(cx, cy, r + 5, a0, a0 + norm * (a1 - a0));
+  );
+  // Corpo manopola con ghiera metallica
+  gfx_set(0.05, 0.06, 0.08, 1); zp_circle(cx, cy, r + 1.5, 1);
+  gfx_set(0.24, 0.27, 0.34, 1); zp_circle(cx, cy, r, 1);
+  gfx_set(0.13, 0.15, 0.19, 1); zp_circle(cx, cy, r - 2.5, 1);
+  // Lancetta luminosa
+  ang = a0 + norm * (a1 - a0) - $pi * 0.5;
+  px = cx + cos(ang) * (r - 4); py = cy + sin(ang) * (r - 4);
+  gfx_set(ar, ag, ab, 1);
+  zp_line(cx + cos(ang) * 4, cy + sin(ang) * 4, px, py);
+  zp_circle(px, py, 2.2, 1);
+  // Etichetta valore + sottotitolo
   zp_setfont(1, "Arial", 10, 'b'); gfx_set(0.95, 0.97, 1.0, 1);
-  sprintf(#_sl, _sv > 0 ? "+%d dB" : "%d dB", _sv);
-  zp_gx = _sx + (_sv <= -10 ? 7 : _sv < 0 ? 11 : _sv > 0 ? 9 : 13); zp_gy = _sy + 6; zp_drawstr(#_sl);
-  click && hit(_sx, _sy, 50, 24) ? (noise_snr_db = _sv; sliderchange(slider3); sync_profile_params(););
-  _si += 1;
+  anm_draw_c(cx - 64, cy + r + 12, 128, val_lbl);
+  zp_setfont(1, "Arial", 8.5); gfx_set(0.56, 0.64, 0.74, 0.95);
+  anm_draw_c(cx - 64, cy + r + 26, 128, sub_lbl);
 );
 
-// Toggle Play Gate
-_gx = zp_vw - 140;
-play_only >= 0.5 ? gfx_set(0.14, 0.36, 0.28, 1) : gfx_set(0.28, 0.22, 0.12, 1);
-zp_rect(_gx, _sy, 124, 24);
-zp_setfont(1, "Arial", 10, 'b'); gfx_set(0.92, 0.96, 0.98, 1);
-zp_gx = _gx + 14; zp_gy = _sy + 6;
-zp_drawstr(play_only >= 0.5 ? (ui_lang == 0 ? "SOLO IN PLAY" : "PLAY ONLY") : (ui_lang == 0 ? "CONTINUO" : "ALWAYS ON"));
-click && hit(_gx, _sy, 124, 24) ? (play_only = 1 - (play_only >= 0.5 ? 1 : 0); sliderchange(slider5););
+// Sfondo chassis Magic Voice LAB
+gfx_set(0.055, 0.065, 0.085, 1); zp_rect(0, 0, zp_vw, zp_vh);
 
-// 4 Profili diffusore / playback (solo in Monitor FX)
-_sply = 166;
-zp_setfont(1, "Arial", 10, 'b'); gfx_set(0.62, 0.70, 0.80, 1);
-zp_gx = 16; zp_gy = _sply;
-zp_drawstr(ui_lang == 0 ? "SIMULAZIONE DIFFUSORE (solo Monitor FX):" : "SPEAKER SIMULATION (Monitor FX only):");
-
-_spy = 182;
-_ki = 0;
-loop(4,
-  _kx = 16 + _ki * (_pw + _pg);
-  cur_spk == _ki ? (
-    _ki == 0 ? gfx_set(0.18, 0.44, 0.34, 1) : gfx_set(0.74, 0.46, 0.14, 1);
-  ) : (
-    gfx_set(0.12, 0.14, 0.19, 1);
-  );
-  zp_rect(_kx, _spy, _pw, _ph);
-  zp_setfont(1, "Arial", 11, 'b'); gfx_set(0.95, 0.97, 1.0, 1);
-  zp_gx = _kx + 10; zp_gy = _spy + 8;
-  _ki == 0 ? zp_drawstr("STUDIO FLAT") :
-  _ki == 1 ? zp_drawstr(ui_lang == 0 ? "AUTO / FURGONE" : "CAR / VAN") :
-  _ki == 2 ? zp_drawstr(ui_lang == 0 ? "SOFFITTO MONO" : "CEILING MONO") :
-             zp_drawstr(ui_lang == 0 ? "CUFFIETTE OPEN" : "OPEN EARBUDS");
-  zp_setfont(1, "Arial", 9); gfx_set(0.76, 0.82, 0.90, 0.9);
-  zp_gx = _kx + 10; zp_gy = _spy + 25;
-  _ki == 0 ? zp_drawstr("bypass · full range") :
-  _ki == 1 ? zp_drawstr("85Hz-10.5k · cab") :
-  _ki == 2 ? zp_drawstr("250Hz-5.2k · mono") :
-             zp_drawstr("-3.5dB amb · open fit");
-  click && hit(_kx, _spy, _pw, _ph) ? (spk_profile = _ki; sliderchange(slider6); sync_profile_params(););
-  _ki += 1;
+// Banner di sicurezza Monitor FX (sottile e chiaro)
+_any_mon = (noise_on >= 0.5 || cur_spk > 0 || cur_mon_mode > 0);
+host_warn_non_master ? (
+  gfx_set(0.62, 0.14, 0.12, 1); zp_rect(0, 0, zp_vw, 22);
+  zp_setfont(1, "Arial", 9.5, 'b'); gfx_set(1, 0.94, 0.90, 1);
+  anm_draw_c(0, 5, zp_vw, ui_lang == 0 ? "ATTENZIONE: SPOSTAMI IN MONITOR FX (qui rischi di renderizzare il monitoraggio!)" : "WARNING: MOVE TO MONITOR FX CHAIN (do not leave on regular track!)");
+) : _any_mon ? (
+  gfx_set(0.50, 0.27, 0.05, 1); zp_rect(0, 0, zp_vw, 22);
+  gfx_set(0.96, 0.64, 0.18, 0.85); zp_rect(0, 21, zp_vw, 1);
+  zp_setfont(1, "Arial", 9.5, 'b'); gfx_set(1.0, 0.93, 0.72, 1);
+  anm_draw_c(0, 5, zp_vw, ui_lang == 0 ? "MONITOR FX ATTIVO — ASCOLTO SIMULATO / FASE (non entra nel mix)" : "MONITOR FX ACTIVE — AUDITION / PHASE CHECK (never printed to mix)");
+) : (
+  gfx_set(0.08, 0.19, 0.14, 1); zp_rect(0, 0, zp_vw, 22);
+  gfx_set(0.22, 0.62, 0.42, 0.45); zp_rect(0, 21, zp_vw, 1);
+  zp_setfont(1, "Arial", 9.5, 'b'); gfx_set(0.56, 0.94, 0.74, 1);
+  anm_draw_c(0, 5, zp_vw, ui_lang == 0 ? "MONITOR FX PRONTO — BYPASS PULITO (non entra mai nel mix ne' nei render)" : "MONITOR FX READY — CLEAN BYPASS (never printed to mix or renders)");
 );
 
-// Meter reali (Programma vs Rumore vs SNR effettivo)
-_my = 238; _mw = 168; _mh = 68;
-gfx_set(0.11, 0.13, 0.17, 1);
-zp_rect(16, _my, _mw, _mh); zp_rect(196, _my, _mw, _mh); zp_rect(376, _my, _mw, _mh);
+// Header compatto stile Magic Voice LAB
+gfx_set(0.085, 0.095, 0.12, 1); zp_rect(0, 22, zp_vw, 40);
+gfx_set(0.18, 0.21, 0.27, 1); zp_rect(0, 61, zp_vw, 1);
 
-zp_setfont(1, "Arial", 10, 'b'); gfx_set(0.58, 0.66, 0.78, 1);
-zp_gx = 26; zp_gy = _my + 10; zp_drawstr(ui_lang == 0 ? "PROGRAMMA IN" : "PROGRAM IN");
-zp_gx = 206; zp_gy = _my + 10; zp_drawstr(ui_lang == 0 ? "RUMORE AMBIENTE" : "ENV NOISE RMS");
-zp_gx = 386; zp_gy = _my + 10; zp_drawstr(ui_lang == 0 ? "MARGINE REALE (SNR)" : "REAL MARGIN (SNR)");
+zp_setfont(1, "Arial", 15, 'b'); gfx_set(0.94, 0.96, 0.99, 1);
+zp_gx = 14; zp_gy = 33; zp_drawstr("ZP AUDITION & PHASE");
 
-zp_setfont(1, "Arial", 18, 'b');
-gfx_set(0.88, 0.94, 0.98, 1);
-sprintf(#_m1, "%.1f dB", ui_prog_db); zp_gx = 26; zp_gy = _my + 32; zp_drawstr(#_m1);
+gfx_set(0.14, 0.19, 0.26, 1); zp_rect(194, 34, 34, 15);
+gfx_set(0.28, 0.44, 0.66, 0.8); anm_border(194, 34, 34, 15);
+zp_setfont(1, "Arial", 8.5, 'b'); gfx_set(0.68, 0.84, 1.0, 1);
+anm_draw_c(194, 36, 34, "v1.2");
 
-noise_on >= 0.5 && gate_open ? gfx_set(0.98, 0.72, 0.30, 1) : gfx_set(0.45, 0.50, 0.58, 1);
-sprintf(#_m2, "%.1f dB", noise_on >= 0.5 && gate_open ? ui_noise_db : tgt_noise_dbfs); zp_gx = 206; zp_gy = _my + 32; zp_drawstr(#_m2);
+// Stato Link Master Pro
+master_link_ok ? (
+  gfx_set(0.20, 0.88, 0.52, 0.24); zp_circle(244, 42, 6, 1);
+  gfx_set(0.28, 0.94, 0.58, 1); zp_circle(244, 42, 3, 1);
+  gfx_set(0.52, 0.94, 0.72, 1);
+) : (
+  gfx_set(0.54, 0.60, 0.70, 0.75); zp_circle(244, 42, 3, 1);
+  gfx_set(0.56, 0.63, 0.73, 0.9);
+);
+zp_setfont(1, "Arial", 9, 'b'); zp_gx = 254; zp_gy = 37;
+zp_drawstr(master_link_ok ? "MASTER PRO LINK" : "MONITOR FX");
 
+// Tasti ? + GUI/JSFX in alto a destra
+_hqx = zp_vw - 114; _hqy = 31;
+gfx_set(hit(_hqx, _hqy, 22, 20) ? 0.22 : 0.13, hit(_hqx, _hqy, 22, 20) ? 0.34 : 0.16, hit(_hqx, _hqy, 22, 20) ? 0.54 : 0.22, 1);
+zp_rect(_hqx, _hqy, 22, 20); gfx_set(0.26, 0.32, 0.42, 1); anm_border(_hqx, _hqy, 22, 20);
+zp_setfont(1, "Arial", 10, 'b'); gfx_set(0.86, 0.93, 1.0, 1); anm_draw_c(_hqx, _hqy + 4, 22, "?");
+click && hit(_hqx, _hqy, 22, 20) ? (
+  zp_hb_ok ? (gmem[3902] = 15; gmem[3903] += 1; help_warn_until = 0;) : (help_warn_until = time_precise() + 4.0;);
+);
+
+_vx = zp_vw - 86; _vy = 31;
+floor(gfx_view + 0.5) == 0 ? gfx_set(0.18, 0.46, 0.86, 1) : gfx_set(0.13, 0.15, 0.20, 1);
+zp_rect(_vx, _vy, 34, 20); gfx_set(0.28, 0.34, 0.44, 1); anm_border(_vx, _vy, 34, 20);
+zp_setfont(1, "Arial", 9, 'b'); gfx_set(0.92, 0.96, 1.0, 1); anm_draw_c(_vx, _vy + 5, 34, "GUI");
+click && hit(_vx, _vy, 34, 20) ? (gfx_view = 0; sliderchange(slider8););
+
+floor(gfx_view + 0.5) == 1 ? gfx_set(0.18, 0.46, 0.86, 1) : gfx_set(0.13, 0.15, 0.20, 1);
+zp_rect(_vx + 36, _vy, 36, 20); gfx_set(0.28, 0.34, 0.44, 1); anm_border(_vx + 36, _vy, 36, 20);
+zp_setfont(1, "Arial", 9, 'b'); gfx_set(0.92, 0.96, 1.0, 1); anm_draw_c(_vx + 36, _vy + 5, 36, "JSFX");
+click && hit(_vx + 36, _vy, 36, 20) ? (gfx_view = 1; sliderchange(slider8););
+
+// ── 3 MODULI AFFIANCATI STILE HARDWARE (y = 70..238) ─────────────
+// Modulo 1: AMBIENTE & SNR (x=14..234, w=220)
+anm_panel(14, 70, 220, 168, ui_lang == 0 ? "1 · RUMORE AMBIENTE" : "1 · ENV NOISE", 0.24, 0.62, 0.96);
+
+// Tasti hardware NOISE ON/OFF e PLAY GATE in alto nel modulo 1
+anm_hw_push(24, 94, 96, 24, noise_on >= 0.5 ? "NOISE ON" : "NOISE OFF", noise_on >= 0.5, 0.96, 0.44, 0.20);
+click && hit(24, 94, 96, 24) ? (noise_on = 1 - (noise_on >= 0.5 ? 1 : 0); sliderchange(slider1); sync_profile_params(););
+
+anm_hw_push(126, 94, 98, 24, play_only >= 0.5 ? "PLAY GATE" : "CONTINUO", play_only >= 0.5, 0.26, 0.84, 0.56);
+click && hit(126, 94, 98, 24) ? (play_only = 1 - (play_only >= 0.5 ? 1 : 0); sliderchange(slider5););
+
+// Selettore rotativo Ambiente (4 scatti)
+_p_lbl = cur_prof == 0 ? (ui_lang == 0 ? "AUTO CITTA'" : "CITY CAR") :
+         cur_prof == 1 ? (ui_lang == 0 ? "AUTOSTRADA" : "HIGHWAY") :
+         cur_prof == 2 ? (ui_lang == 0 ? "ROSA -3dB" : "PINK ROOM") :
+                         (ui_lang == 0 ? "TRENO/AEREO" : "TRAIN/JET");
+_p_sub = cur_prof == 0 ? "50 km/h" : cur_prof == 1 ? "120 km/h" : cur_prof == 2 ? "full band" : "cabin drone";
+anm_rotary(72, 166, 24, cur_prof / 3.0, 4, 0.26, 0.66, 0.98, _p_lbl, _p_sub);
+click && hit_c(72, 166, 34) ? (noise_profile = (cur_prof + 1) % 4; sliderchange(slider2); sync_profile_params(););
+rclick && hit_c(72, 166, 34) ? (noise_profile = (cur_prof + 3) % 4; sliderchange(slider2); sync_profile_params(););
+
+// Manopola continua SNR (-24..+6 dB)
+sprintf(#_snr_v, "%+.1f dB", noise_snr_db);
+anm_rotary(176, 166, 24, (noise_snr_db + 24.0) / 30.0, 0, 0.96, 0.66, 0.22, #_snr_v, "SNR vs PROG");
+click && hit_c(176, 166, 34) ? (drag_id = 1; drag_y0 = zp_my; drag_v0 = noise_snr_db;);
+rclick && hit_c(176, 166, 34) ? (noise_snr_db = -12; sliderchange(slider3); sync_profile_params(););
+drag_id == 1 && btn_down ? (
+  _sens = (mouse_cap & 8) ? 0.05 : 0.20;
+  noise_snr_db = clamp(floor((drag_v0 + (drag_y0 - zp_my) * _sens) * 2 + 0.5) * 0.5, -24, 6);
+  sliderchange(slider3); sync_profile_params();
+);
+
+// Modulo 2: SIMULAZIONE DIFFUSORE (x=242..410, w=168)
+anm_panel(242, 70, 168, 168, ui_lang == 0 ? "2 · DIFFUSORE" : "2 · SPEAKER SIM", 0.92, 0.58, 0.18);
+
+_s_lbl = cur_spk == 0 ? "STUDIO FLAT" :
+         cur_spk == 1 ? (ui_lang == 0 ? "AUTO/FURG" : "CAR / VAN") :
+         cur_spk == 2 ? (ui_lang == 0 ? "SOFFITTO" : "CEILING") :
+                        (ui_lang == 0 ? "CUFFIETTE" : "EARBUDS");
+_s_sub = cur_spk == 0 ? "bypass flat" : cur_spk == 1 ? "82Hz-8.5k cab" : cur_spk == 2 ? "320Hz-4.2k room" : "open -3.5dB";
+anm_rotary(326, 134, 26, cur_spk / 3.0, 4, cur_spk == 0 ? 0.26 : 0.94, cur_spk == 0 ? 0.84 : 0.60, cur_spk == 0 ? 0.56 : 0.18, _s_lbl, _s_sub);
+click && hit_c(326, 134, 36) ? (spk_profile = (cur_spk + 1) % 4; sliderchange(slider6); sync_profile_params(););
+rclick && hit_c(326, 134, 36) ? (spk_profile = 0; sliderchange(slider6); sync_profile_params(););
+
+// Tasto rapido reset FLAT sotto il rotore
+anm_hw_push(266, 206, 120, 22, cur_spk == 0 ? "FLAT (BYPASS)" : "TORNA A FLAT", cur_spk == 0, 0.26, 0.84, 0.56);
+click && hit(266, 206, 120, 22) ? (spk_profile = 0; sliderchange(slider6); sync_profile_params(););
+
+// Modulo 3: MONITOR FASE & M/S (x=418..626, w=208)
+anm_panel(418, 70, 208, 168, ui_lang == 0 ? "3 · FASE & M/S MONITOR" : "3 · PHASE & M/S MONITOR", 0.22, 0.82, 0.74);
+
+_m_lbl = cur_mon_mode == 0 ? "STEREO" :
+         cur_mon_mode == 1 ? "MONO (MID)" :
+         cur_mon_mode == 2 ? "SIDE (L-R)" :
+         cur_mon_mode == 3 ? "CONTROFASE ØR" :
+         cur_mon_mode == 4 ? "SOLO L" :
+         cur_mon_mode == 5 ? "SOLO R" : "SWAP L/R";
+_m_sub = cur_mon_mode == 0 ? "pass-through" :
+         cur_mon_mode == 1 ? "somma L+R" :
+         cur_mon_mode == 2 ? "solo laterale" :
+         cur_mon_mode == 3 ? "L vs -R" :
+         cur_mon_mode == 4 ? "solo sinistro" :
+         cur_mon_mode == 5 ? "solo destro" : "scambia L/R";
+_mr = cur_mon_mode == 0 ? 0.26 : cur_mon_mode == 3 ? 0.96 : cur_mon_mode == 2 ? 0.96 : 0.24;
+_mg = cur_mon_mode == 0 ? 0.84 : cur_mon_mode == 3 ? 0.28 : cur_mon_mode == 2 ? 0.54 : 0.68;
+_mb = cur_mon_mode == 0 ? 0.56 : cur_mon_mode == 3 ? 0.26 : cur_mon_mode == 2 ? 0.20 : 0.98;
+anm_rotary(522, 134, 26, cur_mon_mode / 6.0, 7, _mr, _mg, _mb, _m_lbl, _m_sub);
+click && hit_c(522, 134, 36) ? (mon_mode = (cur_mon_mode + 1) % 7; sliderchange(slider7); sync_profile_params(););
+rclick && hit_c(522, 134, 36) ? (mon_mode = 0; sliderchange(slider7); sync_profile_params(););
+
+// 4 tasti di accesso diretto rapidi (ST / MONO / SIDE / ØR) sotto il rotore fase
+_qby = 206;
+anm_hw_push(426, _qby, 46, 22, "ST", cur_mon_mode == 0, 0.26, 0.84, 0.56);
+click && hit(426, _qby, 46, 22) ? (mon_mode = 0; sliderchange(slider7); sync_profile_params(););
+
+anm_hw_push(475, _qby, 48, 22, "M", cur_mon_mode == 1, 0.24, 0.66, 0.98);
+click && hit(475, _qby, 48, 22) ? (mon_mode = (cur_mon_mode == 1 ? 0 : 1); sliderchange(slider7); sync_profile_params(););
+
+anm_hw_push(526, _qby, 46, 22, "S", cur_mon_mode == 2, 0.96, 0.52, 0.18);
+click && hit(526, _qby, 46, 22) ? (mon_mode = (cur_mon_mode == 2 ? 0 : 2); sliderchange(slider7); sync_profile_params(););
+
+anm_hw_push(575, _qby, 44, 22, "ØR", cur_mon_mode == 3, 0.96, 0.28, 0.26);
+click && hit(575, _qby, 44, 22) ? (mon_mode = (cur_mon_mode == 3 ? 0 : 3); sliderchange(slider7); sync_profile_params(););
+
+// ── TELEMETRIA VISIVA STILE M/S MATRIX: VECTORSCOPE + LIVELLI + CORR (y=246..370) ─
+anm_panel(14, 246, zp_vw - 28, 124, ui_lang == 0 ? "ANALISI LIVE (VECTORSCOPE · LIVELLI / SNR · CORRELAZIONE FASE)" : "LIVE ANALYSIS (VECTORSCOPE · LEVELS / SNR · PHASE CORRELATION)", 0.24, 0.80, 0.72);
+
+// Vectorscope stereo a sinistra (x=24..148, y=268..360, 124x92)
+_vsx = 24; _vsy = 268; _vsw = 124; _vsh = 92;
+_vscx = _vsx + _vsw * 0.5; _vscy = _vsy + _vsh * 0.5;
+gfx_set(0.045, 0.055, 0.075, 1); zp_rect(_vsx, _vsy, _vsw, _vsh);
+gfx_set(0.20, 0.24, 0.32, 1); anm_border(_vsx, _vsy, _vsw, _vsh);
+gfx_set(0.18, 0.22, 0.28, 0.7);
+zp_line(_vscx, _vsy + 4, _vscx, _vsy + _vsh - 4);
+zp_line(_vsx + 6, _vscy, _vsx + _vsw - 6, _vscy);
+zp_line(_vscx - 38, _vscy - 38, _vscx + 38, _vscy + 38);
+zp_line(_vscx + 38, _vscy - 38, _vscx - 38, _vscy + 38);
+zp_setfont(1, "Arial", 7.5, 'b'); gfx_set(0.46, 0.54, 0.64, 0.9);
+zp_gx = _vscx - 3; zp_gy = _vsy + 3; zp_drawstr("M");
+zp_gx = _vsx + 4; zp_gy = _vsy + 3; zp_drawstr("L");
+zp_gx = _vsx + _vsw - 11; zp_gy = _vsy + 3; zp_drawstr("R");
+zp_gx = _vsx + _vsw - 11; zp_gy = _vscy - 10; zp_drawstr("S");
+
+_vi = 0;
+loop(vs_n,
+  _vl = vs_buf_l[_vi]; _vr = vs_buf_r[_vi];
+  _vx_p = clamp((_vl - _vr) * 0.707, -1, 1);
+  _vy_p = clamp((_vl + _vr) * 0.707, -1, 1);
+  _px_v = _vscx + _vx_p * (_vsw * 0.44);
+  _py_v = _vscy - _vy_p * (_vsh * 0.44);
+  cur_mon_mode == 3 ? gfx_set(0.98, 0.34, 0.30, 0.55) : cur_mon_mode == 2 ? gfx_set(0.98, 0.58, 0.24, 0.55) : gfx_set(0.28, 0.92, 0.72, 0.55);
+  zp_rect(_px_v, _py_v, 1.5, 1.5);
+  _vi += 1;
+);
+
+// Barre PROG IN e NOISE RMS al centro (x=162..392)
+_mbx = 162; _mbw = 164;
+zp_setfont(1, "Arial", 8.5, 'b'); gfx_set(0.60, 0.68, 0.80, 1);
+zp_gx = _mbx; zp_gy = 270; zp_drawstr("PROG IN");
+gfx_set(0.05, 0.06, 0.08, 1); zp_rect(_mbx, 284, _mbw, 14);
+gfx_set(0.20, 0.24, 0.30, 1); anm_border(_mbx, 284, _mbw, 14);
+_pf = clamp((ui_prog_db + 60) / 60, 0, 1);
+gfx_set(0.28, 0.72, 0.96, 1); _pf > 0.01 ? zp_rect(_mbx + 1, 286, (_mbw - 2) * _pf, 10);
+sprintf(#_m1, "%.1f dB", ui_prog_db); zp_gx = _mbx + _mbw + 8; zp_gy = 285; gfx_set(0.90, 0.96, 0.99, 1); zp_drawstr(#_m1);
+
+zp_setfont(1, "Arial", 8.5, 'b'); gfx_set(0.60, 0.68, 0.80, 1);
+zp_gx = _mbx; zp_gy = 308; zp_drawstr("NOISE RMS");
+gfx_set(0.05, 0.06, 0.08, 1); zp_rect(_mbx, 322, _mbw, 14);
+gfx_set(0.20, 0.24, 0.30, 1); anm_border(_mbx, 322, _mbw, 14);
+_nf = clamp(((noise_on >= 0.5 && gate_open ? ui_noise_db : tgt_noise_dbfs) + 60) / 60, 0, 1);
+noise_on >= 0.5 && gate_open ? gfx_set(0.96, 0.62, 0.22, 1) : gfx_set(0.32, 0.36, 0.44, 0.7);
+_nf > 0.01 ? zp_rect(_mbx + 1, 324, (_mbw - 2) * _nf, 10);
+noise_on >= 0.5 && gate_open ? gfx_set(0.98, 0.72, 0.30, 1) : gfx_set(0.46, 0.52, 0.60, 1);
+sprintf(#_m2, "%.1f dB", noise_on >= 0.5 && gate_open ? ui_noise_db : tgt_noise_dbfs); zp_gx = _mbx + _mbw + 8; zp_gy = 323; zp_drawstr(#_m2);
+
+// Margine SNR effettivo sotto le barre
+zp_setfont(1, "Arial", 9, 'b');
 (noise_on >= 0.5 && gate_open && ui_prog_db > -65) ? (
   ui_snr_real < 4 ? gfx_set(0.98, 0.34, 0.28, 1) : ui_snr_real < 9 ? gfx_set(0.98, 0.74, 0.26, 1) : gfx_set(0.32, 0.92, 0.58, 1);
-  sprintf(#_m3, "%+.1f dB", ui_snr_real);
+  sprintf(#_m3, "MARGINE SNR: %+.1f dB", ui_snr_real);
 ) : (
-  gfx_set(0.48, 0.54, 0.62, 1);
-  strcpy(#_m3, "--");
+  gfx_set(0.52, 0.60, 0.70, 1);
+  strcpy(#_m3, "MARGINE SNR: --");
 );
-zp_gx = 386; zp_gy = _my + 32; zp_drawstr(#_m3);
+zp_gx = _mbx; zp_gy = 346; zp_drawstr(#_m3);
 
-// Footer guida rapida
-zp_setfont(1, "Arial", 10); gfx_set(0.52, 0.60, 0.70, 1);
-zp_gx = 16; zp_gy = zp_vh - 40;
-sprintf(#_ft1, ui_lang == 0 ? "Rif: %.1f LUFS  |  Target rumore: %.1f dBFS  |  Limiter prot: -0.3 dBFS  |  gmem[3670..3683]" : "Ref: %.1f LUFS  |  Noise target: %.1f dBFS  |  Safe limiter: -0.3 dBFS  |  gmem[3670..3683]", ref_lufs, tgt_noise_dbfs);
-zp_drawstr(#_ft1);
-zp_gx = 16; zp_gy = zp_vh - 22;
+// Correlation Meter a destra (x=408..614)
+_bx0 = 408; _by0 = 286; _bw0 = 206; _bh0 = 14;
+zp_setfont(1, "Arial", 8.5, 'b'); gfx_set(0.60, 0.68, 0.80, 1);
+zp_gx = _bx0; zp_gy = 270; zp_drawstr(ui_lang == 0 ? "CORRELAZIONE FASE" : "PHASE CORRELATION");
+gfx_set(0.05, 0.06, 0.08, 1); zp_rect(_bx0, _by0, _bw0, _bh0);
+gfx_set(0.22, 0.26, 0.34, 1); anm_border(_bx0, _by0, _bw0, _bh0);
+_bmid = _bx0 + _bw0 * 0.5;
+gfx_set(0.32, 0.36, 0.44, 0.85);
+zp_rect(_bx0 + _bw0 * 0.25, _by0, 1, _bh0);
+zp_rect(_bmid, _by0 - 1, 1, _bh0 + 2);
+zp_rect(_bx0 + _bw0 * 0.75, _by0, 1, _bh0);
+
+_cval = clamp(ui_corr, -1.0, 1.0);
+_cval < -0.1 ? gfx_set(0.94, 0.26, 0.24, 1) : _cval < 0.3 ? gfx_set(0.96, 0.72, 0.22, 1) : gfx_set(0.26, 0.90, 0.56, 1);
+_cval >= 0 ? (
+  zp_rect(_bmid, _by0 + 2, max(2, _cval * (_bw0 * 0.5)), _bh0 - 4);
+) : (
+  _cw = max(2, (-_cval) * (_bw0 * 0.5));
+  zp_rect(_bmid - _cw, _by0 + 2, _cw, _bh0 - 4);
+);
+
+zp_setfont(1, "Arial", 8); gfx_set(0.50, 0.56, 0.66, 0.9);
+zp_gx = _bx0; zp_gy = _by0 + 18; zp_drawstr("-1");
+zp_gx = _bmid - 3; zp_gy = _by0 + 18; zp_drawstr("0");
+zp_gx = _bx0 + _bw0 - 10; zp_gy = _by0 + 18; zp_drawstr("+1");
+
+zp_setfont(1, "Arial", 14, 'b');
+_cval < -0.1 ? gfx_set(0.98, 0.34, 0.30, 1) : _cval < 0.3 ? gfx_set(0.98, 0.76, 0.28, 1) : gfx_set(0.34, 0.94, 0.62, 1);
+sprintf(#_cr_lbl, "%+.2f", _cval);
+zp_gx = _bx0; zp_gy = 322; zp_drawstr(#_cr_lbl);
+zp_setfont(1, "Arial", 9.5, 'b');
+zp_gx = _bx0 + 62; zp_gy = 326;
+_cval < -0.1 ? zp_drawstr(ui_lang == 0 ? "CONTROFASE!" : "OUT OF PHASE!") :
+_cval < 0.3 ? zp_drawstr(ui_lang == 0 ? "LARGO / MISTO" : "WIDE / MIXED") :
+              zp_drawstr(ui_lang == 0 ? "IN FASE OK" : "PHASE OK");
+
+// Footer compatto ancorato subito sotto la telemetria
+zp_setfont(1, "Arial", 8.5); gfx_set(0.50, 0.58, 0.68, 1);
+zp_gx = 16; zp_gy = 378;
 time_precise() < help_warn_until ? (
   gfx_set(0.98, 0.78, 0.32, 1);
   zp_drawstr(ui_lang == 0 ? "Apri Cue Navigator o la guida da ZP Studio Suite (00 Help)." : "Open Cue Navigator or ZP Studio Suite help (00 Help).");
 ) : (
-  zp_drawstr(ui_lang == 0 ? "Mettilo una volta in Monitor FX di REAPER: lo comandi direttamente da ZP Master Pro." : "Insert once in REAPER Monitor FX: control it directly from ZP Master Pro.");
+  sprintf(#_ft1, ui_lang == 0 ? "Rif: %.1f LUFS · Limiter -0.3 dBFS · Clic dx sui rotori = reset · gmem[3670..3689]" : "Ref: %.1f LUFS · Safe limiter -0.3 dBFS · Right-click rotary = reset · gmem[3670..3689]", ref_lufs);
+  zp_drawstr(#_ft1);
 );

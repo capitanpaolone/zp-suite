@@ -41,7 +41,7 @@ Legenda: **A** = da correggere prima di pubblicare, **B** = importante, **C** = 
 ## B — importanti
 
 6. **Min Duck = Max Duck nei progetti vecchi: il VCA e' fisso.** La forbice ha riprodotto il suono di
-   prima (Floor oltre Max Red), quindi nel progetto dei Guardiani Min = Max = -16,5 dB: con la voce la
+   prima (Floor oltre Max Red), quindi nel progetto di prova di Paolo Min = Max = -16,5 dB: con la voce la
    musica scende sempre di 16,5 dB e Ceiling e Prio non fanno niente. Non e' un errore di calcolo, ma
    non si vede. Correzione: avviso nel blocco VCA ("Min = Max: VCA fisso, Ceiling e Prio fermi") e
    decisione tua sui valori da usare nei progetti in corso.

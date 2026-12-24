@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ZP Master Pro 2.52 — Technical Guide (ANALOG, TRANSP, ENHANCE, PRECLIP 2x, 4x True Peak)</title>
+  <title>ZP Master Pro 2.54 — Technical Guide (ANALOG, TRANSP, ENHANCE, PRECLIP 2x, 4x True Peak)</title>
   <style>
     :root {
       color-scheme: dark;
@@ -179,8 +179,8 @@
     <strong>Fair Loudness A/B:</strong> both <code>ENHANCE</code> (in <code>TRANSP</code>) and <code>GLUE</code>/<code>AMU</code> (in <code>ANALOG</code>) raise perceived loudness by reducing crest factor. Match levels via <code>AUTO</code> or inspect <code>MATCH</code> and <code>LIFT</code> when judging tone and transient cleanliness.
   </div>
 
-  <h2>5. NOISE Remote (ZP Audition Noise Monitor in Monitor FX)</h2>
-  <p>The header <code>NOISE</code> strip never injects noise into the Master Bus: it sends remote commands over shared memory (<code>gmem[3670..3683]</code>) to <a href="index.html#plugin-audition-noise"><strong>ZP Audition Noise Monitor</strong></a> placed in REAPER's <strong>Monitor FX</strong> chain.</p>
+  <h2>5. NOISE Remote (ZP Audition Noise Monitor 1.2 in Monitor FX)</h2>
+  <p>The header <code>NOISE</code> strip never injects noise into the Master Bus: it sends remote commands over shared memory (<code>gmem[3670..3689]</code>) to <a href="index.html#plugin-audition-noise"><strong>ZP Audition Noise Monitor 1.2</strong></a> placed in REAPER's <strong>Monitor FX</strong> chain (7-mode Stereo/Phase matrix, Vectorscope, Correlation Meter, upgraded physical <em>Car / Van</em> and <em>Ceiling / Office</em> models, and live tally synced with <a href="index.html#tool-42"><strong>42 ZP Monitor Tally</strong></a>).</p>
   <ul>
     <li><strong>Zero render contamination:</strong> simulated environmental noise never enters Master Pro's LUFS/TP/BrownSlope meters and can never print to offline or online renders.</li>
     <li><strong>4 RMS-calibrated profiles:</strong> <code>CITY</code> (City Car 50 km/h), <code>HWY</code> (Highway 120 km/h), <code>PINK</code> (Pink Room -3 dB/oct), <code>TRAIN</code> (Train / Jet cabin).</li>
@@ -190,7 +190,7 @@
 
   <h2>6. Auto dB, Target &amp; Shared Bus v3.1</h2>
   <p><code>TARGET</code> never changes gain; it measures deviation against the selected profile reference. <code>MATCH</code> uses a slow ~<code>4.5 s</code> LUFS/RMS window, ignoring isolated transients. <code>AUTO</code> applies slow trim within <code>MAXTRM</code>: the large readout shows applied trim, while <code>MATCH</code> shows residual error.</p>
-  <p>Master Pro publishes full telemetry to <strong>Shared Bus v3.1</strong> and exposes the <strong>SINTESI</strong> and <strong>CATENA</strong> views in its Navigator (including upstream nodes and the <a href="index.html#tool-39"><strong>39 ZP Telemetry Engine</strong></a> badge). When <strong>Tone Guard</strong> is active, its tonal horizon takes priority as the Telemetry Engine reference; when bypassed, the fixed <strong>Brown -4.5 dB/oct (&plusmn;10%)</strong> frame applies.</p>
+  <p>Master Pro publishes full telemetry to <strong>Shared Bus v3.1</strong> and exposes the <strong>SINTESI</strong> and <strong>CATENA</strong> views in its Navigator (including upstream nodes and the <a href="index.html#tool-39"><strong>39 ZP Telemetry Engine</strong></a> badge). When <strong>Tone Guard</strong> is active, its tonal horizon takes priority as the Telemetry Engine reference; when bypassed, the fixed <strong>Brown -4.5 dB/oct (&plusmn;10%)</strong> frame applies. <strong><code>COPY / PASTE</code></strong> transfers all 74 parameters plus internal Tone/Link/Brown states across instances via <code>gmem</code>; the header provides a single light/dark theme toggle.</p>
 </main>
 </body>
 </html>

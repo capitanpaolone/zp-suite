@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 -- Ricerca pura condivisa dai Gobbi.
 local M = {}
 

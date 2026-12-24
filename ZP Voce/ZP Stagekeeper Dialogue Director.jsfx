@@ -1,6 +1,6 @@
 // @description ZP Stagekeeper Dialogue Director
-// @version 2.5.4
-// @author Paolo Balestri
+// @version 2.5.5
+// @author ZP Suite by Paolo Balestri
 // @about
 //   Automixer per dialoghi a due voci per broadcast, podcast e doppiaggio.
 //   Dominance Engine intelligente con modalità Delta o Absolute, controllo
@@ -17,6 +17,7 @@
 //   Complete documentation: https://latocardioide.it/strumenti/ or click '?'
 // @license GPL-3.0-or-later
 // @changelog
+//   2.5.5: Sviluppatore dichiarato: ZP Suite by Paolo Balestri (riga author: letta da REAPER). DSP e grafica invariati.
 //   2.5.4: Lookahead Gate e Limiter con buffer ring a capacita' fissa (G_BUF_CAP / LIM_BUF_CAP disgiunti con memset su @init)
 //     e dichiarazione PDC onesta in refresh_runtime() senza aliasing L/R.
 //   2.5.3: telemetria ZP Shared Bus v3 in sola lettura verso Master Pro (stato L/R/Neutral, riduzione, limiter, alert CHECK L/R); DSP e preset invariati.
@@ -25,6 +26,7 @@
 //     altrimenti dice dove trovarla). Testi di aiuto in italiano o inglese secondo la lingua della Suite.
 //   Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.
 desc:ZP Stagekeeper Dialogue Director AutoMixer · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
 options:gmem=ZPVoiceoverSharedBus
 tags:dialogue gate utility paolo balestri lato cardioide stagekeeper voice spoken automatic mixer
 // Autore: Paolo Balestri · Lato Cardioide

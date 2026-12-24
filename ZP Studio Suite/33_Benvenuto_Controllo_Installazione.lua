@@ -77,7 +77,9 @@ function M.startup_block(helper_path)
     "  if f then",
     "    f:close()",
     "    local id = reaper.AddRemoveReaScript(true, 0, p, true)",
-    "    if id and id ~= 0 then reaper.Main_OnCommand(id, 0) end",
+    -- non lo riavvia se un altro avvio (altro blocco di __startup.lua, SWS) l'ha gia' lanciato: l'helper
+    -- scrive ZP_HSC/owner appena parte. Senza questo REAPER chiedeva "Termina istanze / Nuova istanza".
+    "    if id and id ~= 0 and reaper.GetExtState(\"ZP_HSC\", \"owner\") == \"\" then reaper.Main_OnCommand(id, 0) end",
     "  end",
     "end",
     M.START_END,
@@ -413,6 +415,28 @@ function M.marker_protect(set)
 end
 function M.marker_reset(set)
   set(M.MARKER_CTX, -1, -1)                 -- tutto il contesto torna come lo da' REAPER
+end
+
+-- Legge una chiave intera da reaper.ini (usato come fallback quando SWS non e' presente).
+function M.ini_int(ini, key)
+  local v = ("\n" .. (ini or "")):match("\n" .. key .. "=(%-?%d+)")
+  return v and tonumber(v) or nil
+end
+
+-- Stato del salvataggio ordinato (cartella progetto + copia media + sottocartella Media):
+-- save_flags: bit 0 = crea sottocartella progetto, bit 1 = copia media nel progetto (saveFlags & 3 == 3)
+-- copy_imp: bit 0 = copia media importati nella cartella media del progetto (copyimpmedia & 1 == 1)
+-- rec_path: sottocartella media del progetto (es. "Media")
+function M.project_media_state(save_flags, copy_imp, rec_path)
+  local sf = tonumber(save_flags) or 0
+  local ci = tonumber(copy_imp) or 0
+  local rp = tostring(rec_path or ""):gsub("^%s+", ""):gsub("%s+$", "")
+  local save_ok = (sf & 3) == 3
+  local copy_ok = (ci & 1) == 1
+  local media_ok = rp ~= ""
+  if save_ok and copy_ok and media_ok then return "ok", rp end
+  if save_ok or copy_ok or media_ok then return "passo", rp end
+  return "manca", rp
 end
 
 if not reaper or ZP_BENVENUTO_LIB then return M end
@@ -1068,8 +1092,40 @@ local function check_all()
     buttons = ms == "na" and {} or ms == "ok" and { reset } or ms == "serie" and { protect } or { protect, reset },
   }
 
+  -- 7b Cartella progetto e sottocartella Media
+  local ini_txt = read(reaper.get_ini_file())
+  local sf_cur = (reaper.SNM_GetIntConfigVar and reaper.SNM_GetIntConfigVar("saveFlags", -1)) or -1
+  if sf_cur < 0 then sf_cur = M.ini_int(ini_txt, "saveFlags") or 0 end
+  local ci_cur = (reaper.SNM_GetIntConfigVar and reaper.SNM_GetIntConfigVar("copyimpmedia", -1)) or -1
+  if ci_cur < 0 then ci_cur = M.ini_int(ini_txt, "copyimpmedia") or 0 end
+  local _, cur_rec_path = reaper.GetSetProjectInfo_String(0, "RECORD_PATH", "", false)
+  local pm_st, pm_dir = M.project_media_state(sf_cur, ci_cur, cur_rec_path)
+  local apply_pm = { T("Imposta Media"), function()
+      local target_dir = (pm_dir and pm_dir ~= "") and pm_dir or "Media"
+      reaper.GetSetProjectInfo_String(0, "RECORD_PATH", target_dir, true)
+      local sws_ok = false
+      if reaper.SNM_SetIntConfigVar then
+        reaper.SNM_SetIntConfigVar("saveFlags", (sf_cur & ~0) | 3)
+        reaper.SNM_SetIntConfigVar("copyimpmedia", (ci_cur & ~0) | 1)
+        sws_ok = true
+      end
+      if sws_ok then
+        speak(T("Impostato: sottocartella progetto, copia media e sottocartella Media. Apri Impostazioni progetto e premi Salva come predefinite per tutti i nuovi progetti."))
+      else
+        speak(T("Impostata la sottocartella Media sul progetto aperto. Installa SWS o apri Impostazioni progetto e premi Salva come predefinite."))
+      end
+    end }
+  local open_proj_set = { T("Impostazioni progetto"), function() reaper.Main_OnCommand(40021, 0) end, w = 166 }
+  out[#out + 1] = {
+    title = T("Cartella progetto e Media"),
+    state = pm_st,
+    line = pm_st == "ok" and string.format(T("Pronto: sottocartella progetto, copia media importati e sottocartella «%s» attivi (per tutti i nuovi progetti: Salva come predefinite in Impostazioni progetto)."), pm_dir)
+      or T("Consigliato per la ZP Suite: crea una cartella per ogni progetto e salva i file audio nella sottocartella Media (trascrizioni, cache e consolidamento restano ordinati)."),
+    buttons = pm_st == "ok" and { open_proj_set } or { apply_pm, open_proj_set },
+  }
+
   -- 8 Interfaccia web
-  local port = M.web_port(read(reaper.get_ini_file()))
+  local port = M.web_port(ini_txt)
   out[#out + 1] = {
     title = T("Interfaccia web di REAPER"),
     state = port and "ok" or "manca",

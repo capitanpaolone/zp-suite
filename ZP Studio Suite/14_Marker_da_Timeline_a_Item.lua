@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- ZP Studio Suite for REAPER
 -- 14 Marker da timeline a item
@@ -41,12 +42,41 @@ function M.service_reason(name)
   return nil
 end
 
+-- Filtro Fixed Item Lanes (REAPER 7):
+--   lane_filter: nil / "" / "all" -> tutte le lane
+--   numero (es. 1, 2, 3 o "4" o "lane 2") -> corrispondenza sul numero lane 1-based
+--   stringa testo (es. "Mario", "Note") -> sottostringa case-insensitive sul nome lane
+--   item_info: { lane_num = 1..N, lane_name = "...", has_fixed_lanes = bool }
+function M.item_matches_lane(item_info, lane_filter)
+  if lane_filter == nil then return true end
+  local f = tostring(lane_filter):gsub("^%s+", ""):gsub("%s+$", "")
+  if f == "" or f:lower() == "all" or f:lower() == "tutte" then return true end
+  local lane_num = (item_info and tonumber(item_info.lane_num)) or 1
+  local lane_name = tostring((item_info and item_info.lane_name) or "")
+  local num = tonumber(f) or tonumber(f:lower():match("^lane%s*(%d+)$"))
+  if num then
+    return lane_num == math.floor(num + 0.5)
+  end
+  if lane_name == "" then return false end
+  return lane_name:lower():find(f:lower(), 1, true) ~= nil
+end
+
 -- items:   { {pos, len, startoffs, rate, existing = { {src, name}, ... }}, ... }
 -- markers: { {pos, name, id, color}, ... }  marker di progetto selezionati (non regioni)
+-- opts:    { first_marker_only = bool }     se true fissa solo il 1° marker valido per ogni item
 -- Restituisce per ogni item i marker da aggiungere e quanti sono gia' presenti,
 -- e l'elenco degli id dei marker di progetto fissati in almeno un item.
 -- I marker operativi dentro gli item vanno in skipped (id unici) e non si toccano.
-function M.plan(items, markers)
+function M.plan(items, markers, opts)
+  opts = opts or {}
+  local first_only = opts.first_marker_only == true
+  local sorted_markers = {}
+  for i, m in ipairs(markers or {}) do sorted_markers[i] = m end
+  table.sort(sorted_markers, function(a, b)
+    if (a.pos or 0) ~= (b.pos or 0) then return (a.pos or 0) < (b.pos or 0) end
+    return (a.id or 0) < (b.id or 0)
+  end)
+
   local result, fixed, fixed_seen = {}, {}, {}
   local skipped, skipped_seen = {}, {}
   for i, it in ipairs(items) do
@@ -54,12 +84,14 @@ function M.plan(items, markers)
     local add, already = {}, 0
     local present = {}
     for _, e in ipairs(it.existing or {}) do present[#present + 1] = e end
-    for _, m in ipairs(markers) do
+    local item_done = false
+    for _, m in ipairs(sorted_markers) do
       -- [inizio, fine): un marker sul bordo appartiene all'item che comincia li'
-      local reason = (m.pos >= it.pos and m.pos < it.pos + it.len) and M.service_reason(m.name) or nil
+      local inside = (m.pos >= it.pos and m.pos < it.pos + it.len)
+      local reason = inside and M.service_reason(m.name) or nil
       if reason then
         if not skipped_seen[m.id] then skipped_seen[m.id] = true; skipped[#skipped + 1] = { id = m.id, name = m.name, reason = reason } end
-      elseif m.pos >= it.pos and m.pos < it.pos + it.len then
+      elseif inside and not item_done then
         local src = it.startoffs + (m.pos - it.pos) * rate
         local name = m.name or ""
         local dup = false
@@ -73,6 +105,7 @@ function M.plan(items, markers)
           present[#present + 1] = { src = src, name = name }
         end
         if not fixed_seen[m.id] then fixed_seen[m.id] = true; fixed[#fixed + 1] = m.id end
+        if first_only then item_done = true end
       end
     end
     result[i] = { add = add, already = already }
@@ -113,31 +146,50 @@ elseif count > 1 then
   use = answer == 6 and count or 1
 end
 
+local function get_item_lane_info(item)
+  local tr = reaper.GetMediaItem_Track(item)
+  local has_fixed = tr and (math.floor(reaper.GetMediaTrackInfo_Value(tr, "I_FREEMODE") + 0.5) == 2) or false
+  local lane_idx = has_fixed and math.floor(reaper.GetMediaItemInfo_Value(item, "I_FIXEDLANE") + 0.5) or 0
+  local lane_name = ""
+  if has_fixed and tr then
+    local ok, nm = reaper.GetSetMediaTrackInfo_String(tr, "P_LANENAME:" .. tostring(lane_idx), "", false)
+    if ok and nm then lane_name = nm end
+  end
+  return { lane_num = lane_idx + 1, lane_name = lane_name, has_fixed_lanes = has_fixed }
+end
+
+local lane_filter = _G.ZP_14_LANE_FILTER
+local first_marker_only = (_G.ZP_14_FIRST_MARKER_ONLY == true)
+
 -- item e take da lavorare, con i take marker che hanno gia'
 local items, takes, no_take = {}, {}, 0
 for i = 0, use - 1 do
   local item = reaper.GetSelectedMediaItem(0, i)
-  local take = item and reaper.GetActiveTake(item)
-  if take then
-    local existing = {}
-    for j = 0, reaper.GetNumTakeMarkers(take) - 1 do
-      local src, name = reaper.GetTakeMarker(take, j)
-      existing[#existing + 1] = { src = src, name = name }
+  if item and M.item_matches_lane(get_item_lane_info(item), lane_filter) then
+    local take = reaper.GetActiveTake(item)
+    if take then
+      local existing = {}
+      for j = 0, reaper.GetNumTakeMarkers(take) - 1 do
+        local src, name = reaper.GetTakeMarker(take, j)
+        existing[#existing + 1] = { src = src, name = name }
+      end
+      items[#items + 1] = {
+        pos = reaper.GetMediaItemInfo_Value(item, "D_POSITION"),
+        len = reaper.GetMediaItemInfo_Value(item, "D_LENGTH"),
+        startoffs = reaper.GetMediaItemTakeInfo_Value(take, "D_STARTOFFS"),
+        rate = reaper.GetMediaItemTakeInfo_Value(take, "D_PLAYRATE"),
+        existing = existing,
+      }
+      takes[#takes + 1] = take
+    else
+      no_take = no_take + 1
     end
-    items[#items + 1] = {
-      pos = reaper.GetMediaItemInfo_Value(item, "D_POSITION"),
-      len = reaper.GetMediaItemInfo_Value(item, "D_LENGTH"),
-      startoffs = reaper.GetMediaItemTakeInfo_Value(take, "D_STARTOFFS"),
-      rate = reaper.GetMediaItemTakeInfo_Value(take, "D_PLAYRATE"),
-      existing = existing,
-    }
-    takes[#takes + 1] = take
-  else
-    no_take = no_take + 1
   end
 end
 if #items == 0 then
-  return report("L'item selezionato non ha un take attivo.")
+  return report((lane_filter and tostring(lane_filter) ~= "" and tostring(lane_filter):lower() ~= "all")
+    and "Nessun item selezionato corrisponde alla lane scelta."
+    or "L'item selezionato non ha un take attivo.")
 end
 
 local selected_ids = {}
@@ -170,7 +222,7 @@ if selected_only and #markers == 0 then
   return report("Seleziona sulla timeline uno o più marker di progetto da fissare negli item.")
 end
 
-local plan, fixed, skipped = M.plan(items, markers)
+local plan, fixed, skipped = M.plan(items, markers, { first_marker_only = first_marker_only })
 local skipped_note = ""
 if #skipped > 0 then
   local names = {}

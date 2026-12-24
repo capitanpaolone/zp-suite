@@ -1,0 +1,625 @@
+// @description ZP Phase & Time Align (Mono/Stereo Rotator & Micro-Delay)
+// @version 1.0.1
+// @author ZP Suite by Paolo Balestri
+// @license GPL-3.0-or-later
+// @about
+//   ### ZP Phase & Time Align
+//   Strumento compatto di allineamento fase e tempo per tracce MONO e STEREO (stile Little Labs IBP + micro-delay).
+//   Include inversione polarita' 180°, rotazione continua di fase 0°-360° tramite rete All-Pass a risposta piatta
+//   (0.00 dB) con frequenza pivot regolabile (ideale per allineare due microfoni o simmetrizzare voci mono asimmetriche),
+//   micro-delay frazionario in millisecondi e campioni (modalita' Zero-Latency 0..+20 ms oppure Advance ±20 ms con PDC),
+//   selettore canale (Both/L/R), Vectorscope di fase live (L/R o Out vs Sidechain 3/4), Waveform Symmetry Meter (+PK vs -PK) per voci mono e Correlation Meter.
+//
+//   Compact phase & time alignment tool for MONO and STEREO tracks (Little Labs IBP style all-pass rotator + micro-delay).
+//   Features 180° polarity flip, continuous 0°-360° flat-magnitude All-Pass phase rotation with adjustable pivot frequency
+//   (great for dual-mic alignment or voice peak-asymmetry reduction), fractional ms & sample micro-delay (Zero-Latency
+//   0..+20 ms or Advance ±20 ms with PDC), channel selector (Both/L/R), live Phase Vectorscope (L/R or Out vs Sidechain 3/4),
+//   Mono Waveform Symmetry Meter (+PK/-PK), and live Correlation Meter.
+//
+//   Sviluppata su un'idea di Paolo Balestri · Lato Cardioide (latocardioide.it)
+// @changelog
+//   1.0.1: Aggiunto Vectorscope di fase live (L/R o automatico Out vs Sidechain Ch 3/4) nel pannello Analisi Live,
+//     allineato allo stile di ZP Audition Noise Monitor e ZP M-S Phase Matrix.
+//   1.0.0: Prima release — Polarita' 180°, rotazione All-Pass 0°-360° + Pivot Hz, micro-delay ms + samples
+//     (Zero-Latency / Advance PDC), target Both/L/R, Symmetry Meter (+PK/-PK) e Correlation Meter (L/R o Sidechain 3/4).
+
+desc:ZP Phase & Time Align (Mono/Stereo Rotator & Micro-Delay) · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
+tags: phase align rotator allpass polarity delay mono stereo symmetry mic zp paolo balestri
+options:gmem=ZPVoiceoverSharedBus
+
+in_pin:Left / Mono In
+in_pin:Right In
+in_pin:Sidechain Ref L (opt)
+in_pin:Sidechain Ref R (opt)
+out_pin:Left / Mono Out
+out_pin:Right Out
+
+slider1:ch_target=0<0,2,1{Both (Mono/Stereo),Left Only (Ch 1),Right Only (Ch 2)}>-Target Channel
+slider2:pol_inv=0<0,1,1{Normal,Invert 180°}>-Polarity Flip 180°
+slider3:phase_deg=0<0,360,1>-Phase Rotation (deg)
+slider4:phase_freq=400<60,4000,10>-All-Pass Pivot (Hz)
+slider5:delay_ms=0<-20,20,0.01>-Time Delay (ms)
+slider6:delay_smp=0<-100,100,1>-Fine Trim (samples)
+slider7:neg_mode=0<0,1,1{Zero-Latency (0..+20ms),Allow Advance (±20ms PDC)}>-Delay Mode
+slider8:gfx_view=0<0,1,1{GUI,JSFX}>-View Mode
+
+@init
+ext_noinit = 1;
+gfx_ext_retina = 1;
+zp_sc = 1.0; zp_ox = 0.0; zp_vw = 640.0; zp_vh = 398.0; zp_gx = 0.0; zp_gy = 0.0; zp_mx = 0.0; zp_my = 0.0;
+function zp_rect(x, y, w, h) (
+  (x <= 0 && y <= 0 && w >= zp_vw && h >= zp_vh - 1) ? gfx_rect(0, 0, gfx_w, gfx_h) :
+  gfx_rect(floor(zp_ox + (x) * zp_sc + 0.5), floor((y) * zp_sc + 0.5), max(1, floor((w) * zp_sc + 0.5)), max(1, floor((h) * zp_sc + 0.5)));
+);
+function zp_circle(x, y, r, fill) (
+  gfx_circle(zp_ox + (x) * zp_sc, (y) * zp_sc, max(1, (r) * zp_sc), fill, 1);
+);
+function zp_line(x1, y1, x2, y2) (
+  gfx_line(zp_ox + (x1) * zp_sc, (y1) * zp_sc, zp_ox + (x2) * zp_sc, (y2) * zp_sc, 1);
+);
+function zp_arc(cx, cy, r, a1, a2) (
+  gfx_arc(zp_ox + (cx) * zp_sc, (cy) * zp_sc, max(1, (r) * zp_sc), a1, a2, 1);
+);
+function zp_setfont(idx, fname, sz) ( gfx_setfont(idx, fname, max(7, floor((sz) * zp_sc + 0.5))); );
+function zp_setfont(idx, fname, sz, flg) ( gfx_setfont(idx, fname, max(7, floor((sz) * zp_sc + 0.5)), flg); );
+function zp_drawstr(s) (
+  gfx_x = floor(zp_ox + zp_gx * zp_sc + 0.5);
+  gfx_y = floor(zp_gy * zp_sc + 0.5);
+  gfx_drawstr(s);
+  zp_gx = (gfx_x - zp_ox) / zp_sc;
+  zp_gy = gfx_y / zp_sc;
+);
+
+function clamp(v, lo, hi) ( v < lo ? lo : (v > hi ? hi : v); );
+function lin2db(x) ( 20 * log(max(x, 0.000000000001)) / log(10); );
+
+// Buffer Vectorscope live (512 campioni, 0..1023 -> disgiunto dal delay buffer 4096..36863)
+vs_n = 512;
+vs_buf_l = 0;
+vs_buf_r = 512;
+vs_idx = 0;
+
+// Buffer circolare delay frazionario (16384 campioni per canale -> >85 ms a 192 kHz)
+dly_mask = 16383;
+dly_buf_l = 4096;
+dly_buf_r = 20480;
+dly_w = 0;
+
+// Stati All-Pass 1° ordine (2 stadi per canale: 0..360° continui a modulo 1.0000 piatto!)
+ap1_xl=ap1_yl=ap2_xl=ap2_yl=0;
+ap1_xr=ap1_yr=ap2_xr=ap2_yr=0;
+
+// Telemetria simmetria (+PK / -PK) e correlazione (L/R o vs Sidechain 3/4)
+pk_pos_env = 0.000000000001;
+pk_neg_env = 0.000000000001;
+sc_rms_env = 0.000000000001;
+corr_xy = 0; corr_xx = 0.000000000001; corr_yy = 0.000000000001;
+ui_pos_db = -90; ui_neg_db = -90; ui_asym_db = 0; ui_corr = 1.0; ui_sc_active = 0;
+last_cap = 0; drag_id = 0; drag_y0 = 0; drag_v0 = 0; dbl_t = 0; dbl_id = 0;
+help_open = 0; hov_id = 0; ui_lang = 0;
+
+function reset_all_flat() (
+  ch_target = 0; pol_inv = 0; phase_deg = 0; phase_freq = 400;
+  delay_ms = 0; delay_smp = 0; neg_mode = 0;
+  sliderchange(-1);
+);
+
+function update_pdc() local(sr) (
+  sr = max(8000, srate);
+  neg_mode >= 0.5 ? (
+    pdc_delay = floor(0.020 * sr + 0.5);
+  ) : (
+    pdc_delay = 0;
+  );
+  pdc_bot_ch = 0; pdc_top_ch = 2;
+);
+
+function update_dsp() local(sr, deg, sub_deg, half_rad, w0, t_piv, t_tan, pdc_s, raw_s) (
+  sr = max(8000, srate);
+  c_meter = exp(-1 / (0.220 * sr));
+  c_pk_rel = exp(-1 / (0.350 * sr));
+  cur_ch = clamp(floor(ch_target + 0.5), 0, 2);
+  cur_pol = pol_inv >= 0.5 ? -1.0 : 1.0;
+
+  // All-Pass 1° ordine esatto continuo 0°..360°:
+  //   0°   -> +1.000 (bypass identico)
+  //   90°  -> -90° esatti alla frequenza PIVOT FREQ
+  //   180° -> -1.000 (inversione esatta: due file identici si annullano a -inf dB!)
+  //   270° -> -270° (+90°) esatti a PIVOT FREQ
+  //   360° -> +1.000 (identico a 0°)
+  deg = clamp(phase_deg, 0, 360);
+  (deg < 0.5 || deg > 359.5) ? (
+    ap_active = 0; ap_flip = 1.0; ap_a = 1.0;
+  ) : abs(deg - 180.0) < 0.5 ? (
+    ap_active = 0; ap_flip = -1.0; ap_a = 1.0;
+  ) : (
+    ap_active = 1;
+    deg < 180.0 ? (
+      ap_flip = 1.0;
+      sub_deg = deg;
+    ) : (
+      ap_flip = -1.0;
+      sub_deg = deg - 180.0;
+    );
+    // tan(phi/2) = tan(w0/2) * (1-a)/(1+a)  =>  a = (t_piv - t_tan) / (t_piv + t_tan)
+    // A sub_deg->0: t_tan->0 => a->+1; a sub_deg=90: t_tan=1 => a=(t_piv-1)/(t_piv+1) -> -90° a w0; a sub_deg->180: t_tan->inf => a->-1
+    w0 = 2 * $pi * clamp(phase_freq, 60, min(sr * 0.42, 4000)) / sr;
+    t_piv = tan(0.5 * w0);
+    t_tan = tan(clamp(sub_deg, 0.5, 179.5) * 0.5 * ($pi / 180.0));
+    // Limite +-0.999999 (non +-0.9995): con pivot basso ad alta frequenza di campionamento a resta vicino a -1
+    // fino a quasi 180°; un limite stretto bloccherebbe la rotazione a ~150° (60 Hz a 192 kHz).
+    ap_a = clamp((t_piv - t_tan) / (t_piv + t_tan), -0.999999, 0.999999);
+  );
+
+  // Micro-delay (Zero-Latency 0..+20ms oppure Advance ±20ms con PDC fisso 20ms)
+  neg_mode >= 0.5 ? (
+    pdc_s = floor(0.020 * sr + 0.5);
+    raw_s = (clamp(delay_ms, -20, 20) * 0.001 * sr) + clamp(delay_smp, -100, 100);
+    eff_dly_smp = clamp(pdc_s + raw_s, 0, dly_mask - 2);
+  ) : (
+    pdc_s = 0;
+    raw_s = (max(0, clamp(delay_ms, -20, 20)) * 0.001 * sr) + clamp(delay_smp, -100, 100);
+    eff_dly_smp = clamp(raw_s, 0, dly_mask - 2);
+  );
+  eff_dly_ms_disp = (neg_mode >= 0.5 ? (eff_dly_smp - pdc_s) : eff_dly_smp) * 1000.0 / sr;
+);
+
+update_pdc();
+update_dsp();
+last_srate = srate;
+dsp_sig_last = -1;
+
+@slider
+update_pdc();
+update_dsp();
+
+@block
+srate != last_srate ? (
+  ap1_xl=ap1_yl=ap2_xl=ap2_yl=0;
+  ap1_xr=ap1_yr=ap2_xr=ap2_yr=0;
+  update_dsp();
+  last_srate = srate;
+);
+// Ricalcola solo se uno slider e' cambiato (prima a ogni blocco): update_dsp non ha stato nel tempo.
+_sig = 0; _si = 1;
+loop(7, _sig = _sig * 1.0001 + slider(_si) * (_si + 0.37); _si += 1;);
+_sig != dsp_sig_last ? ( update_dsp(); dsp_sig_last = _sig; );
+
+// Letture dei meter una volta per blocco invece che a ogni campione.
+ui_pos_db = lin2db(max(pk_pos_env, 0.000000000001));
+ui_neg_db = lin2db(max(pk_neg_env, 0.000000000001));
+ui_asym_db = ui_pos_db - ui_neg_db;
+_cden = sqrt(max(corr_xx * corr_yy, 0.000000000000000001));
+ui_corr = (corr_xx + corr_yy) * 0.5 > 0.000000001 ? clamp(corr_xy / _cden, -1.0, 1.0) : (1.0 - (1.0 - ui_corr) * (0.999 ^ samplesblock));
+
+@sample
+_inL = spl0; _inR = spl1;
+_scL = spl2; _scR = spl3;
+
+// Rileva se e' presente un segnale di riferimento in Sidechain (ch 3/4)
+_scp = 0.5 * (_scL * _scL + _scR * _scR);
+sc_rms_env = _scp + c_meter * (sc_rms_env - _scp);
+ui_sc_active = sc_rms_env > 0.0000001 ? 1 : 0;
+
+// 1. Applica All-Pass Phase Rotator + Polarity 180° sul canale target
+_doL = (cur_ch == 0 || cur_ch == 1) ? 1 : 0;
+_doR = (cur_ch == 0 || cur_ch == 2) ? 1 : 0;
+
+_outL = _inL;
+_outR = _inR;
+
+_doL ? (
+  ap_active ? (
+    _y1 = ap_a * _outL + ap1_xl - ap_a * ap1_yl;
+    ap1_xl = _outL; ap1_yl = _y1;
+    _outL = _y1 * ap_flip;
+  ) : (
+    ap1_xl = _outL; ap1_yl = _outL;
+    _outL *= ap_flip;
+  );
+  _outL *= cur_pol;
+);
+
+_doR ? (
+  ap_active ? (
+    _y1 = ap_a * _outR + ap1_xr - ap_a * ap1_yr;
+    ap1_xr = _outR; ap1_yr = _y1;
+    _outR = _y1 * ap_flip;
+  ) : (
+    ap1_xr = _outR; ap1_yr = _outR;
+    _outR *= ap_flip;
+  );
+  _outR *= cur_pol;
+);
+
+// 2. Micro-delay frazionario con interpolazione lineare
+dly_buf_l[dly_w] = _outL;
+dly_buf_r[dly_w] = _outR;
+
+_dL = _doL ? eff_dly_smp : (neg_mode >= 0.5 ? pdc_delay : 0);
+_dR = _doR ? eff_dly_smp : (neg_mode >= 0.5 ? pdc_delay : 0);
+
+_dL > 0.0001 ? (
+  _di = floor(_dL); _df = _dL - _di;
+  _p0 = (dly_w - _di) & dly_mask;
+  _p1 = (dly_w - _di - 1) & dly_mask;
+  _outL = dly_buf_l[_p0] + _df * (dly_buf_l[_p1] - dly_buf_l[_p0]);
+);
+_dR > 0.0001 ? (
+  _di = floor(_dR); _df = _dR - _di;
+  _p0 = (dly_w - _di) & dly_mask;
+  _p1 = (dly_w - _di - 1) & dly_mask;
+  _outR = dly_buf_r[_p0] + _df * (dly_buf_r[_p1] - dly_buf_r[_p0]);
+);
+dly_w = (dly_w + 1) & dly_mask;
+
+spl0 = _outL;
+spl1 = _outR;
+
+// 3. Telemetria Simmetria Forma d'Onda (+PK vs -PK sul segnale mono/somma)
+_m_sig = 0.5 * (_outL + _outR);
+_pos_s = _m_sig > 0 ? _m_sig : 0;
+_neg_s = _m_sig < 0 ? -_m_sig : 0;
+pk_pos_env = _pos_s > pk_pos_env ? _pos_s : (pk_pos_env * c_pk_rel);
+pk_neg_env = _neg_s > pk_neg_env ? _neg_s : (pk_neg_env * c_pk_rel);
+
+// 4. Correlazione reale + Vectorscope (se Sidechain 3/4 attivo: Out vs Sidechain! Altrimenti L vs R)
+_cA = ui_sc_active ? _m_sig : _outL;
+_cB = ui_sc_active ? (0.5 * (_scL + _scR)) : _outR;
+vs_buf_l[vs_idx] = _cA;
+vs_buf_r[vs_idx] = _cB;
+vs_idx = (vs_idx + 1) & 511;
+corr_xy = (_cA * _cB) + c_meter * (corr_xy - (_cA * _cB));
+corr_xx = (_cA * _cA) + c_meter * (corr_xx - (_cA * _cA));
+corr_yy = (_cB * _cB) + c_meter * (corr_yy - (_cB * _cB));
+
+@gfx 730 454
+_is_jsfx = floor(gfx_view + 0.5) == 1 ? 1 : 0;
+gfx_ext_flags = _is_jsfx ? 0 : (1|2|4|8);
+slider_show(127, _is_jsfx);
+
+zp_dw = 640.0; zp_dh = 398.0;
+zp_sc = max(0.55, min(4.8, min(gfx_w / zp_dw, gfx_h / zp_dh)));
+zp_ox = max(0, (gfx_w - zp_dw * zp_sc) * 0.5);
+zp_vw = zp_dw; zp_vh = max(zp_dh, gfx_h / zp_sc);
+zp_mx = (mouse_x - zp_ox) / zp_sc; zp_my = mouse_y / zp_sc;
+ui_lang = (gmem[3901] == 1) ? 1 : 0;
+btn_down = mouse_cap & 1;
+raw_click = btn_down && !(last_cap & 1);
+click = help_open ? 0 : raw_click;
+rclick = help_open ? 0 : ((mouse_cap & 2) && !(last_cap & 2));
+!btn_down ? drag_id = 0;
+last_cap = mouse_cap;
+_now_t = time_precise();
+hov_id = 0;
+
+function hit(x, y, w, h) ( zp_mx >= x && zp_mx <= x + w && zp_my >= y && zp_my <= y + h; );
+function hit_c(cx, cy, r) local(dx, dy) ( dx = zp_mx - cx; dy = zp_my - cy; (dx * dx + dy * dy) <= (r * r); );
+function check_dbl(cid) local(is_d) (
+  is_d = (dbl_id == cid && (_now_t - dbl_t) < 0.34) ? 1 : 0;
+  is_d ? (dbl_id = 0; dbl_t = 0;) : (dbl_id = cid; dbl_t = _now_t;);
+  is_d;
+);
+
+function pa_border(x, y, w, h) (
+  zp_rect(x, y, w, 1); zp_rect(x, y + h - 1, w, 1);
+  zp_rect(x, y, 1, h); zp_rect(x + w - 1, y, 1, h);
+);
+
+function pa_draw_c(x, y, w, str) local(tw, th) (
+  gfx_measurestr(str, tw, th); tw /= zp_sc;
+  zp_gx = x + max(2, floor((w - tw) * 0.5));
+  zp_gy = y; zp_drawstr(str);
+);
+
+function pa_panel(x, y, w, h, title, ar, ag, ab) (
+  gfx_set(0.095, 0.11, 0.14, 1); zp_rect(x, y, w, h);
+  gfx_set(ar, ag, ab, 0.80); zp_rect(x, y, w, 2);
+  gfx_set(0.18, 0.21, 0.27, 1); pa_border(x, y, w, h);
+  zp_setfont(1, "Arial", 9, 'b'); gfx_set(0.60, 0.68, 0.80, 1);
+  zp_gx = x + 10; zp_gy = y + 7; zp_drawstr(title);
+);
+
+function pa_push(x, y, w, h, lbl, is_on, ar, ag, ab) local(hov, led_on) (
+  hov = !help_open && hit(x, y, w, h);
+  led_on = w >= 66 ? 1 : 0;
+  is_on ? (
+    gfx_set(ar * 0.28, ag * 0.28, ab * 0.30, 1); zp_rect(x, y, w, h);
+    gfx_set(ar, ag, ab, 0.60); zp_rect(x + 1, y + 1, w - 2, 1);
+    gfx_set(0.03, 0.04, 0.05, 0.85); zp_rect(x + 1, y + h - 2, w - 2, 1);
+    gfx_set(ar, ag, ab, 0.95); pa_border(x, y, w, h);
+    led_on ? (
+      gfx_set(ar, ag, ab, 0.28); zp_circle(x + 10, y + h * 0.5, 5, 1);
+      gfx_set(ar, ag, ab, 1.0);  zp_circle(x + 10, y + h * 0.5, 2.7, 1);
+    );
+  ) : hov ? (
+    gfx_set(0.18, 0.21, 0.28, 1); zp_rect(x, y, w, h);
+    gfx_set(0.34, 0.40, 0.50, 0.65); zp_rect(x + 1, y + 1, w - 2, 1);
+    gfx_set(0.04, 0.05, 0.07, 0.85); zp_rect(x + 1, y + h - 2, w - 2, 1);
+    gfx_set(0.36, 0.42, 0.52, 1); pa_border(x, y, w, h);
+    led_on ? (gfx_set(0.38, 0.44, 0.54, 1); zp_circle(x + 10, y + h * 0.5, 2.5, 1););
+  ) : (
+    gfx_set(0.125, 0.145, 0.185, 1); zp_rect(x, y, w, h);
+    gfx_set(0.24, 0.27, 0.34, 0.55); zp_rect(x + 1, y + 1, w - 2, 1);
+    gfx_set(0.04, 0.05, 0.07, 0.85); zp_rect(x + 1, y + h - 2, w - 2, 1);
+    gfx_set(0.22, 0.25, 0.32, 1); pa_border(x, y, w, h);
+    led_on ? (gfx_set(0.28, 0.32, 0.39, 1); zp_circle(x + 10, y + h * 0.5, 2.3, 1););
+  );
+  zp_setfont(1, "Arial", 9, 'b');
+  is_on ? gfx_set(0.99, 0.99, 1.0, 1) : gfx_set(0.78, 0.84, 0.92, 1);
+  led_on ? pa_draw_c(x + 13, y + floor((h - 10) * 0.5), w - 15, lbl) : pa_draw_c(x, y + floor((h - 10) * 0.5), w, lbl);
+);
+
+function pa_knob(cx, cy, r, norm, zero_norm, ar, ag, ab, lbl, val_str) local(a0, a1, ang, az, px, py) (
+  a0 = -2.3561945; a1 = 2.3561945;
+  gfx_set(0.18, 0.21, 0.28, 1); zp_arc(cx, cy, r + 5, a0, a1);
+  zero_norm >= 0 ? (
+    az = a0 + zero_norm * (a1 - a0);
+    ang = a0 + norm * (a1 - a0);
+    gfx_set(ar, ag, ab, 0.95);
+    ang >= az ? zp_arc(cx, cy, r + 5, az, ang) : zp_arc(cx, cy, r + 5, ang, az);
+  ) : (
+    gfx_set(ar, ag, ab, 0.95);
+    zp_arc(cx, cy, r + 5, a0, a0 + norm * (a1 - a0));
+  );
+  gfx_set(0.05, 0.06, 0.08, 1); zp_circle(cx, cy, r + 1.5, 1);
+  gfx_set(0.24, 0.27, 0.34, 1); zp_circle(cx, cy, r, 1);
+  gfx_set(0.13, 0.15, 0.19, 1); zp_circle(cx, cy, r - 2.5, 1);
+  ang = a0 + norm * (a1 - a0) - $pi * 0.5;
+  px = cx + cos(ang) * (r - 4); py = cy + sin(ang) * (r - 4);
+  gfx_set(ar, ag, ab, 1);
+  zp_line(cx + cos(ang) * 4, cy + sin(ang) * 4, px, py);
+  zp_circle(px, py, 2.2, 1);
+  zp_setfont(1, "Arial", 8.5, 'b'); gfx_set(0.62, 0.70, 0.80, 1);
+  pa_draw_c(cx - 52, cy - r - 18, 104, lbl);
+  zp_setfont(1, "Arial", 10, 'b'); gfx_set(0.95, 0.97, 1.0, 1);
+  pa_draw_c(cx - 52, cy + r + 10, 104, val_str);
+);
+
+// Chassis
+gfx_set(0.055, 0.065, 0.085, 1); zp_rect(0, 0, zp_vw, zp_vh);
+
+// Header
+gfx_set(0.085, 0.095, 0.12, 1); zp_rect(0, 0, zp_vw, 46);
+gfx_set(0.26, 0.66, 0.96, 0.9); zp_rect(0, 0, zp_vw, 2);
+gfx_set(0.18, 0.21, 0.27, 1); zp_rect(0, 45, zp_vw, 1);
+
+zp_setfont(1, "Arial", 15, 'b'); gfx_set(0.94, 0.96, 0.99, 1);
+zp_gx = 14; zp_gy = 14; zp_drawstr("ZP PHASE & TIME ALIGN");
+
+gfx_set(0.14, 0.19, 0.26, 1); zp_rect(210, 15, 36, 16);
+gfx_set(0.28, 0.66, 0.96, 0.8); pa_border(210, 15, 36, 16);
+zp_setfont(1, "Arial", 8.5, 'b'); gfx_set(0.68, 0.86, 1.0, 1);
+pa_draw_c(210, 18, 36, "v1.0");
+
+// Target Channel selector nell'header (BOTH / L / R)
+_tx = 258; _ty = 13;
+pa_push(_tx,      _ty, 52, 21, "BOTH", cur_ch == 0, 0.24, 0.82, 0.56);
+click && hit(_tx, _ty, 52, 21) ? (ch_target = 0; sliderchange(slider1); update_dsp(););
+pa_push(_tx + 55, _ty, 40, 21, "L",    cur_ch == 1, 0.24, 0.66, 0.98);
+click && hit(_tx + 55, _ty, 40, 21) ? (ch_target = 1; sliderchange(slider1); update_dsp(););
+pa_push(_tx + 98, _ty, 40, 21, "R",    cur_ch == 2, 0.96, 0.58, 0.20);
+click && hit(_tx + 98, _ty, 40, 21) ? (ch_target = 2; sliderchange(slider1); update_dsp(););
+
+// Tasto FLAT
+_is_flat = (cur_ch == 0 && pol_inv < 0.5 && phase_deg < 0.5 && abs(delay_ms) < 0.005 && abs(delay_smp) < 0.5 && neg_mode < 0.5);
+pa_push(420, _ty, 92, 21, _is_flat ? "FLAT" : "RESET FLAT", _is_flat, 0.26, 0.84, 0.56);
+click && hit(420, _ty, 92, 21) ? (reset_all_flat(); update_dsp(););
+
+// Tasto ? + GUI/JSFX
+_hqx = zp_vw - 114;
+pa_push(_hqx, _ty, 24, 21, "?", help_open, 0.26, 0.72, 0.96);
+hit(_hqx, _ty, 24, 21) ? (hov_id = 10; raw_click ? (help_open = 1 - help_open; raw_click = 0; click = 0;););
+
+_vx = zp_vw - 86;
+pa_push(_vx, _ty, 34, 21, "GUI", !_is_jsfx, 0.22, 0.56, 0.94);
+click && hit(_vx, _ty, 34, 21) ? (gfx_view = 0; sliderchange(slider8););
+pa_push(_vx + 36, _ty, 36, 21, "JSFX", _is_jsfx, 0.22, 0.56, 0.94);
+click && hit(_vx + 36, _ty, 36, 21) ? (gfx_view = 1; sliderchange(slider8););
+
+// ── 2 MODULI HARDWARE AFFIANCATI (y=56..244) ─────────────────────
+// Modulo 1: ALL-PASS PHASE ROTATOR & POLARITY (x=14..316, w=302)
+pa_panel(14, 56, 302, 188, ui_lang == 0 ? "1 · ROTAZIONE FASE (0°–360° ALL-PASS)" : "1 · PHASE ROTATOR (0°–360° ALL-PASS)", 0.26, 0.68, 0.98);
+
+pa_push(26, 84, 278, 26, pol_inv >= 0.5 ? "POLARITA' Ø 180° ATTIVA" : "POLARITA' NORMALE (Ø 180°)", pol_inv >= 0.5, 0.96, 0.28, 0.26);
+click && hit(26, 84, 278, 26) ? (pol_inv = 1 - (pol_inv >= 0.5 ? 1 : 0); sliderchange(slider2); update_dsp(););
+
+sprintf(#_ph_s, "%.0f°", phase_deg);
+pa_knob(104, 174, 28, phase_deg / 360.0, 0, 0.26, 0.74, 0.98, "PHASE ROT", #_ph_s);
+click && hit_c(104, 174, 38) ? (
+  check_dbl(1) ? (phase_deg = 0; sliderchange(slider3); update_dsp();) : (drag_id = 1; drag_y0 = zp_my; drag_v0 = phase_deg;);
+);
+rclick && hit_c(104, 174, 38) ? (phase_deg = 0; sliderchange(slider3); update_dsp(););
+drag_id == 1 && btn_down ? (
+  _s = (mouse_cap & 8) ? 0.25 : 1.5;
+  phase_deg = clamp(floor(drag_v0 + (drag_y0 - zp_my) * _s + 0.5), 0, 360);
+  sliderchange(slider3); update_dsp();
+);
+
+sprintf(#_pf_s, "%.0f Hz", phase_freq);
+pa_knob(234, 174, 24, (phase_freq - 60.0) / 3940.0, -1, 0.56, 0.76, 0.98, "PIVOT FREQ", #_pf_s);
+click && hit_c(234, 174, 34) ? (
+  check_dbl(2) ? (phase_freq = 400; sliderchange(slider4); update_dsp();) : (drag_id = 2; drag_y0 = zp_my; drag_v0 = phase_freq;);
+);
+rclick && hit_c(234, 174, 34) ? (phase_freq = 400; sliderchange(slider4); update_dsp(););
+drag_id == 2 && btn_down ? (
+  _s = (mouse_cap & 8) ? 2 : 15;
+  phase_freq = clamp(floor((drag_v0 + (drag_y0 - zp_my) * _s) / 10 + 0.5) * 10, 60, 4000);
+  sliderchange(slider4); update_dsp();
+);
+
+// Modulo 2: MICRO-DELAY TEMPORALE (x=324..626, w=302)
+pa_panel(324, 56, 302, 188, ui_lang == 0 ? "2 · ALLINEAMENTO TEMPORALE (MICRO-DELAY)" : "2 · TIME ALIGNMENT (MICRO-DELAY)", 0.96, 0.58, 0.20);
+
+pa_push(336, 84, 278, 26, neg_mode >= 0.5 ? "ADVANCE ±20ms ATTIVO (20ms PDC)" : "ZERO-LATENCY (0..+20ms)", neg_mode >= 0.5, 0.96, 0.54, 0.18);
+click && hit(336, 84, 278, 26) ? (neg_mode = 1 - (neg_mode >= 0.5 ? 1 : 0); sliderchange(slider7); update_pdc(); update_dsp(););
+
+sprintf(#_dm_s, "%+.2f ms", neg_mode >= 0.5 ? delay_ms : max(0, delay_ms));
+pa_knob(414, 174, 28, neg_mode >= 0.5 ? ((delay_ms + 20.0) / 40.0) : (max(0, delay_ms) / 20.0), neg_mode >= 0.5 ? 0.5 : 0, 0.96, 0.62, 0.22, "DELAY MS", #_dm_s);
+click && hit_c(414, 174, 38) ? (
+  check_dbl(3) ? (delay_ms = 0; sliderchange(slider5); update_dsp();) : (drag_id = 3; drag_y0 = zp_my; drag_v0 = delay_ms;);
+);
+rclick && hit_c(414, 174, 38) ? (delay_ms = 0; sliderchange(slider5); update_dsp(););
+drag_id == 3 && btn_down ? (
+  _s = (mouse_cap & 8) ? 0.01 : 0.08;
+  _lo_d = neg_mode >= 0.5 ? -20 : 0;
+  delay_ms = clamp(floor((drag_v0 + (drag_y0 - zp_my) * _s) * 100 + 0.5) * 0.01, _lo_d, 20);
+  sliderchange(slider5); update_dsp();
+);
+
+sprintf(#_ds_s, "%+.0f smp", delay_smp);
+pa_knob(544, 174, 24, (delay_smp + 100.0) / 200.0, 0.5, 0.96, 0.74, 0.34, "FINE SAMPLES", #_ds_s);
+click && hit_c(544, 174, 34) ? (
+  check_dbl(4) ? (delay_smp = 0; sliderchange(slider6); update_dsp();) : (drag_id = 4; drag_y0 = zp_my; drag_v0 = delay_smp;);
+);
+rclick && hit_c(544, 174, 34) ? (delay_smp = 0; sliderchange(slider6); update_dsp(););
+drag_id == 4 && btn_down ? (
+  _s = (mouse_cap & 8) ? 0.15 : 0.8;
+  delay_smp = clamp(floor(drag_v0 + (drag_y0 - zp_my) * _s + 0.5), -100, 100);
+  sliderchange(slider6); update_dsp();
+);
+
+// ── ANALISI LIVE: VECTORSCOPE + SIMMETRIA MONO (+PK / -PK) + CORRELAZIONE (y=252..370) ─
+pa_panel(14, 252, zp_vw - 28, 118, ui_lang == 0 ? "ANALISI LIVE (VECTORSCOPE · SIMMETRIA MONO · CORRELAZIONE FASE)" : "LIVE ANALYSIS (VECTORSCOPE · MONO SYMMETRY · PHASE CORRELATION)", 0.24, 0.82, 0.72);
+
+// Vectorscope stereo/sidechain a sinistra (x=24..148, y=272..362, 124x90)
+_vsx = 24; _vsy = 272; _vsw = 124; _vsh = 90;
+_vscx = _vsx + _vsw * 0.5; _vscy = _vsy + _vsh * 0.5;
+gfx_set(0.045, 0.055, 0.075, 1); zp_rect(_vsx, _vsy, _vsw, _vsh);
+gfx_set(0.20, 0.24, 0.32, 1); pa_border(_vsx, _vsy, _vsw, _vsh);
+gfx_set(0.18, 0.22, 0.28, 0.7);
+zp_line(_vscx, _vsy + 4, _vscx, _vsy + _vsh - 4);
+zp_line(_vsx + 6, _vscy, _vsx + _vsw - 6, _vscy);
+zp_line(_vscx - 36, _vscy - 36, _vscx + 36, _vscy + 36);
+zp_line(_vscx + 36, _vscy - 36, _vscx - 36, _vscy + 36);
+zp_setfont(1, "Arial", 7.5, 'b'); gfx_set(0.46, 0.54, 0.64, 0.9);
+zp_gx = _vscx - 3; zp_gy = _vsy + 3; zp_drawstr("M");
+zp_gx = _vsx + 4; zp_gy = _vsy + 3; zp_drawstr(ui_sc_active ? "OUT" : "L");
+zp_gx = _vsx + _vsw - (ui_sc_active ? 14 : 11); zp_gy = _vsy + 3; zp_drawstr(ui_sc_active ? "SC" : "R");
+zp_gx = _vsx + _vsw - 11; zp_gy = _vscy - 10; zp_drawstr("S");
+
+_cval = clamp(ui_corr, -1.0, 1.0);
+_vi = 0;
+loop(vs_n,
+  _vl = vs_buf_l[_vi]; _vr = vs_buf_r[_vi];
+  _vx_p = clamp((_vl - _vr) * 0.707, -1, 1);
+  _vy_p = clamp((_vl + _vr) * 0.707, -1, 1);
+  _px_v = _vscx + _vx_p * (_vsw * 0.44);
+  _py_v = _vscy - _vy_p * (_vsh * 0.44);
+  _cval < -0.1 ? gfx_set(0.98, 0.34, 0.30, 0.55) : _cval < 0.3 ? gfx_set(0.98, 0.72, 0.24, 0.55) : gfx_set(0.28, 0.92, 0.72, 0.55);
+  zp_rect(_px_v, _py_v, 1.5, 1.5);
+  _vi += 1;
+);
+
+// Simmetria +PK vs -PK al centro (x=162..392)
+_sbx = 162; _sbw = 162;
+zp_setfont(1, "Arial", 8.5, 'b'); gfx_set(0.60, 0.68, 0.80, 1);
+zp_gx = _sbx; zp_gy = 276; zp_drawstr("+PEAK (POSITIVA)");
+gfx_set(0.05, 0.06, 0.08, 1); zp_rect(_sbx, 290, _sbw, 12);
+_ppf = clamp((ui_pos_db + 48) / 48, 0, 1);
+gfx_set(0.28, 0.76, 0.98, 1); _ppf > 0.01 ? zp_rect(_sbx + 1, 292, (_sbw - 2) * _ppf, 8);
+sprintf(#_pp_s, "%.1f dB", ui_pos_db); zp_gx = _sbx + _sbw + 8; zp_gy = 290; gfx_set(0.90, 0.96, 0.99, 1); zp_drawstr(#_pp_s);
+
+zp_setfont(1, "Arial", 8.5, 'b'); gfx_set(0.60, 0.68, 0.80, 1);
+zp_gx = _sbx; zp_gy = 310; zp_drawstr("-PEAK (NEGATIVA)");
+gfx_set(0.05, 0.06, 0.08, 1); zp_rect(_sbx, 324, _sbw, 12);
+_npf = clamp((ui_neg_db + 48) / 48, 0, 1);
+gfx_set(0.96, 0.62, 0.22, 1); _npf > 0.01 ? zp_rect(_sbx + 1, 326, (_sbw - 2) * _npf, 8);
+sprintf(#_np_s, "%.1f dB", ui_neg_db); zp_gx = _sbx + _sbw + 8; zp_gy = 324; gfx_set(0.90, 0.96, 0.99, 1); zp_drawstr(#_np_s);
+
+zp_setfont(1, "Arial", 8.5, 'b');
+abs(ui_asym_db) < 0.8 ? gfx_set(0.32, 0.92, 0.58, 1) : gfx_set(0.98, 0.74, 0.26, 1);
+sprintf(#_as_s, "ASIM: %+.1f dB · DLY: %+.2f ms", ui_asym_db, eff_dly_ms_disp);
+zp_gx = _sbx; zp_gy = 346; zp_drawstr(#_as_s);
+
+// Correlation Meter a destra (x=408..614)
+_bx0 = 408; _by0 = 292; _bw0 = 206; _bh0 = 14;
+zp_setfont(1, "Arial", 8.5, 'b');
+ui_sc_active ? gfx_set(0.32, 0.92, 0.62, 1) : gfx_set(0.60, 0.68, 0.80, 1);
+zp_gx = _bx0; zp_gy = 276;
+zp_drawstr(ui_sc_active ? "CORR. vs SIDECHAIN (3/4)" : "CORRELAZIONE (L vs R)");
+gfx_set(0.05, 0.06, 0.08, 1); zp_rect(_bx0, _by0, _bw0, _bh0);
+gfx_set(0.22, 0.26, 0.34, 1); pa_border(_bx0, _by0, _bw0, _bh0);
+_bmid = _bx0 + _bw0 * 0.5;
+gfx_set(0.32, 0.36, 0.44, 0.85);
+zp_rect(_bx0 + _bw0 * 0.25, _by0, 1, _bh0);
+zp_rect(_bmid, _by0 - 1, 1, _bh0 + 2);
+zp_rect(_bx0 + _bw0 * 0.75, _by0, 1, _bh0);
+
+_cval < -0.1 ? gfx_set(0.94, 0.26, 0.24, 1) : _cval < 0.3 ? gfx_set(0.96, 0.72, 0.22, 1) : gfx_set(0.26, 0.90, 0.56, 1);
+_cval >= 0 ? (
+  zp_rect(_bmid, _by0 + 2, max(2, _cval * (_bw0 * 0.5)), _bh0 - 4);
+) : (
+  _cw = max(2, (-_cval) * (_bw0 * 0.5));
+  zp_rect(_bmid - _cw, _by0 + 2, _cw, _bh0 - 4);
+);
+zp_setfont(1, "Arial", 8); gfx_set(0.50, 0.56, 0.66, 0.9);
+zp_gx = _bx0; zp_gy = _by0 + 18; zp_drawstr("-1");
+zp_gx = _bmid - 3; zp_gy = _by0 + 18; zp_drawstr("0");
+zp_gx = _bx0 + _bw0 - 10; zp_gy = _by0 + 18; zp_drawstr("+1");
+
+zp_setfont(1, "Arial", 14, 'b');
+_cval < -0.1 ? gfx_set(0.98, 0.34, 0.30, 1) : _cval < 0.3 ? gfx_set(0.98, 0.76, 0.28, 1) : gfx_set(0.34, 0.94, 0.62, 1);
+sprintf(#_cr_lbl, "%+.2f", _cval);
+zp_gx = _bx0; zp_gy = 328; zp_drawstr(#_cr_lbl);
+zp_setfont(1, "Arial", 9.5, 'b');
+zp_gx = _bx0 + 62; zp_gy = 332;
+_cval < -0.1 ? zp_drawstr("CONTROFASE!") : _cval < 0.3 ? zp_drawstr("PARZIALE") : zp_drawstr("ALLINEATO OK");
+
+// Hover contestuale
+!help_open ? (
+  hit(_tx, _ty, 140, 21) ? hov_id = 1 :
+  hit(26, 84, 278, 26) ? hov_id = 2 :
+  hit_c(104, 174, 38) ? hov_id = 3 :
+  hit_c(234, 174, 34) ? hov_id = 4 :
+  hit(336, 84, 278, 26) ? hov_id = 5 :
+  hit_c(414, 174, 38) ? hov_id = 6 :
+  hit_c(544, 174, 34) ? hov_id = 7;
+);
+
+zp_setfont(1, "Arial", 8.5, hov_id > 0 ? 'b' : 0);
+hov_id > 0 ? gfx_set(0.76, 0.88, 0.98, 1) : gfx_set(0.50, 0.58, 0.68, 1);
+zp_gx = 16; zp_gy = 378;
+hov_id == 1 ? zp_drawstr("BOTH = intero file mono/stereo; L o R = allinea un solo canale (es. dual-mic).") :
+hov_id == 2 ? zp_drawstr("Ø 180°: inversione istantanea di polarita' (0 latenza).") :
+hov_id == 3 ? zp_drawstr("PHASE ROT (0°-360°): rotazione All-Pass piatta per allineare 2 mic o simmetrizzare i picchi di una voce mono.") :
+hov_id == 4 ? zp_drawstr("PIVOT FREQ: frequenza centrale della rotazione di fase (default 400 Hz, ideale per la voce parlata).") :
+hov_id == 5 ? zp_drawstr("ZERO-LATENCY (0..+20ms) oppure ADVANCE (±20ms con PDC) per anticipare la traccia senza spostare l'item.") :
+hov_id == 6 ? zp_drawstr("DELAY MS: ritardo/anticipo continuo con interpolazione frazionaria. Doppio clic = 0 ms.") :
+hov_id == 7 ? zp_drawstr("FINE SAMPLES (±100 smp): ritocco al singolo campione. Shift+trascina per massima precisione.") :
+zp_drawstr("Doppio clic manopola = reset · Clicca ? per guida rapida · Sidechain Ch 3/4 = correla due tracce mono!");
+
+// Overlay Guida Rapida (?)
+help_open ? (
+  gfx_set(0.03, 0.04, 0.06, 0.93); zp_rect(14, 52, zp_vw - 28, zp_vh - 64);
+  gfx_set(0.26, 0.68, 0.98, 0.95); pa_border(14, 52, zp_vw - 28, zp_vh - 64);
+  gfx_set(0.26, 0.68, 0.98, 0.95); zp_rect(14, 52, zp_vw - 28, 3);
+
+  zp_setfont(1, "Arial", 13.5, 'b'); gfx_set(0.95, 0.98, 1.0, 1);
+  zp_gx = 28; zp_gy = 66; zp_drawstr("ZP PHASE & TIME ALIGN — GUIDA RAPIDA");
+  pa_push(zp_vw - 96, 63, 68, 22, "CHIUDI", 1, 0.94, 0.34, 0.28);
+
+  zp_setfont(1, "Arial", 10, 'b'); gfx_set(0.32, 0.90, 0.66, 1);
+  zp_gx = 28; zp_gy = 98; zp_drawstr("1. SIMMETRIZZARE UNA VOCE MONO (RECUPERO HEADROOM)");
+  zp_setfont(1, "Arial", 9.2); gfx_set(0.84, 0.89, 0.95, 1);
+  zp_gx = 28; zp_gy = 114; zp_drawstr("· Molte voci maschili hanno picchi +PK e -PK diversi di 2-4 dB. Metti il plugin sulla voce (BOTH).");
+  zp_gx = 28; zp_gy = 128; zp_drawstr("· Gira PHASE ROT (0°-360°) guardando ASIMMETRIA finche' si avvicina a 0.0 dB: suono invariato, piu' headroom!");
+
+  zp_setfont(1, "Arial", 10, 'b'); gfx_set(0.98, 0.64, 0.26, 1);
+  zp_gx = 28; zp_gy = 154; zp_drawstr("2. ALLINEARE DUE MICROFONI SULLA STESSA VOCE (BOOM + LAVALIER)");
+  zp_setfont(1, "Arial", 9.2); gfx_set(0.84, 0.89, 0.95, 1);
+  zp_gx = 28; zp_gy = 170; zp_drawstr("· Su due tracce mono: metti il plugin su una traccia e manda l'altra in Sidechain (Ch 3/4).");
+  zp_gx = 28; zp_gy = 184; zp_drawstr("· Il Correlation Meter passa automaticamente a 'vs SIDECHAIN': regola DELAY MS e PHASE ROT finche' sale vicino a +1.00.");
+
+  zp_setfont(1, "Arial", 10, 'b'); gfx_set(0.36, 0.74, 0.98, 1);
+  zp_gx = 28; zp_gy = 210; zp_drawstr("3. DUAL-MIC SU TRACCIA STEREO (L = MIC 1, R = MIC 2)");
+  zp_setfont(1, "Arial", 9.2); gfx_set(0.84, 0.89, 0.95, 1);
+  zp_gx = 28; zp_gy = 226; zp_drawstr("· Seleziona L oppure R in alto per spostare/ruotare solo un microfono lasciando l'altro fermo.");
+  zp_gx = 28; zp_gy = 240; zp_drawstr("· Se serve anticipare anziche' ritardare senza muovere l'item, attiva ADVANCE ±20ms (usa 20 ms PDC).");
+
+  zp_setfont(1, "Arial", 9, 'b'); gfx_set(0.56, 0.68, 0.80, 1);
+  pa_draw_c(14, zp_vh - 34, zp_vw - 28, "Clicca ovunque o premi ? per tornare al pannello");
+
+  raw_click && hit(14, 52, zp_vw - 28, zp_vh - 64) ? (help_open = 0;);
+);

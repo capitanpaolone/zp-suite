@@ -1,7 +1,12 @@
 // @description ZP Magic Voice LAB
-// @version 1.2.7
-// @author Paolo Balestri
+// @version 1.2.11
+// @author ZP Suite by Paolo Balestri
 // @license GPL-3.0-or-later
+// @changelog
+//   1.2.11: Guardia transitori rapida a release breve (0.25 ms / 15-16 ms) su Peak Leveler e Dynamic Balance contro overshoot sugli attacchi consonantici duri (0 PDC, parlato sostenuto invariato).
+//   1.2.10: Fix attacchi e micro-distorsioni su mediobasse ad alto sforzo (hold anti-ripple su Preamp/Peak/DRC/DynEQ/Limiter, attacchi coerenti tra bande, peak-guard su Dynamic Balance, rilevamento campione corrente in tp_isp4_chan).
+//   1.2.9: Switch unico tema Chiaro/Scuro con icona sole/luna, pulsanti COPIA/INCOLLA con icone, stato pronto/vuoto, tooltip e allineamento testata.
+//   1.2.8: Pulsanti CPY / PST per copiare e incollare i parametri tra piu' istanze o sessioni aperte via gmem.
 // @about
 //   ### ZP Magic Voice
 //   Processore vocale di omogeneizzazione timbrica e controllo dinamico delle risonanze per doppiaggio, voiceover, podcast e sessioni remote.
@@ -64,9 +69,10 @@
 //   - Maschere slider oltre il 32 calcolate con 2^(n-1).
 //   v1.0.0 Prima release.
 desc:ZP Magic Voice LAB - Vocal Homogenizer & Resonance Controller · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
 options:gmem=ZPVoiceoverSharedBus
 tags: voiceover dubbing vocal homogenizer resonance deesser dynamic eq multiband paolo balestri lato cardioide magic voice
-//author: Paolo Balestri · Lato Cardioide
+//author: ZP Suite by Paolo Balestri · Lato Cardioide
 //variant: v1.2.3
 // Contatto: paolo@latocardioide.it
 
@@ -281,7 +287,7 @@ function tp_soft_shape(v, thr, ceil_g) local(av, span, ex, sh) (
 );
 
 function tp_isp4_chan(x0, x1, x2, x3) local(pk, c0, c1, c2, c3, y1, y2, y3) (
-  pk = max(abs(x1), abs(x2));
+  pk = max(abs(x3), max(abs(x1), abs(x2)));
   c0 = x1;
   c1 = 0.5 * (x2 - x0);
   c2 = x0 - 2.5 * x1 + 2.0 * x2 - 0.5 * x3;
@@ -293,7 +299,7 @@ function tp_isp4_chan(x0, x1, x2, x3) local(pk, c0, c1, c2, c3, y1, y2, y3) (
 );
 
 // ---------------- State ----------------
-pre_env = 0; pre_dc_nl_l = 0; pre_dc_nl_r = 0;
+pre_env = 0; pre_hold_cnt = 0; pre_dc_nl_l = 0; pre_dc_nl_r = 0;
 pre_os_px_l = pre_os_px_r = pre_os_ym_l = pre_os_ym_r = pre_os_yc_l = pre_os_yc_r = 0;
 pre_in_d1_l = pre_in_d1_r = pre_dry_d1_l = pre_dry_d1_r = pre_mdry_d1_l = pre_mdry_d1_r = 0;
 pre_active_prev = 0;
@@ -310,13 +316,21 @@ ins_gain_db = -0.0782; ins_gain_lin = db2lin(ins_gain_db); ins_ap5_en = 1;
 pre_gain_db = 0.0; pre_gain_lin = 1.0;
 pre_sag_k = 0.065; pre_k2 = 0.0; pre_k3 = 0.0024; pre_d3 = 0.5;
 pre_dc_r = exp(-2.0 * $pi * 5.0 / max(22050, srate));
-opt_env = 0; rcomp_env = 0;
+opt_env = 0; rcomp_env = 0; opt_hold_cnt = 0; rc_hold_cnt = 0; pk_gr_sm = 0; pk_fast_env = 0; pk_fast_hold = 0;
 drcA_env = 0; drcB_env = 0; drcC_env = 0; drcD_env = 0;
+drc_hold_a = 0; drc_hold_b = 0; drc_hold_c = 0; drc_hold_d = 0;
+drc_gr_sm_a = 0; drc_gr_sm_b = 0; drc_gr_sm_c = 0; drc_gr_sm_d = 0;
 drcA_gr_db = 0; drcB_gr_db = 0; drcC_gr_db = 0; drcD_gr_db = 0;
 deq_e0 = 0; deq_e1 = 0; deq_e2 = 0; deq_e3 = 0; deq_e4 = 0;
+deq_h0 = 0; deq_h1 = 0; deq_h2 = 0; deq_h3 = 0; deq_h4 = 0;
+deq_g0_sm = 1; deq_g1_sm = 1; deq_g2_sm = 1; deq_g3_sm = 1; deq_g4_sm = 1;
 deq_gdb0 = 0; deq_gdb1 = 0; deq_gdb2 = 0; deq_gdb3 = 0; deq_gdb4 = 0;
 deq_gr_db = 0;
 dbal_low_env = 0.01; dbal_mid_env = 0.01; dbal_hi_env = 0.01;
+dbal_lo_pk = 0; dbal_mid_pk = 0; dbal_hi_pk = 0;
+dbal_lo_h = 0; dbal_mid_h = 0; dbal_hi_h = 0;
+dbal_tr_lo = 0; dbal_tr_mid = 0; dbal_tr_hi = 0; dbal_tr_hl = 0; dbal_tr_hm = 0; dbal_tr_hh = 0;
+dbal_glo_sm = 1; dbal_gmid_sm = 1; dbal_ghi_sm = 1;
 dbal_act_pct = 0;
 g_lo = 1; g_mid = 1; g_hi = 1;
 t_lo = 0.38; t_mid = 0.42; t_hi = 0.20;
@@ -332,7 +346,7 @@ av_W0 = 0.10; av_W1 = 0.30; av_W2 = 0.35; av_W3 = 0.18; av_W4 = 0.07; av_pklev =
 // MEMORIA A/B di lavoro: tutti i parametri del suono (esclusi vista, tema, monitor, preset, DELTA, SOLO DRC)
 AB_MEM = 1000000; ab_list = AB_MEM + 500; AB_N = 0; ab_on = 0; ab_cur = 1;
 ab_i = 1; loop(58, (ab_i != 25 && ab_i != 39 && (ab_i <= 41 || ab_i >= 53)) ? ( ab_list[AB_N] = ab_i; AB_N += 1; ); ab_i += 1; );
-tp_prevL = 0; tp_prevR = 0; tp_gr = 1.0; tp_gr_smooth = 1.0; tp_meter_peak = 0;
+tp_prevL = 0; tp_prevR = 0; tp_gr = 1.0; tp_hold_cnt = 0; tp_gr_smooth = 1.0; tp_meter_peak = 0;
 
 ui_rms_in_sq = 0; ui_rms_out_sq = 0; ui_rms_in_db = -60; ui_rms_out_db = -60;
 ui_peak_gr_db = 0; ui_gr_opt = 0; ui_gr_rc = 0; ui_pk_lvl_db = -90; ui_pk_thr_db = -20;
@@ -519,7 +533,7 @@ function apply_magic_preset(pid) (
 );
 
 // ---------------- Filtri ----------------
-function svf_bp_coeff(f_a, f_b, sr) local(lo, hi, fc, bw, w0, oct_w, sens_db) (
+function svf_bp_coeff(f_a, f_b, sr) local(lo, hi, fc, bw, w0, oct_w, sens_db, low_f) (
   lo = max(20, min(f_a, f_b));
   hi = max(lo + 8, max(f_a, f_b));
   fc = min(sqrt(lo * hi), sr * 0.44);
@@ -535,6 +549,11 @@ function svf_bp_coeff(f_a, f_b, sr) local(lo, hi, fc, bw, w0, oct_w, sens_db) (
   // Compensazione spettrale voce (BrownSlope): sensibilita' proporzionata a centro banda e larghezza
   sens_db = clamp(log(fc / 250.0) / log(2.0), -2.5, 5.5) * 1.5 + clamp((1.0 - oct_w) * 0.9, -3.5, 2.5);
   this.sens_lin = db2lin(sens_db);
+  // Tempi e hold adattivi per frequenza: azzera il ripple sui cicli lenti senza rallentare le sibilanti
+  low_f = clamp(log(4000.0 / max(40.0, fc)) / log(64.0), 0.0, 1.0);
+  this.drc_att = exp(-1.0 / (sr * (0.0015 + 0.0020 * low_f)));
+  this.drc_rel = exp(-1.0 / (sr * (0.045 + 0.055 * low_f)));
+  this.drc_hold_n = floor(sr * (0.001 + 0.008 * low_f) + 0.5);
 );
 function svf_bp_procL(x) local(v3, v1, v2) (
   v3 = x - this.ic2L;
@@ -650,7 +669,7 @@ function deq_calc_band_db(L_db, lift0, T_db, S_val, M_db) local(ex, sex, cut) (
   lift0 - cut;
 );
 
-function dbal_band_curve_db(L_db, b_t, modeB, tilt_db) local(u, shape, max_lift26, lift26, slope_lo, slope_hi, d26, comp) (
+function dbal_band_curve_db(L_db, b_t, modeB, tilt_db) local(u, shape, max_lift26, lift26, slope_lo, slope_hi, d26, comp, g_out) (
   b_t <= 0.001 ? 0.0 : (
     u = max(0.0, (b_t - 0.18) / 0.82);
     shape = 1.0 - exp(-3.2 * pow(u, 1.35));
@@ -666,7 +685,9 @@ function dbal_band_curve_db(L_db, b_t, modeB, tilt_db) local(u, shape, max_lift2
     ) : (
       comp = -8.0 * slope_lo - (d26 - 8.0) * slope_hi;
     );
-    clamp(lift26 + comp + tilt_db * min(1.0, b_t * 1.5), -12.0, 14.5);
+    g_out = clamp(lift26 + comp + tilt_db * min(1.0, b_t * 1.5), -12.0, 14.5);
+    g_out > 0 && L_db < -40.0 ? ( g_out *= clamp((L_db + 56.0) / 16.0, 0.0, 1.0); );
+    g_out;
   );
 );
 
@@ -856,14 +877,20 @@ function update_dsp_params() local(sr, hw_prof, w_hp, cw_hp, sw_hp, al_hp, a0_hp
   ins_gain_lin = db2lin(ins_gain_db);
   pre_gain_lin = db2lin(pre_gain_db);
 
-  opt_att = exp(-1.0 / (sr * 0.018)); opt_rel = exp(-1.0 / (sr * 0.240));
-  rc_att  = exp(-1.0 / (sr * 0.0035)); rc_rel  = exp(-1.0 / (sr * 0.085));
+  pre_hold_n = floor(sr * 0.006 + 0.5);
+  opt_att = exp(-1.0 / (sr * 0.010)); opt_rel = exp(-1.0 / (sr * 0.240));
+  rc_att  = exp(-1.0 / (sr * 0.0012)); rc_rel  = exp(-1.0 / (sr * 0.105));
+  pk_hold_n = floor(sr * 0.008 + 0.5);
+  pk_fast_att = exp(-1.0 / (sr * 0.00025)); pk_fast_rel = exp(-1.0 / (sr * 0.015));
+  pk_fast_hn = floor(sr * 0.002 + 0.5);
+  pk_sm_att = exp(-1.0 / (sr * 0.00025)); pk_sm_rel = exp(-1.0 / (sr * 0.010));
 
   drcA.svf_bp_coeff(slider10, slider11, sr);
   drcB.svf_bp_coeff(slider14, slider15, sr);
   drcC.svf_bp_coeff(slider18, slider19, sr);
   drcD.svf_bp_coeff(slider22, slider23, sr);
   drc_att = exp(-1.0 / (sr * 0.0015)); drc_rel = exp(-1.0 / (sr * 0.045));
+  drc_sm_att = exp(-1.0 / (sr * 0.0010)); drc_sm_rel = exp(-1.0 / (sr * 0.010));
   drc_ui_att = exp(-1.0 / (sr * 0.004));
   drc_ui_rel = exp(-1.0 / (sr * 0.140));
 
@@ -872,13 +899,20 @@ function update_dsp_params() local(sr, hw_prof, w_hp, cw_hp, sw_hp, al_hp, a0_hp
   deq_svf2.svf_split_coeff(2950.0, 0.45, sr);
   deq_c = floor(slider27 + 0.5);
   deq_t = slider28 * 0.01;
-  // Time constants per curve and frequency region (from steps.csv / RAPPORTO.md)
-  deq_att_lo  = exp(-1.0 / (sr * (deq_c == 3 ? 0.020 : 0.015)));
-  deq_rel_lo  = exp(-1.0 / (sr * (deq_c == 3 ? 0.090 : deq_c == 1 ? 0.085 : 0.075)));
-  deq_att_mid = exp(-1.0 / (sr * 0.012));
-  deq_rel_mid = exp(-1.0 / (sr * (deq_c == 2 ? 0.050 : 0.085)));
-  deq_att_hi  = exp(-1.0 / (sr * (deq_c == 3 ? 0.008 : 0.005)));
-  deq_rel_hi  = exp(-1.0 / (sr * (deq_c == 2 ? 0.038 : deq_c == 3 ? 0.095 : 0.085)));
+  // Attacchi coerenti rapidi su tutte le bande + hold adattivo anti-ripple sulle mediobasse
+  deq_att_lo  = exp(-1.0 / (sr * 0.0018));
+  deq_rel_lo  = exp(-1.0 / (sr * (deq_c == 3 ? 0.100 : deq_c == 1 ? 0.095 : 0.090)));
+  deq_att_mid = exp(-1.0 / (sr * 0.0018));
+  deq_rel_mid = exp(-1.0 / (sr * (deq_c == 2 ? 0.060 : 0.090)));
+  deq_att_hi  = exp(-1.0 / (sr * 0.0018));
+  deq_rel_hi  = exp(-1.0 / (sr * (deq_c == 2 ? 0.045 : deq_c == 3 ? 0.095 : 0.085)));
+  deq_hn0 = floor(sr * 0.010 + 0.5);
+  deq_hn1 = floor(sr * 0.008 + 0.5);
+  deq_hn2 = floor(sr * 0.005 + 0.5);
+  deq_hn3 = floor(sr * 0.002 + 0.5);
+  deq_hn4 = deq_hn3;
+  deq_gsm_a = 1.0 - exp(-1.0 / (sr * 0.0012));
+  deq_gsm_r = 1.0 - exp(-1.0 / (sr * 0.012));
 
   // Table of 50% and 100% calibrated parameters (T50, S50, M50, T100, S100, M100) for bands 0..4
   deq_c == 0 ? (
@@ -960,6 +994,14 @@ function update_dsp_params() local(sr, hw_prof, w_hp, cw_hp, sw_hp, al_hp, a0_hp
   dbal_c_lo = 1.0 - exp(-2.0 * $pi * 280.0 / sr);
   dbal_c_hi = 1.0 - exp(-2.0 * $pi * 2800.0 / sr);
   dbal_env_c = 1.0 - exp(-1.0 / (sr * 0.065));
+  dbal_pk_att = exp(-1.0 / (sr * 0.0015));
+  dbal_pk_rel = exp(-1.0 / (sr * 0.090));
+  dbal_pk_hn = floor(sr * 0.010 + 0.5);
+  dbal_tr_att = exp(-1.0 / (sr * 0.00025));
+  dbal_tr_rel = exp(-1.0 / (sr * 0.016));
+  dbal_tr_hn = floor(sr * 0.002 + 0.5);
+  dbal_gsm_a = 1.0 - exp(-1.0 / (sr * 0.00030));
+  dbal_gsm_r = 1.0 - exp(-1.0 / (sr * 0.020));
   slider34 < 0.5 ? ( t_lo = 0.27; t_mid = 0.45; t_hi = 0.28; ) : ( t_lo = 0.31; t_mid = 0.43; t_hi = 0.26; );
 
   gm_coeff = 1.0 - exp(-1.0 / (sr * 0.350));
@@ -968,8 +1010,9 @@ function update_dsp_params() local(sr, hw_prof, w_hp, cw_hp, sw_hp, al_hp, a0_hp
   in_mtr_rel = exp(-1.0 / (sr * 0.160));
   pk_led_att = exp(-1.0 / (sr * 0.002));
   pk_led_rel = exp(-1.0 / (sr * 0.110));
-  tp_att_coeff = exp(-1.0 / (sr * 0.00035));
-  tp_rel_coeff = exp(-1.0 / (sr * 0.085));
+  tp_att_coeff = exp(-1.0 / (sr * 0.00012));
+  tp_rel_coeff = exp(-1.0 / (sr * 0.110));
+  tp_hold_n = floor(sr * 0.004 + 0.5);
   sug_c_lo  = 1.0 - exp(-2.0 * $pi * 250.0 / sr);
   sug_c_mhp = 1.0 - exp(-2.0 * $pi * 280.0 / sr);
   sug_c_hi  = 1.0 - exp(-2.0 * $pi * 2800.0 / sr);
@@ -1045,11 +1088,11 @@ dbal_mid_env > 0.0018 ? (
 );
 slider26 >= 0.5 && deq_e2 > 0.0018 ? (
   av_x = av_dq_ok ? av_c : 1; av_s = max(0.000000001, sqr(deq_e0) + sqr(deq_e1) + sqr(deq_e2) + sqr(deq_e3) + sqr(deq_e4));
-  av_Q0 += av_x * (lin2db(deq_e0 * 1.42) - in_drive_db - av_Q0); av_W0 += av_x * (sqr(deq_e0) / av_s - av_W0);
-  av_Q1 += av_x * (lin2db(deq_e1 * 1.42) - in_drive_db - av_Q1); av_W1 += av_x * (sqr(deq_e1) / av_s - av_W1);
-  av_Q2 += av_x * (lin2db(deq_e2 * 1.42) - in_drive_db - av_Q2); av_W2 += av_x * (sqr(deq_e2) / av_s - av_W2);
-  av_Q3 += av_x * (lin2db(deq_e3 * 1.42) - in_drive_db - av_Q3); av_W3 += av_x * (sqr(deq_e3) / av_s - av_W3);
-  av_Q4 += av_x * (lin2db(deq_e4 * 1.42) - in_drive_db - av_Q4); av_W4 += av_x * (sqr(deq_e4) / av_s - av_W4); av_dq_ok = 1;
+  av_Q0 += av_x * (lin2db(deq_e0 * 1.14) - in_drive_db - av_Q0); av_W0 += av_x * (sqr(deq_e0) / av_s - av_W0);
+  av_Q1 += av_x * (lin2db(deq_e1 * 1.14) - in_drive_db - av_Q1); av_W1 += av_x * (sqr(deq_e1) / av_s - av_W1);
+  av_Q2 += av_x * (lin2db(deq_e2 * 1.18) - in_drive_db - av_Q2); av_W2 += av_x * (sqr(deq_e2) / av_s - av_W2);
+  av_Q3 += av_x * (lin2db(deq_e3 * 1.24) - in_drive_db - av_Q3); av_W3 += av_x * (sqr(deq_e3) / av_s - av_W3);
+  av_Q4 += av_x * (lin2db(deq_e4 * 1.24) - in_drive_db - av_Q4); av_W4 += av_x * (sqr(deq_e4) / av_s - av_W4); av_dq_ok = 1;
 );
 slider7 >= 0.5 && rcomp_env > 0.0018 ? ( av_x = av_pk_ok ? av_c : 1; av_pklev += av_x * (lin2db(rcomp_env) - in_drive_db - av_pklev); av_pk_ok = 1; );
 
@@ -1200,7 +1243,14 @@ slider5 >= 0.5 ? (
   xR = pre_b1.bq_procR(xR); xR = pre_b2.bq_procR(xR); xR = pre_b3.bq_procR(xR); xR = pre_b4.bq_procR(xR) * pre_gain_lin;
   pL = xL * in_drive_lin; pR = xR * in_drive_lin;
   pre_lvl = max(abs(pL), abs(pR));
-  pre_env = pre_lvl > pre_env ? (pre_att * pre_env + (1 - pre_att) * pre_lvl) : (pre_rel * pre_env + (1 - pre_rel) * pre_lvl);
+  pre_lvl > pre_env ? (
+    pre_env = pre_att * pre_env + (1.0 - pre_att) * pre_lvl;
+    pre_hold_cnt = pre_hold_n;
+  ) : pre_hold_cnt > 0 ? (
+    pre_hold_cnt -= 1;
+  ) : (
+    pre_env = pre_rel * pre_env + (1.0 - pre_rel) * pre_lvl;
+  );
   pre_sag = 1.0 / (1.0 + pre_sag_k * pre_env * pre_env);
   pL *= pre_sag; pR *= pre_sag;
   !pre_active_prev ? (
@@ -1238,7 +1288,7 @@ slider5 >= 0.5 ? (
   pre_tmp_d = mix_dry_curR; mix_dry_curR = pre_mdry_d1_r; pre_mdry_d1_r = pre_tmp_d;
 ) : (
   pre_active_prev = 0;
-  pre_env *= 0.99; pre_dc_nl_l = 0; pre_dc_nl_r = 0;
+  pre_env *= 0.99; pre_hold_cnt = 0; pre_dc_nl_l = 0; pre_dc_nl_r = 0;
   s_pre_dL = 0; s_pre_dR = 0;
 );
 
@@ -1251,16 +1301,48 @@ ui_in_mtr_db = ui_in_mtr_env > 0.000001 ? lin2db(ui_in_mtr_env) : -60.0;
 s_pk_inL = xL; s_pk_inR = xR;
 slider7 >= 0.5 && slider6 > 0.1 ? (
   in_abs = max(abs(xL), abs(xR)) * in_drive_lin;
-  opt_env = in_abs > opt_env ? (opt_att * opt_env + (1 - opt_att) * in_abs) : (opt_rel * opt_env + (1 - opt_rel) * in_abs);
-  rcomp_env = in_abs > rcomp_env ? (rc_att * rcomp_env + (1 - rc_att) * in_abs) : (rc_rel * rcomp_env + (1 - rc_rel) * in_abs);
+  in_abs > opt_env ? (
+    opt_env = opt_att * opt_env + (1.0 - opt_att) * in_abs;
+    opt_hold_cnt = pk_hold_n;
+  ) : opt_hold_cnt > 0 ? (
+    opt_hold_cnt -= 1;
+  ) : (
+    opt_env = opt_rel * opt_env + (1.0 - opt_rel) * in_abs;
+  );
+  in_abs > rcomp_env ? (
+    rcomp_env = rc_att * rcomp_env + (1.0 - rc_att) * in_abs;
+    rc_hold_cnt = pk_hold_n;
+  ) : rc_hold_cnt > 0 ? (
+    rc_hold_cnt -= 1;
+  ) : (
+    rcomp_env = rc_rel * rcomp_env + (1.0 - rc_rel) * in_abs;
+  );
+  in_abs > pk_fast_env ? (
+    pk_fast_env = pk_fast_att * pk_fast_env + (1.0 - pk_fast_att) * in_abs;
+    pk_fast_hold = pk_fast_hn;
+  ) : pk_fast_hold > 0 ? (
+    pk_fast_hold -= 1;
+  ) : (
+    pk_fast_env = pk_fast_rel * pk_fast_env + (1.0 - pk_fast_rel) * in_abs;
+  );
   pk_amt = slider6 * 0.01;
   pk_thr_db = -9.5 - pk_amt * 23.0;
-  opt_db = lin2db(opt_env);
-  rc_db  = lin2db(rcomp_env);
-  gr_opt_db = opt_db > pk_thr_db ? (opt_db - pk_thr_db) * 0.48 : 0.0;
-  gr_rc_db  = rc_db  > (pk_thr_db + 2.5) ? (rc_db - (pk_thr_db + 2.5)) * 0.62 : 0.0;
+  opt_db = lin2db(opt_env * 0.92);
+  rc_db  = lin2db(rcomp_env * 0.92);
+  pk_xo = opt_db - pk_thr_db;
+  pk_xr = rc_db - (pk_thr_db + 2.5);
+  gr_opt_db = max(0.0, 0.5 * (pk_xo + sqrt(pk_xo * pk_xo + 16.0)) - 2.0) * 0.48;
+  gr_rc_db  = max(0.0, 0.5 * (pk_xr + sqrt(pk_xr * pk_xr + 16.0)) - 2.0) * 0.62;
   c_opt = gr_opt_db * 0.55; c_rc = gr_rc_db * 0.45;
-  tot_pk_gr_db = min(16.0, c_opt + c_rc);
+  pk_gr_tgt = min(16.0, c_opt + c_rc);
+  pk_fast_env > opt_env * 1.45 ? (
+    pk_xf = lin2db(pk_fast_env * 0.92) - (pk_thr_db + 2.5);
+    gr_pf_db = max(0.0, 0.5 * (pk_xf + sqrt(pk_xf * pk_xf + 16.0)) - 2.0) * 0.62;
+    pk_ew = min(1.0, (pk_fast_env / max(0.000001, opt_env) - 1.45) / 1.5);
+    pk_gr_tgt = max(pk_gr_tgt, min(16.0, pk_gr_tgt + pk_ew * max(0.0, gr_pf_db * 0.88 - pk_gr_tgt)));
+  );
+  pk_gr_sm = pk_gr_tgt > pk_gr_sm ? (pk_sm_att * pk_gr_sm + (1.0 - pk_sm_att) * pk_gr_tgt) : (pk_sm_rel * pk_gr_sm + (1.0 - pk_sm_rel) * pk_gr_tgt);
+  tot_pk_gr_db = pk_gr_sm;
   // Makeup ottico calibrato su MagicFlow AU e voce parlata
   pk_makeup_db = min(5.0, 0.10 + pk_amt * 2.2 + clamp(-in_drive_db, -4.0, 6.0) * 0.08);
   pk_gain = db2lin(-tot_pk_gr_db + pk_makeup_db);
@@ -1271,7 +1353,7 @@ slider7 >= 0.5 && slider6 > 0.1 ? (
   ui_gr_rc  = ui_gr_rc  * 0.995 + c_rc  * 0.005;
   ui_pk_lvl_db = rc_db; ui_pk_thr_db = pk_thr_db;
 ) : (
-  tot_pk_gr_db = 0;
+  tot_pk_gr_db = 0; pk_gr_sm *= 0.99; opt_hold_cnt = 0; rc_hold_cnt = 0; pk_fast_env *= 0.99; pk_fast_hold = 0;
   ui_peak_gr_db *= 0.99; ui_peak_led_db *= pk_led_rel; ui_gr_opt *= 0.99; ui_gr_rc *= 0.99; ui_pk_lvl_db = -90;
 );
 s_pk_dL = xL - s_pk_inL; s_pk_dR = xR - s_pk_inR;
@@ -1285,38 +1367,80 @@ bDL = drcD.svf_bp_procL(xL); bDR = drcD.svf_bp_procR(xR);
 slider8 >= 0.5 ? (
   slider9 >= 0.5 && slider12 > 0.1 ? (
     eA = max(abs(bAL), abs(bAR)) * in_drive_lin * drcA.sens_lin;
-    drcA_env = eA > drcA_env ? (drc_att * drcA_env + (1 - drc_att) * eA) : (drc_rel * drcA_env + (1 - drc_rel) * eA);
-    ovA = lin2db(drcA_env) - (-10.0 - (slider12 * 0.01) * 30.0);
-    drcA_gr_db = ovA > 0 ? min(12.0, ovA * 0.65) : 0;
+    eA > drcA_env ? (
+      drcA_env = drcA.drc_att * drcA_env + (1.0 - drcA.drc_att) * eA;
+      drc_hold_a = drcA.drc_hold_n;
+    ) : drc_hold_a > 0 ? (
+      drc_hold_a -= 1;
+    ) : (
+      drcA_env = drcA.drc_rel * drcA_env + (1.0 - drcA.drc_rel) * eA;
+    );
+    drc_ova = lin2db(drcA_env * 0.93) - (-10.0 - (slider12 * 0.01) * 30.0);
+    drc_sova = max(0.0, 0.5 * (drc_ova + sqrt(drc_ova * drc_ova + 16.0)) - 2.0);
+    drc_tga = min(12.0, drc_sova * 0.65);
+    drc_gr_sm_a = drc_tga > drc_gr_sm_a ? (drc_sm_att * drc_gr_sm_a + (1.0 - drc_sm_att) * drc_tga) : (drc_sm_rel * drc_gr_sm_a + (1.0 - drc_sm_rel) * drc_tga);
+    drcA_gr_db = drc_gr_sm_a;
     redA = 1.0 - db2lin(-drcA_gr_db);
     xL -= bAL * redA; xR -= bAR * redA;
-  ) : ( drcA_gr_db = 0; redA = 0; );
+  ) : ( drcA_gr_db = 0; drc_gr_sm_a = 0; drc_hold_a = 0; redA = 0; );
   slider13 >= 0.5 && slider16 > 0.1 ? (
     eB = max(abs(bBL), abs(bBR)) * in_drive_lin * drcB.sens_lin;
-    drcB_env = eB > drcB_env ? (drc_att * drcB_env + (1 - drc_att) * eB) : (drc_rel * drcB_env + (1 - drc_rel) * eB);
-    ovB = lin2db(drcB_env) - (-10.0 - (slider16 * 0.01) * 30.0);
-    drcB_gr_db = ovB > 0 ? min(12.0, ovB * 0.65) : 0;
+    eB > drcB_env ? (
+      drcB_env = drcB.drc_att * drcB_env + (1.0 - drcB.drc_att) * eB;
+      drc_hold_b = drcB.drc_hold_n;
+    ) : drc_hold_b > 0 ? (
+      drc_hold_b -= 1;
+    ) : (
+      drcB_env = drcB.drc_rel * drcB_env + (1.0 - drcB.drc_rel) * eB;
+    );
+    drc_ovb = lin2db(drcB_env * 0.93) - (-10.0 - (slider16 * 0.01) * 30.0);
+    drc_sovb = max(0.0, 0.5 * (drc_ovb + sqrt(drc_ovb * drc_ovb + 16.0)) - 2.0);
+    drc_tgb = min(12.0, drc_sovb * 0.65);
+    drc_gr_sm_b = drc_tgb > drc_gr_sm_b ? (drc_sm_att * drc_gr_sm_b + (1.0 - drc_sm_att) * drc_tgb) : (drc_sm_rel * drc_gr_sm_b + (1.0 - drc_sm_rel) * drc_tgb);
+    drcB_gr_db = drc_gr_sm_b;
     redB = 1.0 - db2lin(-drcB_gr_db);
     xL -= bBL * redB; xR -= bBR * redB;
-  ) : ( drcB_gr_db = 0; redB = 0; );
+  ) : ( drcB_gr_db = 0; drc_gr_sm_b = 0; drc_hold_b = 0; redB = 0; );
   slider17 >= 0.5 && slider20 > 0.1 ? (
     eC = max(abs(bCL), abs(bCR)) * in_drive_lin * drcC.sens_lin;
-    drcC_env = eC > drcC_env ? (drc_att * drcC_env + (1 - drc_att) * eC) : (drc_rel * drcC_env + (1 - drc_rel) * eC);
-    ovC = lin2db(drcC_env) - (-10.0 - (slider20 * 0.01) * 30.0);
-    drcC_gr_db = ovC > 0 ? min(12.0, ovC * 0.65) : 0;
+    eC > drcC_env ? (
+      drcC_env = drcC.drc_att * drcC_env + (1.0 - drcC.drc_att) * eC;
+      drc_hold_c = drcC.drc_hold_n;
+    ) : drc_hold_c > 0 ? (
+      drc_hold_c -= 1;
+    ) : (
+      drcC_env = drcC.drc_rel * drcC_env + (1.0 - drcC.drc_rel) * eC;
+    );
+    drc_ovc = lin2db(drcC_env * 0.93) - (-10.0 - (slider20 * 0.01) * 30.0);
+    drc_sovc = max(0.0, 0.5 * (drc_ovc + sqrt(drc_ovc * drc_ovc + 16.0)) - 2.0);
+    drc_tgc = min(12.0, drc_sovc * 0.65);
+    drc_gr_sm_c = drc_tgc > drc_gr_sm_c ? (drc_sm_att * drc_gr_sm_c + (1.0 - drc_sm_att) * drc_tgc) : (drc_sm_rel * drc_gr_sm_c + (1.0 - drc_sm_rel) * drc_tgc);
+    drcC_gr_db = drc_gr_sm_c;
     redC = 1.0 - db2lin(-drcC_gr_db);
     xL -= bCL * redC; xR -= bCR * redC;
-  ) : ( drcC_gr_db = 0; redC = 0; );
+  ) : ( drcC_gr_db = 0; drc_gr_sm_c = 0; drc_hold_c = 0; redC = 0; );
   slider21 >= 0.5 && slider24 > 0.1 ? (
     eD = max(abs(bDL), abs(bDR)) * in_drive_lin * drcD.sens_lin;
-    drcD_env = eD > drcD_env ? (drc_att * drcD_env + (1 - drc_att) * eD) : (drc_rel * drcD_env + (1 - drc_rel) * eD);
-    ovD = lin2db(drcD_env) - (-10.0 - (slider24 * 0.01) * 30.0);
-    drcD_gr_db = ovD > 0 ? min(12.0, ovD * 0.65) : 0;
+    eD > drcD_env ? (
+      drcD_env = drcD.drc_att * drcD_env + (1.0 - drcD.drc_att) * eD;
+      drc_hold_d = drcD.drc_hold_n;
+    ) : drc_hold_d > 0 ? (
+      drc_hold_d -= 1;
+    ) : (
+      drcD_env = drcD.drc_rel * drcD_env + (1.0 - drcD.drc_rel) * eD;
+    );
+    drc_ovd = lin2db(drcD_env * 0.93) - (-10.0 - (slider24 * 0.01) * 30.0);
+    drc_sovd = max(0.0, 0.5 * (drc_ovd + sqrt(drc_ovd * drc_ovd + 16.0)) - 2.0);
+    drc_tgd = min(12.0, drc_sovd * 0.65);
+    drc_gr_sm_d = drc_tgd > drc_gr_sm_d ? (drc_sm_att * drc_gr_sm_d + (1.0 - drc_sm_att) * drc_tgd) : (drc_sm_rel * drc_gr_sm_d + (1.0 - drc_sm_rel) * drc_tgd);
+    drcD_gr_db = drc_gr_sm_d;
     redD = 1.0 - db2lin(-drcD_gr_db);
     xL -= bDL * redD; xR -= bDR * redD;
-  ) : ( drcD_gr_db = 0; redD = 0; );
+  ) : ( drcD_gr_db = 0; drc_gr_sm_d = 0; drc_hold_d = 0; redD = 0; );
 ) : (
   drcA_gr_db = drcB_gr_db = drcC_gr_db = drcD_gr_db = 0;
+  drc_gr_sm_a = drc_gr_sm_b = drc_gr_sm_c = drc_gr_sm_d = 0;
+  drc_hold_a = drc_hold_b = drc_hold_c = drc_hold_d = 0;
   redA = redB = redC = redD = 0;
 );
 ui_drcA = drcA_gr_db > ui_drcA ? (drc_ui_att * ui_drcA + (1 - drc_ui_att) * drcA_gr_db) : (drc_ui_rel * ui_drcA + (1 - drc_ui_rel) * drcA_gr_db);
@@ -1351,27 +1475,43 @@ slider26 >= 0.5 && slider28 > 0.1 ? (
   c3 = max(r3, max(0.75 * r2, 0.80 * r4));
   c4 = max(r4, max(0.75 * r3, 0.30 * r2));
 
-  deq_e0 = c0 > deq_e0 ? (deq_att_lo  * deq_e0 + (1 - deq_att_lo)  * c0) : (deq_rel_lo  * deq_e0 + (1 - deq_rel_lo)  * c0);
-  deq_e1 = c1 > deq_e1 ? (deq_att_lo  * deq_e1 + (1 - deq_att_lo)  * c1) : (deq_rel_lo  * deq_e1 + (1 - deq_rel_lo)  * c1);
-  deq_e2 = c2 > deq_e2 ? (deq_att_mid * deq_e2 + (1 - deq_att_mid) * c2) : (deq_rel_mid * deq_e2 + (1 - deq_rel_mid) * c2);
-  deq_e3 = c3 > deq_e3 ? (deq_att_hi  * deq_e3 + (1 - deq_att_hi)  * c3) : (deq_rel_hi  * deq_e3 + (1 - deq_rel_hi)  * c3);
-  deq_e4 = c4 > deq_e4 ? (deq_att_hi  * deq_e4 + (1 - deq_att_hi)  * c4) : (deq_rel_hi  * deq_e4 + (1 - deq_rel_hi)  * c4);
+  c0 > deq_e0 ? ( deq_e0 = deq_att_lo  * deq_e0 + (1.0 - deq_att_lo)  * c0; deq_h0 = deq_hn0; ) : deq_h0 > 0 ? ( deq_h0 -= 1; ) : ( deq_e0 = deq_rel_lo  * deq_e0 + (1.0 - deq_rel_lo)  * c0; );
+  c1 > deq_e1 ? ( deq_e1 = deq_att_lo  * deq_e1 + (1.0 - deq_att_lo)  * c1; deq_h1 = deq_hn1; ) : deq_h1 > 0 ? ( deq_h1 -= 1; ) : ( deq_e1 = deq_rel_lo  * deq_e1 + (1.0 - deq_rel_lo)  * c1; );
+  c2 > deq_e2 ? ( deq_e2 = deq_att_mid * deq_e2 + (1.0 - deq_att_mid) * c2; deq_h2 = deq_hn2; ) : deq_h2 > 0 ? ( deq_h2 -= 1; ) : ( deq_e2 = deq_rel_mid * deq_e2 + (1.0 - deq_rel_mid) * c2; );
+  c3 > deq_e3 ? ( deq_e3 = deq_att_hi  * deq_e3 + (1.0 - deq_att_hi)  * c3; deq_h3 = deq_hn3; ) : deq_h3 > 0 ? ( deq_h3 -= 1; ) : ( deq_e3 = deq_rel_hi  * deq_e3 + (1.0 - deq_rel_hi)  * c3; );
+  c4 > deq_e4 ? ( deq_e4 = deq_att_hi  * deq_e4 + (1.0 - deq_att_hi)  * c4; deq_h4 = deq_hn4; ) : deq_h4 > 0 ? ( deq_h4 -= 1; ) : ( deq_e4 = deq_rel_hi  * deq_e4 + (1.0 - deq_rel_hi)  * c4; );
 
-  // Peak-equivalent dBFS detector level (pi/2 compensation for average rectified value of sine)
-  deq_gdb0 = deq_calc_band_db(lin2db(deq_e0 * 1.42), deq_lift0, deq_T0, deq_S0, deq_M0);
-  deq_gdb1 = deq_calc_band_db(lin2db(deq_e1 * 1.42), deq_lift0, deq_T1, deq_S1, deq_M1);
-  deq_gdb2 = deq_calc_band_db(lin2db(deq_e2 * 1.42), deq_lift0, deq_T2, deq_S2, deq_M2);
-  deq_gdb3 = deq_calc_band_db(lin2db(deq_e3 * 1.42), deq_lift0, deq_T3, deq_S3, deq_M3);
-  deq_gdb4 = deq_calc_band_db(lin2db(deq_e4 * 1.42), deq_lift0, deq_T4, deq_S4, deq_M4);
+  // Livelli calibrati con hold anti-ripple + fade del lift a vuoto nel silenzio
+  deq_el0 = lin2db(deq_e0 * 1.14);
+  deq_el1 = lin2db(deq_e1 * 1.14);
+  deq_el2 = lin2db(deq_e2 * 1.18);
+  deq_el3 = lin2db(deq_e3 * 1.24);
+  deq_el4 = lin2db(deq_e4 * 1.24);
+
+  deq_gdb0 = deq_calc_band_db(deq_el0, deq_lift0, deq_T0, deq_S0, deq_M0);
+  deq_gdb1 = deq_calc_band_db(deq_el1, deq_lift0, deq_T1, deq_S1, deq_M1);
+  deq_gdb2 = deq_calc_band_db(deq_el2, deq_lift0, deq_T2, deq_S2, deq_M2);
+  deq_gdb3 = deq_calc_band_db(deq_el3, deq_lift0, deq_T3, deq_S3, deq_M3);
+  deq_gdb4 = deq_calc_band_db(deq_el4, deq_lift0, deq_T4, deq_S4, deq_M4);
+  deq_gdb0 > 0 && deq_el0 < -42.0 ? ( deq_gdb0 *= clamp((deq_el0 + 58.0) / 16.0, 0.0, 1.0); );
+  deq_gdb1 > 0 && deq_el1 < -42.0 ? ( deq_gdb1 *= clamp((deq_el1 + 58.0) / 16.0, 0.0, 1.0); );
+  deq_gdb2 > 0 && deq_el2 < -42.0 ? ( deq_gdb2 *= clamp((deq_el2 + 58.0) / 16.0, 0.0, 1.0); );
+  deq_gdb3 > 0 && deq_el3 < -42.0 ? ( deq_gdb3 *= clamp((deq_el3 + 58.0) / 16.0, 0.0, 1.0); );
+  deq_gdb4 > 0 && deq_el4 < -42.0 ? ( deq_gdb4 *= clamp((deq_el4 + 58.0) / 16.0, 0.0, 1.0); );
 
   dg0 = db2lin(deq_gdb0);
   dg1 = db2lin(deq_gdb1);
   dg2 = db2lin(deq_gdb2);
   dg3 = db2lin(deq_gdb3);
   dg4 = db2lin(deq_gdb4);
+  deq_g0_sm += (dg0 < deq_g0_sm ? deq_gsm_a : deq_gsm_r) * (dg0 - deq_g0_sm);
+  deq_g1_sm += (dg1 < deq_g1_sm ? deq_gsm_a : deq_gsm_r) * (dg1 - deq_g1_sm);
+  deq_g2_sm += (dg2 < deq_g2_sm ? deq_gsm_a : deq_gsm_r) * (dg2 - deq_g2_sm);
+  deq_g3_sm += (dg3 < deq_g3_sm ? deq_gsm_a : deq_gsm_r) * (dg3 - deq_g3_sm);
+  deq_g4_sm += (dg4 < deq_g4_sm ? deq_gsm_a : deq_gsm_r) * (dg4 - deq_g4_sm);
 
-  xL = d0L * dg0 + d1L * dg1 + d2L * dg2 + d3L * dg3 + d4L * dg4;
-  xR = d0R * dg0 + d1R * dg1 + d2R * dg2 + d3R * dg3 + d4R * dg4;
+  xL = d0L * deq_g0_sm + d1L * deq_g1_sm + d2L * deq_g2_sm + d3L * deq_g3_sm + d4L * deq_g4_sm;
+  xR = d0R * deq_g0_sm + d1R * deq_g1_sm + d2R * deq_g2_sm + d3R * deq_g3_sm + d4R * deq_g4_sm;
 
   // Dynamic cut below rest lift for telemetry
   deq_lo_db = max(0, deq_lift0 - min(deq_gdb0, deq_gdb1));
@@ -1379,6 +1519,8 @@ slider26 >= 0.5 && slider28 > 0.1 ? (
   deq_gr_db = max(deq_lo_db, deq_hi_db);
 ) : (
   deq_gdb0 = deq_gdb1 = deq_gdb2 = deq_gdb3 = deq_gdb4 = 0;
+  deq_g0_sm = deq_g1_sm = deq_g2_sm = deq_g3_sm = deq_g4_sm = 1.0;
+  deq_h0 = deq_h1 = deq_h2 = deq_h3 = deq_h4 = 0;
   deq_lo_db = deq_hi_db = deq_gr_db = 0;
 );
 ui_deq_lo = ui_deq_lo * 0.995 + deq_lo_db * 0.005;
@@ -1410,9 +1552,18 @@ db_top_lpR += dbal_c_hi * (xR - db_top_lpR);
 band_loL = db_loL;                 band_loR = db_loR;
 band_midL = db_top_lpL - db_loL;   band_midR = db_top_lpR - db_loR;
 band_hiL = xL - db_top_lpL;        band_hiR = xR - db_top_lpR;
-dbal_low_env += dbal_env_c * (0.5*(abs(band_loL)+abs(band_loR)) - dbal_low_env);
-dbal_mid_env += dbal_env_c * (0.5*(abs(band_midL)+abs(band_midR)) - dbal_mid_env);
-dbal_hi_env  += dbal_env_c * (0.5*(abs(band_hiL)+abs(band_hiR)) - dbal_hi_env);
+db_alo = 0.5 * (abs(band_loL) + abs(band_loR));
+db_amid = 0.5 * (abs(band_midL) + abs(band_midR));
+db_ahi = 0.5 * (abs(band_hiL) + abs(band_hiR));
+dbal_low_env += dbal_env_c * (db_alo - dbal_low_env);
+dbal_mid_env += dbal_env_c * (db_amid - dbal_mid_env);
+dbal_hi_env  += dbal_env_c * (db_ahi - dbal_hi_env);
+db_alo > dbal_lo_pk ? ( dbal_lo_pk = dbal_pk_att * dbal_lo_pk + (1.0 - dbal_pk_att) * db_alo; dbal_lo_h = dbal_pk_hn; ) : dbal_lo_h > 0 ? ( dbal_lo_h -= 1; ) : ( dbal_lo_pk = dbal_pk_rel * dbal_lo_pk + (1.0 - dbal_pk_rel) * db_alo; );
+db_amid > dbal_mid_pk ? ( dbal_mid_pk = dbal_pk_att * dbal_mid_pk + (1.0 - dbal_pk_att) * db_amid; dbal_mid_h = dbal_pk_hn; ) : dbal_mid_h > 0 ? ( dbal_mid_h -= 1; ) : ( dbal_mid_pk = dbal_pk_rel * dbal_mid_pk + (1.0 - dbal_pk_rel) * db_amid; );
+db_ahi > dbal_hi_pk ? ( dbal_hi_pk = dbal_pk_att * dbal_hi_pk + (1.0 - dbal_pk_att) * db_ahi; dbal_hi_h = dbal_pk_hn; ) : dbal_hi_h > 0 ? ( dbal_hi_h -= 1; ) : ( dbal_hi_pk = dbal_pk_rel * dbal_hi_pk + (1.0 - dbal_pk_rel) * db_ahi; );
+db_alo > dbal_tr_lo ? ( dbal_tr_lo = dbal_tr_att * dbal_tr_lo + (1.0 - dbal_tr_att) * db_alo; dbal_tr_hl = dbal_tr_hn; ) : dbal_tr_hl > 0 ? ( dbal_tr_hl -= 1; ) : ( dbal_tr_lo = dbal_tr_rel * dbal_tr_lo + (1.0 - dbal_tr_rel) * db_alo; );
+db_amid > dbal_tr_mid ? ( dbal_tr_mid = dbal_tr_att * dbal_tr_mid + (1.0 - dbal_tr_att) * db_amid; dbal_tr_hm = dbal_tr_hn; ) : dbal_tr_hm > 0 ? ( dbal_tr_hm -= 1; ) : ( dbal_tr_mid = dbal_tr_rel * dbal_tr_mid + (1.0 - dbal_tr_rel) * db_amid; );
+db_ahi > dbal_tr_hi ? ( dbal_tr_hi = dbal_tr_att * dbal_tr_hi + (1.0 - dbal_tr_att) * db_ahi; dbal_tr_hh = dbal_tr_hn; ) : dbal_tr_hh > 0 ? ( dbal_tr_hh -= 1; ) : ( dbal_tr_hi = dbal_tr_rel * dbal_tr_hi + (1.0 - dbal_tr_rel) * db_ahi; );
 tot_e = max(0.0005, dbal_low_env + dbal_mid_env + dbal_hi_env);
 ui_sh_lo = dbal_low_env / tot_e; ui_sh_mid = dbal_mid_env / tot_e; ui_sh_hi = dbal_hi_env / tot_e;
 
@@ -1420,19 +1571,32 @@ s_dbal_inL = xL; s_dbal_inR = xR;
 slider33 >= 0.5 && slider35 > 0.1 ? (
   dbal_bt = slider35 * 0.01;
   dbal_mB = slider34 >= 0.5;
+  // Peak-guard parallelo (0.45x): invariato sul parlato sostenuto, blocca il rimbalzo sulle prime consonanti
+  db_lo_u = max(dbal_low_env, dbal_lo_pk * 0.45);
+  db_mid_u = max(dbal_mid_env, dbal_mid_pk * 0.45);
+  db_hi_u = max(dbal_hi_env, dbal_hi_pk * 0.45);
+  dbal_tr_lo  > dbal_low_env * 2.4 ? ( db_lo_u  = max(db_lo_u,  dbal_tr_lo  * min(0.85, 0.45 + 0.20 * (dbal_tr_lo  / max(0.0005, dbal_low_env) - 2.4))); );
+  dbal_tr_mid > dbal_mid_env * 2.4 ? ( db_mid_u = max(db_mid_u, dbal_tr_mid * min(0.85, 0.45 + 0.20 * (dbal_tr_mid / max(0.0005, dbal_mid_env) - 2.4))); );
+  dbal_tr_hi  > dbal_hi_env  * 2.4 ? ( db_hi_u  = max(db_hi_u,  dbal_tr_hi  * min(0.85, 0.45 + 0.20 * (dbal_tr_hi  / max(0.0005, dbal_hi_env)  - 2.4))); );
+  db_tot_u = max(0.0005, db_lo_u + db_mid_u + db_hi_u);
+  db_sh_w = clamp((db_lo_u + db_mid_u + db_hi_u - 0.0008) / 0.004, 0.0, 1.0);
   // Livelli equivalenti per banda (compensati sul riferimento -14.7 dB delle misure AU)
-  dbal_L_lo  = lin2db(dbal_low_env * 2.4 * in_drive_lin) + 3.3;
-  dbal_L_mid = lin2db(dbal_mid_env * 2.1 * in_drive_lin) + 3.3;
-  dbal_L_hi  = lin2db(dbal_hi_env  * 3.2 * in_drive_lin) + 3.3;
+  dbal_L_lo  = lin2db(db_lo_u  * 2.4 * in_drive_lin) + 3.3;
+  dbal_L_mid = lin2db(db_mid_u * 2.1 * in_drive_lin) + 3.3;
+  dbal_L_hi  = lin2db(db_hi_u  * 3.2 * in_drive_lin) + 3.3;
 
   // Curva Upward/Downward Multiband Leveler misurata su MagicFlow AU (Mode A: +7.8 dB @100%/-26dBFS; Mode B: +9.4 dB @100%/-26dBFS)
-  dbal_gdb_lo  = dbal_band_curve_db(dbal_L_lo,  dbal_bt, dbal_mB,  0.35) + ((t_lo  - ui_sh_lo)  * 4.5) * dbal_bt;
-  dbal_gdb_mid = dbal_band_curve_db(dbal_L_mid, dbal_bt, dbal_mB,  0.20) + ((t_mid - ui_sh_mid) * 3.8) * dbal_bt;
-  dbal_gdb_hi  = dbal_band_curve_db(dbal_L_hi,  dbal_bt, dbal_mB, -0.45) + ((t_hi  - ui_sh_hi)  * 4.8) * dbal_bt;
+  dbal_gdb_lo  = dbal_band_curve_db(dbal_L_lo,  dbal_bt, dbal_mB,  0.35) + ((t_lo  - db_lo_u  / db_tot_u) * 4.5) * dbal_bt * db_sh_w;
+  dbal_gdb_mid = dbal_band_curve_db(dbal_L_mid, dbal_bt, dbal_mB,  0.20) + ((t_mid - db_mid_u / db_tot_u) * 3.8) * dbal_bt * db_sh_w;
+  dbal_gdb_hi  = dbal_band_curve_db(dbal_L_hi,  dbal_bt, dbal_mB, -0.45) + ((t_hi  - db_hi_u  / db_tot_u) * 4.8) * dbal_bt * db_sh_w;
 
-  g_lo  = db2lin(clamp(dbal_gdb_lo,  -12.0, 14.5));
-  g_mid = db2lin(clamp(dbal_gdb_mid, -12.0, 14.5));
-  g_hi  = db2lin(clamp(dbal_gdb_hi,  -12.0, 14.5));
+  db_glo_t  = db2lin(clamp(dbal_gdb_lo,  -12.0, 14.5));
+  db_gmid_t = db2lin(clamp(dbal_gdb_mid, -12.0, 14.5));
+  db_ghi_t  = db2lin(clamp(dbal_gdb_hi,  -12.0, 14.5));
+  dbal_glo_sm  += (db_glo_t  < dbal_glo_sm  ? dbal_gsm_a : dbal_gsm_r) * (db_glo_t  - dbal_glo_sm);
+  dbal_gmid_sm += (db_gmid_t < dbal_gmid_sm ? dbal_gsm_a : dbal_gsm_r) * (db_gmid_t - dbal_gmid_sm);
+  dbal_ghi_sm  += (db_ghi_t  < dbal_ghi_sm  ? dbal_gsm_a : dbal_gsm_r) * (db_ghi_t  - dbal_ghi_sm);
+  g_lo = dbal_glo_sm; g_mid = dbal_gmid_sm; g_hi = dbal_ghi_sm;
 
   s_loL = band_loL * g_lo;    s_loR = band_loR * g_lo;
   s_midL = band_midL * g_mid; s_midR = band_midR * g_mid;
@@ -1481,6 +1645,7 @@ slider33 >= 0.5 && slider35 > 0.1 ? (
 ) : (
   db_active_prev = 0;
   g_lo = g_mid = g_hi = 1;
+  dbal_glo_sm = dbal_gmid_sm = dbal_ghi_sm = 1.0;
   s_dbal_dL = 0; s_dbal_dR = 0;
   dbal_act_pct = min(100, deq_gr_db * 8);
 );
@@ -1541,11 +1706,18 @@ slider40 >= 0.5 ? (
   tp_prevL = curL; tp_prevR = curR;
   tp_meter_peak = max(pk, tp_meter_peak * 0.9995);
   tp_tgt = pk > tp_ceiling ? (tp_ceiling / pk) : 1.0;
-  tp_gr = tp_tgt < tp_gr ? (tp_att_coeff * tp_gr + (1.0 - tp_att_coeff) * tp_tgt) : (tp_rel_coeff * tp_gr + (1.0 - tp_rel_coeff) * tp_tgt);
+  tp_tgt < tp_gr ? (
+    tp_gr = tp_att_coeff * tp_gr + (1.0 - tp_att_coeff) * tp_tgt;
+    tp_hold_cnt = tp_hold_n;
+  ) : tp_hold_cnt > 0 ? (
+    tp_hold_cnt -= 1;
+  ) : (
+    tp_gr = tp_rel_coeff * tp_gr + (1.0 - tp_rel_coeff) * tp_tgt;
+  );
   tp_gr = clamp(tp_gr, 0.0, 1.0);
   spl0 *= tp_gr; spl1 *= tp_gr;
-  // Arrotondamento dolce 2x oversampled sul SOLO residuo negli ultimi 1.0 dB sotto ceiling: 0.00 dB perdita lineare
-  tp_sk_thr = tp_ceiling * 0.89125094;
+  // Arrotondamento dolce 2x oversampled sul SOLO residuo negli ultimi 1.4 dB sotto ceiling: 0.00 dB perdita lineare
+  tp_sk_thr = tp_ceiling * 0.85;
   !tp_active_prev ? (
     tp_os_px_l = spl0; tp_os_px_r = spl1;
     tp_os_ym_l = tp_os_yc_l = tp_os_ym_r = tp_os_yc_r = 0;
@@ -1571,7 +1743,7 @@ slider40 >= 0.5 ? (
   tp_h3_l = tp_h2_l; tp_h2_l = tp_h1_l; tp_h1_l = spl0;
   tp_h3_r = tp_h2_r; tp_h2_r = tp_h1_r; tp_h1_r = spl1;
   tp_prevL = spl0; tp_prevR = spl1;
-  tp_gr = 1.0; tp_gr_smooth = 1.0;
+  tp_gr = 1.0; tp_hold_cnt = 0; tp_gr_smooth = 1.0;
   pre_lim_alignedL = pre_limL; pre_lim_alignedR = pre_limR;
   tp_meter_peak = max(max(abs(spl0), abs(spl1)), tp_meter_peak * 0.9995);
   ui_tp_gr_db = 0;
@@ -2066,6 +2238,101 @@ function ui_hw_push_face(bx, by, bw, bh, lbl, is_on, is_hover, cr, cg, cb, enabl
 
 function btn_face(bx, by, bw, bh, label, is_on, is_hover, cr, cg, cb) (
   hw_key_face(bx, by, bw, bh, label, is_on, is_hover, cr, cg, cb);
+);
+function draw_icon_sun(icx, icy, icr) local(ick, ica, icc, ics) (
+  g_circ(icx, icy, icr * 0.45, 1);
+  ick = 0;
+  loop(8,
+    ica = ick * $pi * 0.25;
+    icc = cos(ica); ics = sin(ica);
+    g_line(icx + icc * icr * 0.72, icy + ics * icr * 0.72, icx + icc * icr * 1.08, icy + ics * icr * 1.08);
+    ick += 1;
+  );
+);
+function draw_icon_moon(icx, icy, icr, mbr, mbg, mbb) (
+  g_circ(icx, icy, icr * 0.85, 1);
+  gfx_r = mbr; gfx_g = mbg; gfx_b = mbb; gfx_a = 1;
+  g_circ(icx + icr * 0.36, icy - icr * 0.20, icr * 0.68, 1);
+);
+function draw_icon_copy(icx, icy, mbr, mbg, mbb, ir0, ig0, ib0, ia0) (
+  gfx_r = ir0; gfx_g = ig0; gfx_b = ib0; gfx_a = ia0;
+  g_frame(icx, icy, 6.5, 8);
+  gfx_r = mbr; gfx_g = mbg; gfx_b = mbb; gfx_a = 1;
+  g_rect(icx + 3, icy + 2.5, 6.5, 8);
+  gfx_r = ir0; gfx_g = ig0; gfx_b = ib0; gfx_a = ia0;
+  g_frame(icx + 3, icy + 2.5, 6.5, 8);
+  gfx_a = ia0 * 0.85;
+  g_line(icx + 4.5, icy + 5.2, icx + 8.0, icy + 5.2);
+  g_line(icx + 4.5, icy + 7.6, icx + 8.0, icy + 7.6);
+);
+function draw_icon_paste(icx, icy) (
+  g_frame(icx + 1, icy + 1.5, 8, 9.5);
+  g_rect(icx + 3, icy, 4, 2.5);
+  g_line(icx + 3, icy + 5.2, icx + 7, icy + 5.2);
+  g_line(icx + 3, icy + 7.8, icx + 7, icy + 7.8);
+);
+function draw_icon_check(icx, icy) (
+  g_line(icx + 1.5, icy + 5.5, icx + 4.2, icy + 8.3);
+  g_line(icx + 4.2, icy + 8.3, icx + 8.8, icy + 2.3);
+  g_line(icx + 1.5, icy + 6.3, icx + 4.2, icy + 9.1);
+  g_line(icx + 4.2, icy + 9.1, icx + 8.8, icy + 3.1);
+);
+function ui_icon_btn_face(bx, by, bw, bh, lbl, ic_kind, is_on, is_hover, cr, cg, cb, hw_dim)
+local(ibr, ibg, ibb, itw, ith, icw, icg, isx, icy, ir0, ig0, ib0, ia0) (
+  hw_key_face_ex(bx, by, bw, bh, "", is_on, is_hover, cr, cg, cb, 8, hw_dim);
+  show_simple ? (
+    is_on ? (
+      ibr = min(1, 0.83 + cr * 0.08); ibg = min(1, 0.86 + cg * 0.08); ibb = min(1, 0.90 + cb * 0.08);
+    ) : (
+      ibr = 0.93; ibg = 0.95; ibb = 0.97;
+    );
+    is_hover ? ( ibr -= 0.04; ibg -= 0.04; ibb -= 0.04; );
+  ) : (
+    is_on ? (
+      ibr = 0.10 + cr * 0.08; ibg = 0.12 + cg * 0.08; ibb = 0.16 + cb * 0.08;
+    ) : (
+      ibr = panel2_r - 0.01; ibg = panel2_g - 0.01; ibb = panel2_b - 0.01;
+    );
+    is_hover ? ( ibr += 0.05; ibg += 0.05; ibb += 0.05; );
+  );
+  gfx_setfont(8);
+  itw = g_tw(lbl);
+  ith = g_th();
+  icw = 11; icg = 5;
+  isx = bx + (bw - (icw + icg + itw)) * 0.5;
+  icy = by + bh * 0.5 + 0.8;
+  ic_kind == 1 ? (
+    ir0 = 0.84; ig0 = 0.50; ib0 = 0.06; ia0 = 1;
+  ) : ic_kind == 2 ? (
+    ir0 = min(1, c_amber_r + 0.08); ig0 = min(1, c_amber_g + 0.14); ib0 = min(1, c_amber_b + 0.18); ia0 = 1;
+  ) : ic_kind == 5 ? (
+    show_simple ? ( ir0 = c_grn_r * 0.72; ig0 = c_grn_g * 0.72; ib0 = c_grn_b * 0.72; )
+                : ( ir0 = min(1, c_grn_r + 0.14); ig0 = min(1, c_grn_g + 0.14); ib0 = min(1, c_grn_b + 0.14); );
+    ia0 = 1;
+  ) : hw_dim >= 0.5 ? (
+    ir0 = sub_r; ig0 = sub_g; ib0 = sub_b; ia0 = 0.38;
+  ) : is_on ? (
+    show_simple ? ( ir0 = cr * 0.72; ig0 = cg * 0.72; ib0 = cb * 0.72; )
+                : ( ir0 = min(1, cr + 0.14); ig0 = min(1, cg + 0.14); ib0 = min(1, cb + 0.14); );
+    ia0 = 1;
+  ) : (
+    ir0 = text_r; ig0 = text_g; ib0 = text_b; ia0 = is_hover ? 1.0 : 0.82;
+  );
+  gfx_r = ir0; gfx_g = ig0; gfx_b = ib0; gfx_a = ia0;
+  ic_kind == 1 ? draw_icon_sun(isx + 5.5, icy, 5.2) :
+  ic_kind == 2 ? draw_icon_moon(isx + 5.5, icy, 5.0, ibr, ibg, ibb) :
+  ic_kind == 3 ? draw_icon_copy(isx + 0.5, icy - 5.5, ibr, ibg, ibb, ir0, ig0, ib0, ia0) :
+  ic_kind == 4 ? draw_icon_paste(isx + 0.5, icy - 5.5) :
+  ic_kind == 5 ? draw_icon_check(isx + 0.5, icy - 5.0);
+  hw_dim >= 0.5 ? (
+    set_sub_col(); gfx_a = 0.40;
+  ) : is_on ? (
+    show_simple ? ( gfx_r = 0.08; gfx_g = 0.10; gfx_b = 0.14; ) : ( gfx_r = 0.96; gfx_g = 0.97; gfx_b = 0.99; );
+    gfx_a = 1;
+  ) : (
+    set_text_col(); gfx_a = is_hover ? 1.0 : 0.88;
+  );
+  g_txt(isx + icw + icg, by + (bh - ith) * 0.5 + 1.0, lbl);
 );
 // Spia gioiello dinamica PEAK GR (senza scritta: si illumina proporzionalmente alla riduzione reale in dB)
 function draw_peak_gr_led(hw_x, hw_y, hw_r, stg_on, gr_db, is_hover)
@@ -2787,7 +3054,7 @@ gfx_a = 1; g_circ(dot_x, 32, 5, 1);
 cur_preset = floor(slider44 + 0.5);
 pname = cur_preset == 1 ? "MALE LD" : cur_preset == 2 ? "FEMALE LD" : cur_preset == 3 ? "CLARITY" : cur_preset == 4 ? "MID PC" :
         cur_preset == 5 ? "HOME BOOTH FIX" : cur_preset == 6 ? "BROADCAST" : cur_preset == 7 ? "MAGIC 1" : "Custom";
-sprintf(#hdr, "v1.2.7  ·  latocardioide.it · dubbertools.com  ·  Preset: %s", pname);
+sprintf(#hdr, "v1.2.10  ·  latocardioide.it · dubbertools.com  ·  Preset: %s", pname);
 gfx_setfont(5); set_sub_col(); g_txt(dot_x + 14, 25, #hdr);
 
 px = 30; py = 50;
@@ -2825,16 +3092,53 @@ draw_hw_chev(px + 647.5, sy + 19.5);
 ui_led_dymo_toggle(33, px + 652, sy - 1, 94, 28, "7·DYN BAL", 217, lkd_r, lkd_g, lkd_b, 5, 0);
 
 rx = 810;
-ui_tab_btn(43, 0, rx,       20, 82, 24, "FULL", 220, c_grn_r, c_grn_g, c_grn_b, -1);
-ui_tab_btn(43, 1, rx + 89,  20, 82, 24, "MINI", 220, c_grn_r, c_grn_g, c_grn_b, -1);
-ui_tab_btn(43, 2, rx + 178, 20, 82, 24, "JSFX", 220, c_grn_r, c_grn_g, c_grn_b, -1);
+ui_tab_btn(43, 0, rx,       20, 74, 24, "FULL", 220, c_grn_r, c_grn_g, c_grn_b, -1);
+ui_tab_btn(43, 1, rx + 79,  20, 74, 24, "MINI", 220, c_grn_r, c_grn_g, c_grn_b, -1);
+ui_tab_btn(43, 2, rx + 158, 20, 74, 24, "JSFX", 220, c_grn_r, c_grn_g, c_grn_b, -1);
 // "?": guida di Magic Voice LAB nell'help della Suite (tramite il Cue Navigator)
-hq_hv = hit(rx + 264, 20, 24, 24); hq_hv ? active_info_id = 225;
+hq_hv = hit(rx + 236, 20, 24, 24); hq_hv ? active_info_id = 225;
 hq_hv && mouse_click ? help_bridge_open(14);
-btn_face(rx + 264, 20, 24, 24, "?", 0, hq_hv, c_grn_r, c_grn_g, c_grn_b);
+btn_face(rx + 236, 20, 24, 24, "?", 0, hq_hv, c_grn_r, c_grn_g, c_grn_b);
 time_precise() < help_warn_until && !hq_hv ? active_info_id = 226;
-ui_tab_btn(42, 0, rx,       50, 126, 25, msg("CHIARO", "LIGHT"), 221, c_cyan_r,  c_cyan_g,  c_cyan_b, -1);
-ui_tab_btn(42, 1, rx + 134, 50, 126, 25, msg("SCURO",  "DARK"),  221, c_amber_r, c_amber_g, c_amber_b, -1);
+// Switch unico tema Chiaro/Scuro con icona sole/luna
+thm_hv = hit(rx, 50, 88, 25);
+thm_hv ? active_info_id = 221;
+thm_hv && mouse_click ? (
+  set_ui_state(42, show_simple ? 1 : 0);
+  update_dsp_params();
+);
+show_simple ? (
+  ui_icon_btn_face(rx, 50, 88, 25, msg("CHIARO", "LIGHT"), 1, 1, thm_hv, c_cyan_r, c_cyan_g, c_cyan_b, 0);
+) : (
+  ui_icon_btn_face(rx, 50, 88, 25, msg("SCURO", "DARK"), 2, 1, thm_hv, c_amber_r, c_amber_g, c_amber_b, 0);
+);
+// COPIA / INCOLLA (copia/incolla parametri audio tra piu' istanze o sessioni aperte via gmem[60000..])
+mvl_has_p = (gmem[60000] == 106 && gmem[60001] == 58);
+mvl_hc = hit(rx + 94, 50, 78, 25);
+mvl_hp = hit(rx + 178, 50, 82, 25);
+mvl_hc ? active_info_id = 227;
+mvl_hp ? active_info_id = 228;
+mvl_hc && mouse_click ? (
+  gmem[60000] = 106; gmem[60001] = 58;
+  _ci = 1; loop(58, gmem[60001 + _ci] = slider(_ci); _ci += 1; );
+  mvl_cp_flash_t = time_now + 1.1;
+);
+mvl_hp && mvl_has_p && mouse_click ? (
+  _ci = 1;
+  loop(58,
+    (_ci != 25 && _ci != 39 && _ci != 42 && _ci != 43 && (_ci < 45 || _ci > 52)) ? ( slider(_ci) = gmem[60001 + _ci]; );
+    _ci += 1;
+  );
+  prev_osara_preset = floor(slider44 + 0.5);
+  ab_on = 0; ab_cur = 1;
+  update_dsp_params();
+  out_gain_lin = db2lin(slider37);
+  sliderchange(-1);
+  slider_automate(-1);
+  mvl_ps_flash_t = time_now + 1.1;
+);
+ui_icon_btn_face(rx + 94, 50, 78, 25, time_now < mvl_cp_flash_t ? "OK" : msg("COPIA", "COPY"), time_now < mvl_cp_flash_t ? 5 : 3, time_now < mvl_cp_flash_t ? 1 : 0, mvl_hc, c_grn_r, c_grn_g, c_grn_b, 0);
+ui_icon_btn_face(rx + 178, 50, 82, 25, time_now < mvl_ps_flash_t ? "OK" : msg("INCOLLA", "PASTE"), time_now < mvl_ps_flash_t ? 5 : 4, (mvl_has_p || time_now < mvl_ps_flash_t) ? 1 : 0, mvl_hp && mvl_has_p, c_grn_r, c_grn_g, c_grn_b, mvl_has_p ? 0 : 1);
 ui_hw_push_toggle(38, rx,       84, 96,  25, "GAIN MATCH", 222, c_grn_r, c_grn_g, c_grn_b, 6);
 
 // DELTA globale (lampeggiante quando attivo, con auto-off a 30s)
@@ -3821,7 +4125,9 @@ active_info_id == 206 ? msg("BROADCAST: voce ferma e autorevole.", "BROADCAST: s
 active_info_id == 207 ? msg("MAGIC 1: preset di Paolo (da Magic1.mfp): DRC su 20-200 Hz, 1.6k-2.3k, 3.6k-5.7k.", "MAGIC 1: Paolo's preset (from Magic1.mfp): DRC on 20-200 Hz, 1.6k-2.3k, 3.6k-5.7k.") :
 active_info_id >= 210 && active_info_id <= 217 && active_info_id != 213 ? msg("Attiva/esclude lo stadio e lo mostra nel MONITOR.", "Enable/bypass the stage and show it in the MONITOR.") :
 active_info_id == 220 ? msg("FULL tutta la grafica, MINI solo monitor, JSFX lista parametri (OSARA).", "FULL complete GUI, MINI monitor only, JSFX parameter list (OSARA).") :
-active_info_id == 221 ? msg("CHIARO / SCURO: cambia solo il tema colori mantenendo tutti i controlli completi (comprese le bande DRC FREQ/OCT).", "LIGHT / DARK: switches color theme while keeping all controls visible (including DRC band FREQ/OCT).") :
+active_info_id == 221 ? (show_simple ? msg("TEMA CHIARO attivo: clicca per passare al tema SCURO (solo colori, tutti i controlli restano visibili).", "LIGHT THEME active: click to switch to DARK theme (colors only, all controls stay visible).") : msg("TEMA SCURO attivo: clicca per passare al tema CHIARO (solo colori, tutti i controlli restano visibili).", "DARK THEME active: click to switch to LIGHT theme (colors only, all controls stay visible).")) :
+active_info_id == 227 ? msg("COPIA: copia tutti i parametri audio di questa istanza negli appunti ZP per incollarli in un'altra istanza o sessione.", "COPY: copies all audio parameters of this instance to the ZP clipboard to paste into another instance or session.") :
+active_info_id == 228 ? (mvl_has_p ? msg("INCOLLA (pronto): applica i parametri audio copiati da un'altra istanza di Magic Voice LAB (mantiene tema e vista locali).", "PASTE (ready): applies audio parameters copied from another Magic Voice LAB instance (keeps local theme and view).") : msg("INCOLLA (vuoto): premi prima COPIA su un'istanza di Magic Voice LAB per copiare i parametri.", "PASTE (empty): click COPY on a Magic Voice LAB instance first to copy its parameters.")) :
 active_info_id == 222 ? ( (lk_any && slider38 >= 0.5) ? msg("GAIN MATCH sospeso: un LEGA OUTPUT e' attivo e pareggia gia' il volume (niente doppia correzione).", "GAIN MATCH suspended: an OUTPUT LINK is active and already matches the level (no double correction).") : msg("GAIN MATCH: compensa il volume percepito per confronti onesti (si sospende se un LEGA OUTPUT e' attivo).", "GAIN MATCH: compensates perceived loudness for fair comparisons (suspended while an OUTPUT LINK is active).") ) :
 active_info_id == 223 ? msg("DELTA: ascolta solo cio' che il plugin toglie/aggiunge (auto-off dopo 30s di inattivita').", "DELTA: hear only what the plugin removes/adds (30s inactivity auto-off).") :
 active_info_id == 225 ? msg("? Guida: apre la pagina di Magic Voice LAB nell'help della Suite (serve il Cue Navigator acceso).", "? Guide: opens the Magic Voice LAB page in the Suite help (needs the Cue Navigator running).") :

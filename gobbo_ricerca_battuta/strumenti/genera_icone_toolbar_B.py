@@ -186,7 +186,71 @@ def g_colori(d):                  # tavolozza con quattro gocce di colore
         d.ellipse([cx - 14, cy - 14, cx + 14, cy + 14], fill=col)
 
 
+def g_montaggio(d):               # montaggio del parlato: fumetto con una parola tolta dalla riga
+    d.rounded_rectangle([52, 58, 188, 150], radius=22, outline=INK, width=LW)
+    d.polygon([(80, 144), (110, 144), (70, 186)], fill=INK)          # coda del fumetto
+    bar(d, 76, 80, 164, 94, 5)
+    bar(d, 76, 112, 104, 126, 5)
+    bar(d, 136, 112, 164, 126, 5)
+    for y0, y1 in ((100, 108), (130, 138)):                          # tacche di taglio sul buco
+        line(d, [(120, y0), (120, y1)], w=8)
+
+
+def g_debreath(d):                # respiro: la stessa onda della testata di 41 ZP De-Breath
+    pts = [(21, 27), (25, 27), (28, 18), (32, 35), (36, 23), (40, 27), (43, 27)]
+    k = 148 / 32
+    line(d, [(46 + (x - 16) * k, 46 + (y - 11) * k) for x, y in pts])
+
+
+def g_tally(d):                   # spia di ascolto: riquadro con la luce accesa e tre raggi
+    d.rounded_rectangle([62, 68, 178, 172], radius=18, outline=INK, width=LW)
+    d.ellipse([96, 96, 144, 144], fill=INK)
+    line(d, [(40, 120), (46, 120)], w=10)
+    line(d, [(194, 120), (200, 120)], w=10)
+    line(d, [(120, 46), (120, 52)], w=10)
+
+
+def g_strumenti(d):               # gruppo di strumenti: quattro riquadri, uno pieno
+    for i, (x, y) in enumerate(((56, 56), (128, 56), (56, 128), (128, 128))):
+        if i == 0:
+            d.rounded_rectangle([x, y, x + 56, y + 56], radius=10, fill=INK)
+        else:
+            d.rounded_rectangle([x, y, x + 56, y + 56], radius=10, outline=INK, width=LW - 2)
+
+
+def g_xml(d):                       # XML sidecar: parentesi angolari < / >
+    line(d, [(90, 76), (48, 120), (90, 164)], w=LW)
+    line(d, [(134, 68), (106, 172)], w=LW)
+    line(d, [(150, 76), (192, 120), (150, 164)], w=LW)
+
+
+def g_glue(d):                   # due clip sfalsate confluiscono in una forma d'onda
+    bar(d, 46, 53, 100, 79)
+    bar(d, 65, 159, 119, 185)
+    line(d, [(110, 66), (132, 66), (152, 119)])
+    line(d, [(129, 172), (152, 119), (158, 119)])
+    for x, h in [(162, 18), (180, 39), (198, 23)]:
+        bar(d, x-6, 119-h, x+6, 119+h)
+
+
+def g_spazia(d):                    # due blocchi audio separati da una freccia <-> (spazia item)
+    bar(d, 48, 76, 86, 134, 8)
+    bar(d, 154, 76, 192, 134, 8)
+    line(d, [(104, 166), (136, 166)], w=10)
+    arrow_head(d, 92, 166, "left", 14)
+    arrow_head(d, 148, 166, "right", 14)
+    line(d, [(86, 144), (86, 182)], w=8)
+    line(d, [(154, 144), (154, 182)], w=8)
+
+
 GLYPHS = {
+    "ZP_tbB_36_Montaggio_Parlato": g_montaggio,
+    "ZP_tbB_41_DeBreath": g_debreath,
+    "ZP_tbB_42_Monitor_Tally": g_tally,
+    "ZP_tbB_43_Strumenti": g_strumenti,
+    "ZP_tbB_45_XML_Sidecar": g_xml,
+    "ZP_tbB_46_Glue_Across_Lanes": g_glue,
+    "ZP_tbB_47_Spazia_Item": g_spazia,
     "ZP_tbB_18_Project_Viewer": g_project_viewer,
     "ZP_tbB_17_Gestore_Progetto": g_gestore,
     "ZP_tbB_19_Report_Minuti": g_report,
@@ -221,11 +285,17 @@ def make_strip(glyph, cell: int) -> Image.Image:
 
 
 def main() -> int:
+    # Con dei nomi come argomenti rifa' solo quelle icone (le altre restano byte per byte).
+    only = set(sys.argv[1:])
     os.makedirs(os.path.join(ICONS, "200"), exist_ok=True)
+    done = 0
     for name, glyph in GLYPHS.items():
+        if only and name not in only:
+            continue
         make_strip(glyph, 30).save(os.path.join(ICONS, name + ".png"))
         make_strip(glyph, 60).save(os.path.join(ICONS, "200", name + ".png"))
-    print(f"{len(GLYPHS)} icone disegnate in {ICONS} e {ICONS}/200")
+        done += 1
+    print(f"{done} icone disegnate in {ICONS} e {ICONS}/200")
     return 0
 
 

@@ -1,7 +1,7 @@
 -- @noindex
 -- @description ZP Clean & Paint — Importa in REAPER l'ultimo file inviato dalla Web App
 -- @version 1.0.0
--- @author Paolo Balestri / Antigravity
+-- @author ZP Suite by Paolo Balestri
 -- Legge reaper_import_path.txt scritto da ZP Clean & Paint (e compatibile con ZP Catalogo).
 
 local script_source = debug.getinfo(1, "S").source or ""

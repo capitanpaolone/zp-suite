@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 -- Registro persistente degli SRT/VTT appartenenti al progetto corrente.
 -- I record sono conservati in PROJEXTSTATE (quindi nel file RPP), con i file
 -- generati o importati sotto Media/. I sorgenti esterni restano invariati.

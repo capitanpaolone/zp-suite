@@ -10,7 +10,22 @@ for f in sorted(glob.glob("ZP */*.jsfx")):
     t = re.sub(r"/\*.*?\*/", "", t, flags=re.S)
     if "\n@init" not in t:
         continue
+    header_lines = t.split("\n@init", 1)[0].count("\n") + 2
     code = t.split("\n@init", 1)[1]
+    # Nessuna funzione puo' essere definita dentro parentesi (...) aperte
+    # (in EEL2 provoca 'syntax error: function <!> nome').
+    depth = 0
+    sec_pos = 0
+    for m in re.finditer(r"^\s*@[A-Za-z_]+|\bfunction\s+([A-Za-z_][\w.]*)\s*\(", code, flags=re.M):
+        chunk = code[sec_pos:m.start()]
+        depth += chunk.count("(") - chunk.count(")")
+        sec_pos = m.start()
+        if m.group(1) is None:
+            depth = 0
+        elif depth > 0:
+            riga = code[:m.start()].count("\n") + header_lines
+            print(f"FUNZIONE DENTRO BLOCCO APERTO (depth={depth}): {m.group(1)}() alla riga {riga} di {f}")
+            bad = 1
     defs = {m.group(1): m.start() for m in re.finditer(r"\bfunction\s+([A-Za-z_][\w.]*)\s*\(", code)}
     for name, pos in defs.items():
         base = name.split(".")[-1]
@@ -19,7 +34,7 @@ for f in sorted(glob.glob("ZP */*.jsfx")):
                 break
             if code[max(0, m.start() - 9):m.start()].rstrip().endswith("function"):
                 continue
-            riga = code[:m.start()].count("\n") + t.split("\n@init", 1)[0].count("\n") + 2
+            riga = code[:m.start()].count("\n") + header_lines
             print(f"FUNZIONE USATA PRIMA DI ESSERE DEFINITA: {base}() alla riga {riga} di {f}")
             bad = 1
             break

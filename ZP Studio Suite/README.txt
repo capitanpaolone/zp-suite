@@ -18,10 +18,14 @@ Documentazione:
 - oppure esegui 00_Apri_Help_ZP_Studio_Suite.lua dalla Action List.
 
 Toolbar:
-toolbar/ZP_StudioSuite.ReaperMenu
-Customize toolbar > Import > ZP_StudioSuite.ReaperMenu
-Diciassette pulsanti (installali con 32 Installa toolbar), icone ZP a tre stati.
-Le 23 action operative hanno un'icona dedicata.
+lancia 32 Installa toolbar ZP dalla Action List (scrive la toolbar con gli
+identificativi del tuo REAPER; il vecchio file da importare non c'e' piu').
+Ventuno pulsanti (installali con 32 Installa toolbar), icone ZP a tre stati.
+ZP Strumenti (43) apre sette voci, fra cui XML Sidecar (45) per le schede
+di consegna e Glue Across Lanes (46) per sommare gli item selezionati.
+Con Glue puoi anche delimitare il tratto sulla timeline. Su piu' tracce
+controlla dove finira' il risultato prima di premere Unisci.
+La guida completa si trova in help/index.html, in inglese in help/en/index.html.
 Colori: 35 ZP Colori (pulsante tavolozza) e' una finestrella con sei modi,
 20 colori e Togli colore. Scegli un modo, seleziona gli oggetti e clicca un
 colore: il colore si applica solo con quel clic. Il modo scelto resta acceso.
@@ -30,7 +34,7 @@ Traccia, Tutto, Marker e Regione limitano l'azione al tipo indicato; Tutto
 colora le tracce selezionate e tutti i loro item.
 La stessa cosa come toolbar fissa (facoltativa) si installa dal 33 Benvenuto.
 
-Set di scorciatoie: 34 ZP Set Comandi (pulsante tastiera) mostra cosa fa ogni
+Set di scorciatoie: 34 ZP Set Comandi (in ZP Strumenti) mostra cosa fa ogni
 set, salva i tasti attuali come set e passa da un set all'altro (video, Pro Tools, Logic, tuoi). Cambia solo i tasti, con
 backup automatico; il set vale dal riavvio di REAPER.
 
@@ -85,13 +89,13 @@ ZP SHARED BUS / PLUGIN INCLUSI
 - ZP Subliminal Presence Layer
 
 Si installano dallo stesso repository ReaPack e finiscono in
-Effects/ZP_Paolo Balestri JSFX.
+Effects/ZP Suite, nelle rispettive categorie.
 
 Chain Builder prepara la catena, Probe Guard tiene le Probe in fondo al bus.
 Nessun modulo applica correzioni automatiche via bus: Master Pro misura,
 interpreta e suggerisce.
 
-ZP Studio Suite 2.6.6
+Render e consegna
 Render & Copy copia i file renderizzati nella cartella di consegna.
 La copia automatica e Sincronizza ora funzionano anche su Windows
 (con js_ReaScriptAPI) e Linux (con find e stat).

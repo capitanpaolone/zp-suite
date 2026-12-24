@@ -71,6 +71,10 @@ Regola di Paolo, 2026-10-18. Vale per tutti gli agenti (Codex, Claude, altri).
   pubblicazione e' invece automatico: vedi «Versioni, sincronizzazione e pubblicazione» in cima a questo file.
 - reapack-index crea una versione solo nel commit dove cambia @version: se dopo il bump aggiungi file o
   modifiche al pacchetto, rialza la versione prima di pubblicare (2.3.0 uscita senza icone, 2026-10-06).
+- Finche' una versione non e' online si puo' invece riunire il ramo `release/x.y.z` in un solo commit sopra il tag
+  precedente (fatto per la 2.7.0, 2026-12-15): ogni versione nasce con il contenuto finale. Prima della riunione
+  archiviare il ramo (git bundle in Archivio_Storico_ZP). Dopo la pubblicazione: solo nuovi bump.
+- Niente nomi di clienti, progetti o frasi di copioni nei file del repo (commenti, test, docs): il repo e' pubblico.
 
 ## Harmonic Space Carver: cue e helper
 - I cue esistono solo per il Carver: un #HSC cancellato o aggiunto fuori dal Carver si ripristina/toglie
@@ -100,11 +104,19 @@ Regola di Paolo, 2026-10-18. Vale per tutti gli agenti (Codex, Claude, altri).
 - La spunta e' ExtState persistente ZP_STUDIO_SUITE/benvenuto_visto; chi apre il Benvenuto la scrive PRIMA di
   caricare ZP_UI (ZP_UI lo apre se e' vuota). Un pezzo nuovo da installare a mano = una riga nel 33.
 - Scripts/__startup.lua e' dell'utente: si scrive solo il blocco tra ZP_BENVENUTO_HSC_INIZIO e _FINE.
+- Il blocco di avvio non rilancia il Cue Navigator se `ZP_HSC/owner` e' gia' scritto (l'helper lo scrive appena
+  parte): con due avvii nello stesso __startup.lua REAPER mostrava a ogni apertura "Termina istanze / Nuova istanza"
+  (Paolo, 2026-12-16). Il Cue Navigator non imposta lo stato toggle: GetToggleCommandState non basta.
 
 ## Icone
 - Prima di chiedere un'icona nuova (a Codex o altri) controlla che il nome non esista gia' in `ZP Studio Suite/icons`
   e in Data/toolbar_icons: un nome uguale sovrascrive l'icona installata (successo con ZP_tb_23_Chain_Builder, 2026-10-06).
 - Icone toolbar: PNG 90x30 (3 stati 30x30) + `200/` a 180x60; stile REAPER #818989 / #939A9A / #1ABC98.
+- Icone B nuove: aggiungi il disegno in `strumenti/genera_icone_toolbar_B.py` e lancia lo script con i SOLI nomi nuovi
+  (`python3.14 ... ZP_tbB_xx_Nome`): senza argomenti rifa' tutte le icone e cambia i PNG gia' pubblicati. Poi mettile nel
+  @provides del 00 (normale e 200). Il test della toolbar controlla che ogni icona del layout esista nel pacchetto.
+- Toolbar ZP (2026-12-15): ordine per fasi di lavoro; gli strumenti usati meno vanno in `43_ZP_Strumenti.lua`, non in barra.
+  Se cambi `M.LAYOUT` nel 32, aggiorna `ORDINE` in `strumenti/genera_tabella_toolbar.py` e rilancialo (help/toolbar.html IT/EN).
 
 ## Help
 - Ogni modifica visibile a Paolo aggiorna, nello stesso commit, l'help (`help/index.html` e la pagina
@@ -183,6 +195,19 @@ Regola di Paolo, 2026-10-18. Vale per tutti gli agenti (Codex, Claude, altri).
 - Funzioni usate in @gfx: definirle in @init o all'inizio di @gfx, MAI in @sample/@block (lo Stagekeeper l'aveva in fondo a
   @sample, 2026-10-10). Le funzioni definite in @init valgono ovunque.
 - Niente notazione scientifica (`1e-30`): calcolare la costante in @init.
+- Forma d'onda scalata dagli envelope = preferenza REAPER "Scale peaks by pre-fx volume/pan and per-take envelopes",
+  bit 512 di `peaksedges` (0 = scala, 512 = onda originale). Solo con SWS (`SNM_Get/SetIntConfigVar`); verificato sul
+  reaper.ini di Paolo (peaksedges=2057, bit libero, opzione accesa). Usata da 41 De-Breath (tasto O) e da
+  `ZP Onda originale (attiva-disattiva).lua`.
+- Ogni JSFX distribuito ha, subito dopo `desc:`, la riga `author: ZP Suite by Paolo Balestri` (senza `//`): REAPER la
+  mostra nel browser FX e nel nome dell'istanza come sviluppatore, es. `JS: ZP ... (ZP Suite by Paolo Balestri)`.
+  Anche ogni `@author` (Lua, JSFX, language pack) vale `ZP Suite by Paolo Balestri`: un solo valore, niente co-autori
+  (gli agenti sono citati sulla pagina web). Gli script cercano i plugin per sottostringa
+  (`find(...)`), quindi il suffisso non li rompe: non confrontare mai il nome completo con `==` o con pattern ancorati
+  alla fine. run_all.sh (3e) controlla la riga su ogni JSFX (decisione di Paolo, 2026-12-15).
+- Categoria `ZP Reverb` (dalla 2.7.0): JSFX in `Effects/ZP Suite/ZP Reverb/`, script in `Scripts/ZP Suite/ZP Reverb/`.
+  I progetti fatti prima usano `Effects/ZP Reverb/ZP Reverb TSAR.jsfx` (cartella sciolta): non cancellarla. Lo
+  script di sostituzione cerca prima il percorso della Suite, poi quello vecchio. Non cambiare l'ordine degli slider.
 - Assegnazioni dentro `?:` sempre tra parentesi. `slider_show` vuole la maschera `2^(n-1)`.
 
 - Ogni array in memoria (`x[i]`) deve avere un indirizzo base assegnato in @init, in una zona libera:
@@ -196,7 +221,8 @@ Regola di Paolo, 2026-10-18. Vale per tutti gli agenti (Codex, Claude, altri).
   - 0..606: Shared Bus v2.20 legacy telemetria / profili (Probe, BUS Chain, Spoken Finish, Unified Chain, Master Pro; 410..425 Master Reference Block v3.1 Tone/Target)
   - 1000..3583: Shared Bus v3 telemetria multi-istanza a monte -> Master Pro (1000..1015 header/mailbox Open-FX, 1024..3071 tabella 64 nodi x 32 float tipi 1..13, 3072..3583 Track Directory 64 tracce x 8 float) — specifica in `docs/SHARED_BUS_V3.md`
   - 3600..3663: ZP Telemetry Engine summary (3600..3619 stato metro Brown 4.5 / Master Tone, medie e diagnosi)
-  - 3670..3683: Monitor FX Audition Noise bridge (3670..3676 comandi Master Pro magic 905367; 3678..3683 heartbeat/stato ZP Audition Noise Monitor magic 905368)
+  - 3670..3689: Monitor FX Audition Noise & Phase bridge (3670..3676 + 3684..3685 comandi Master Pro magic 905367; 3678..3683 + 3687..3689 heartbeat/stato/fase/correlazione ZP Audition Noise Monitor magic 905368)
+  - 3690..3694: Handoff ZP De-Breath Live -> 41_ZP_DeBreath.lua (magic 905369, red_db, sens_pct, smooth_ms, gate_pauses; comando apertura plugin_num=101 su gmem[3902])
   - 3800..3899: casella comune comandi HSC Carver (3800 destinatario, 3801 comando, 3802 pos, 3803 seq, 3804 ack)
   - 3900..3919: casella PONTE HELP / LINGUA (3900 ponte vivo / heartbeat incrementale, 3901 lingua 0=IT 1=EN, 3902 req_plugin 1..11, 3903 req_seq, 3904 ack_seq, 3905 ack_status; 3906..3919 riserva)
   - 4032..4095: maschere cue per-traccia Carver

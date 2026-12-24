@@ -164,7 +164,7 @@ destinazione() {  # stessa mappa di sincronizza_reaper.sh
   case "$1" in
     "ZP Studio Suite/"*) echo "Scripts/ZP Suite/$1" ;;
     "ZP Lab/"*)          echo "Effects/ZP Suite/$1" ;;
-    "ZP Voce/"*|"ZP Master/"*|"ZP Misura/"*)
+    "ZP Voce/"*|"ZP Master/"*|"ZP Misura/"*|"ZP Reverb/"*)
       case "$1" in *.lua) echo "Scripts/ZP Suite/$1" ;; *) echo "Effects/ZP Suite/$1" ;; esac ;;
   esac
 }
@@ -304,14 +304,14 @@ def dest_di(f):
     top = f.split("/")[0]
     if top == "ZP Studio Suite": out.append("Scripts/ZP Suite/" + f)
     elif top == "ZP Lab": out.append("Effects/ZP Suite/" + f)
-    elif top in ("ZP Voce", "ZP Master", "ZP Misura"):
+    elif top in ("ZP Voce", "ZP Master", "ZP Misura", "ZP Reverb"):
         out.append(("Scripts/ZP Suite/" if f.endswith(".lua") else "Effects/ZP Suite/") + f)
     elif f == "REAPER_Italiano/Italiano (ZP).ReaperLangPack": out.append("LangPack/Italiano (ZP).ReaperLangPack")
     if f.startswith("ZP Studio Suite/icons/") and f.endswith(".png"):
         out.append("Data/toolbar_icons/" + f[len("ZP Studio Suite/icons/"):])
     return out
 files = subprocess.run(["git", "-C", repo, "ls-files", "-co", "--exclude-standard", "-z", "--",
-    "ZP Studio Suite", "ZP Voce", "ZP Master", "ZP Misura", "ZP Lab",
+    "ZP Studio Suite", "ZP Voce", "ZP Master", "ZP Misura", "ZP Reverb", "ZP Lab",
     "REAPER_Italiano/Italiano (ZP).ReaperLangPack"], capture_output=True, text=True).stdout.split("\0")
 mappa, per_hash = {}, {}
 for f in filter(None, files):

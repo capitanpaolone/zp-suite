@@ -9,6 +9,8 @@ NOTI = {  # verificati: variabili locali o parametri di funzioni grafiche, non s
     "ZP Voce/ZP BUS Chain.jsfx": {"a", "cr", "cy", "kr", "mode_y", "pbw", "ph", "pw", "px", "q", "vh", "vx", "vy"},
     "ZP Voce/ZP Magic Voice LAB.jsfx": {"h", "hb", "w", "x", "y", "xl", "xr"},
     "ZP Voce/ZP Voiceover Unified Chain.jsfx": {"cy", "kr", "pbw", "ph", "pw", "px", "q", "vh", "vx", "vy", "cr"},
+    # Y = base dell'array FDN (solo @init/@sample); y minuscola solo come parametro/local di do_ap e funzioni grafiche (2026-12-15)
+    "ZP Reverb/ZP Reverb TSAR.jsfx": {"y"},
 }
 bad = 0
 for f in sorted(glob.glob("ZP */*.jsfx")):

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ZP Master Pro 2.52 — Guida tecnica (ANALOG, TRANSP, ENHANCE, PRECLIP 2x, 4x True Peak)</title>
+  <title>ZP Master Pro 2.54 — Guida tecnica (ANALOG, TRANSP, ENHANCE, PRECLIP 2x, 4x True Peak)</title>
   <style>
     :root {
       color-scheme: dark;
@@ -179,8 +179,8 @@
     <strong>Loudness e A/B onesto:</strong> sia <code>ENHANCE</code> (in <code>TRANSP</code>) sia <code>GLUE</code>/<code>AMU</code> (in <code>ANALOG</code>) alzano la loudness percepita riducendo il crest factor. Per valutare solo il timbro e la tenuta sui transienti, pareggia prima con <code>AUTO</code> o confronta guardando <code>MATCH</code> e <code>LIFT</code>.
   </div>
 
-  <h2>5. Telecomando NOISE (ZP Audition Noise Monitor in Monitor FX)</h2>
-  <p>La barra <code>NOISE</code> in testata non genera rumore dentro il Master Bus: invia comandi via memoria condivisa (<code>gmem[3670..3683]</code>) a <a href="index.html#plugin-audition-noise"><strong>ZP Audition Noise Monitor</strong></a> caricato nella catena <strong>Monitor FX</strong> di REAPER.</p>
+  <h2>5. Telecomando NOISE (ZP Audition Noise Monitor 1.2 in Monitor FX)</h2>
+  <p>La barra <code>NOISE</code> in testata non genera rumore dentro il Master Bus: invia comandi via memoria condivisa (<code>gmem[3670..3689]</code>) a <a href="index.html#plugin-audition-noise"><strong>ZP Audition Noise Monitor 1.2</strong></a> caricato nella catena <strong>Monitor FX</strong> di REAPER (con matrice fase/M-S a 7 posizioni, Vectorscope, Correlation Meter, modelli fisici aggiornati <em>Auto / Furgone</em> e <em>Soffitto / Ufficio</em> e stato sincronizzato con <a href="index.html#tool-42"><strong>42 ZP Monitor Tally</strong></a>).</p>
   <ul>
     <li><strong>Isolamento totale:</strong> il rumore simulato non passa mai dai meter LUFS/TP/BrownSlope di Master Pro e non pu&ograve; finire nei render (n&eacute; offline n&eacute; online).</li>
     <li><strong>4 profili tarati RMS:</strong> <code>CITTA'</code> (Auto Citt&agrave; 50 km/h), <code>AUTOST</code> (Autostrada 120 km/h), <code>ROSA</code> (Ambiente Rosa -3 dB/oct), <code>TRENO</code> (Treno / Aereo).</li>
@@ -190,7 +190,7 @@
 
   <h2>6. Auto dB, Target e Shared Bus v3.1</h2>
   <p><code>TARGET</code> non cambia il gain: misura lo scarto rispetto al riferimento del profilo. La lettura <code>MATCH</code> usa una media lenta di circa <code>4,5 s</code> su energia LUFS/RMS, ignorando i transienti isolati. <code>AUTO</code> applica una correzione lenta entro <code>MAXTRM</code>: il numero grande indica la correzione applicata, <code>MATCH</code> l'errore residuo.</p>
-  <p>Master Pro pubblica il proprio stato completo sullo <strong>Shared Bus v3.1</strong> e ospita nel pannello Navigator le schede <strong>SINTESI</strong> e <strong>CATENA</strong> (con i nodi reali a monte e il badge di <a href="index.html#tool-39"><strong>39 ZP Telemetry Engine</strong></a>). Quando <strong>Tone Guard</strong> &egrave; acceso, il suo orizzonte tonale diventa il riferimento prioritario per il Telemetry Engine; quando &egrave; spento vale il metro fisso <strong>Brown -4,5 dB/oct (&plusmn;10%)</strong>.</p>
+  <p>Master Pro pubblica il proprio stato completo sullo <strong>Shared Bus v3.1</strong> e ospita nel pannello Navigator le schede <strong>SINTESI</strong> e <strong>CATENA</strong> (con i nodi reali a monte e il badge di <a href="index.html#tool-39"><strong>39 ZP Telemetry Engine</strong></a>). Quando <strong>Tone Guard</strong> &egrave; acceso, il suo orizzonte tonale diventa il riferimento prioritario per il Telemetry Engine; quando &egrave; spento vale il metro fisso <strong>Brown -4,5 dB/oct (&plusmn;10%)</strong>. I pulsanti <strong><code>COPIA / INCOLLA</code></strong> trasferiscono tra istanze tutti i 74 parametri e gli stati interni (curve Tone, Link, preset Brown) via <code>gmem</code>; in testata &egrave; disponibile lo switch tema unico chiaro/scuro.</p>
 </main>
 </body>
 </html>

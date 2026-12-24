@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- ZP Studio Suite for REAPER
 -- 30 ZP SRT (v2.1): stazione unica sottotitoli e copioni video.
@@ -270,6 +271,9 @@ local function draw_seg_btn(rect, label, active, enabled, clicked, style, help_t
   gfx.y = rect.y + math.floor((rect.h - th) * 0.5)
   gfx.drawstr(fit)
 
+  if clicked and (not enabled) and in_rect(rect) then
+    set_status("err", help_txt or subtitle or L("Azione non disponibile: seleziona prima gli elementi richiesti in timeline.", "Action unavailable: select the required timeline items first."))
+  end
   return clicked and enabled and hover
 end
 
@@ -331,6 +335,9 @@ local function draw_action_card(rect, title, subtitle, enabled, clicked, tone, h
     gfx.drawstr(fit)
   end
 
+  if clicked and (not enabled) and in_rect(rect) then
+    set_status("err", help_txt or subtitle or L("Azione non disponibile: seleziona prima gli elementi richiesti in timeline.", "Action unavailable: select the required timeline items first."))
+  end
   return clicked and enabled and hover
 end
 
@@ -367,6 +374,9 @@ local function draw_toggle_row(rect, label, on, enabled, clicked, help_txt)
   gfx.x, gfx.y = rect.x + 29, rect.y + math.floor((rect.h - th) * 0.5)
   gfx.drawstr(fit)
 
+  if clicked and (not enabled) and in_rect(rect) then
+    set_status("err", help_txt or subtitle or L("Azione non disponibile: seleziona prima gli elementi richiesti in timeline.", "Action unavailable: select the required timeline items first."))
+  end
   return clicked and enabled and hover
 end
 
@@ -421,7 +431,29 @@ end
 ---------------------------------------------------------------------------
 
 local edit_modal = nil
+local confirm_modal = nil
+local input_modal = nil
 local local_clipboard = ""
+
+local function ask_action_confirm(title, subtitle, rows, note, on_ok)
+  confirm_modal = {
+    title    = title,
+    subtitle = subtitle,
+    rows     = rows or {},
+    note     = note,
+    buttons  = {
+      { id = "cancel", label = L("Annulla", "Cancel") },
+      { id = "ok",     label = L("Procedi", "Proceed"), style = "green" }
+    },
+    on_choice = function(ch_id)
+      if ch_id == "ok" then
+        on_ok()
+      else
+        set_status("info", L("Operazione annullata.", "Operation cancelled."))
+      end
+    end
+  }
+end
 
 local function utf8_prev_cursor(text, cur)
   if cur <= 1 then return 1 end
@@ -442,7 +474,18 @@ local function utf8_next_cursor(text, cur)
 end
 
 local function char_from_code(code)
-  if code < 32 or code > 0x10FFFF then return nil end
+  if code >= 0x75000000 and code < 0x76000000 then code = code - 0x75000000
+  elseif code >= 256 then
+    -- Tasti speciali di gfx.getchar = lettere ASCII impacchettate ('up', 'f1', 'f10', 'ins'...)
+    local n, all_ascii = code, true
+    while n > 0 do
+      local b = n % 256
+      if b < 0x30 or b > 0x7A then all_ascii = false; break end
+      n = (n - b) // 256
+    end
+    if all_ascii then return nil end
+  end
+  if code < 32 or code > 0x10FFFF or code == 127 then return nil end
   local ok, ch = pcall(utf8.char, code)
   return ok and ch or nil
 end
@@ -721,10 +764,34 @@ local function ed_toggle_highlight()
 end
 
 local function ed_load_file()
-  local ok, path = reaper.GetUserFileNameForRead("", "ZP - Carica testo (.docx, .odt, .rtf, .txt, .xlsx)", "")
+  local ok, path = reaper.GetUserFileNameForRead("", "ZP - Carica testo (.docx, .odt, .rtf, .txt, .xlsx, .srt, .json)", "")
   if not ok or not path or path == "" then return end
   local text, terms
-  if path:lower():match("%.xlsx$") then
+  local lp = path:lower()
+  local src_filter = reaper.GetExtState("ZP_STUDIO_SUITE", "gobbo_source_filter")
+  if src_filter ~= "srt_only" and src_filter ~= "json_only" then src_filter = "auto" end
+  if lp:match("%.json$") then
+    if src_filter == "srt_only" then
+      set_status("err", "File JSON esclusi dall'impostazione attuale (Solo SRT).")
+      return
+    end
+    local fh = io.open(path, "rb")
+    if not fh then set_status("err", "Impossibile aprire il file JSON."); return end
+    local raw = fh:read("*a"); fh:close()
+    local ok_m, mont = pcall(dofile, path_of("ZP_Montaggio.lua"))
+    if not (ok_m and mont and mont.json_decode and mont.text_from_transcript) then
+      set_status("err", "Impossibile caricare ZP_Montaggio.lua."); return
+    end
+    local ok_j, doc = pcall(mont.json_decode, raw)
+    if not (ok_j and doc) then set_status("err", "File JSON non valido."); return end
+    text, terms = mont.text_from_transcript(doc), {}
+  elseif lp:match("%.srt$") then
+    if src_filter == "json_only" then
+      set_status("err", "File SRT esclusi dall'impostazione attuale (Solo JSON).")
+      return
+    end
+    text, terms = TESTO.read_file(path, reaper.GetOS())
+  elseif lp:match("%.xlsx$") then
     local xlsx = dofile(path_of("ZP_Xlsx_Copione.lua"))
     local cues, info = xlsx.read(function(name) return TESTO.zip_member(path, name, reaper.GetOS()) end, { choose = xlsx.menu })
     if cues then text, terms = xlsx.to_text(cues), {} elseif info then terms = info else return end
@@ -764,7 +831,7 @@ local function process_editor_key(ch)
   elseif ch == 1685026670 then ed_move_vertical(1); return true
   elseif ch == 1752132965 then ed_set_cursor(1); return true
   elseif ch == 6647396 then ed_set_cursor(#edit_modal.text + 1); return true
-  elseif ch >= 32 and ch <= 1114111 then
+  elseif ch >= 32 then
     local s = char_from_code(ch)
     if s then ed_insert_text(s) end
     return true
@@ -892,20 +959,29 @@ local function pick_subtitle_track_menu(ctx)
     dirty_scan = true
     set_status("ok", L("Traccia «Rythmo Band Testi» pronta.", "Track «Rythmo Band Testi» ready."))
   elseif orig_idx == create_lang_idx then
-    local ok, val = reaper.GetUserInputs(L("Nuova traccia lingua", "New language track"), 1, L("Sigla lingua (es. ENG, ORIG, FRA):", "Language tag (e.g. ENG, ORIG, FRA):"), state.lang_suffix)
-    if ok and ENG.trim(val) ~= "" then
-      local tag = ENG.trim(val):upper():gsub("[^%w_%-]", "")
-      local name = ENG.SUBTITLE_TRACK_NAME .. " " .. tag
-      reaper.Undo_BeginBlock()
-      ENG.get_or_create_subtitle_track(name)
-      reaper.UpdateArrange()
-      reaper.Undo_EndBlock("ZP SRT: crea traccia " .. name, -1)
-      state.active_track_name = name
-      state.lang_suffix = tag
-      save_prefs()
-      dirty_scan = true
-      set_status("ok", L("Traccia creata: ", "Track created: ") .. name)
-    end
+    input_modal = {
+      title = L("Nuova traccia lingua", "New language track"),
+      label = L("Sigla lingua (es. ENG, ORIG, FRA):", "Language tag (e.g. ENG, ORIG, FRA):"),
+      value = state.lang_suffix or "ENG",
+      ok_label = L("Crea traccia", "Create track"),
+      on_submit = function(val)
+        if ENG.trim(val) ~= "" then
+          local tag = ENG.trim(val):upper():gsub("[^%w_%-]", "")
+          if tag ~= "" then
+            local name = ENG.SUBTITLE_TRACK_NAME .. " " .. tag
+            reaper.Undo_BeginBlock()
+            ENG.get_or_create_subtitle_track(name)
+            reaper.UpdateArrange()
+            reaper.Undo_EndBlock("ZP SRT: crea traccia " .. name, -1)
+            state.active_track_name = name
+            state.lang_suffix = tag
+            save_prefs()
+            dirty_scan = true
+            set_status("ok", L("Traccia creata: ", "Track created: ") .. name)
+          end
+        end
+      end,
+    }
   end
 end
 
@@ -936,13 +1012,13 @@ local function draw_context_and_tabs(ctx, clicked)
   local tw = math.floor((gfx.w - pad * 2 - gap * 3) / 4)
   local edit_badge = ctx.short_trk > 0 and (" (" .. tostring(ctx.short_trk) .. ")") or ""
   local tabs = {
-    { id = 1, label = L("1 · CARICA", "1 · LOAD"),
-      help = L("Importa video + SRT/VTT/Excel, solo SRT, solo video o una cartella intera in sequenza.", "Import video + SRT/VTT/Excel, SRT only, video only, or an entire folder batch.") },
-    { id = 2, label = L("2 · SOSTITUISCI & LINGUE", "2 · REPLACE & LANG"),
+    { id = 1, label = L("CARICA & ABBINA", "LOAD & MATCH"),
+      help = L("Carica video + SRT/VTT oppure abbina piu' file VTT/SRT in fila ai video/regioni gia' in timeline.", "Load video + SRT/VTT or match multiple VTT/SRT files in sequence onto existing timeline videos/regions.") },
+    { id = 2, label = L("LINGUE & AGGIORNA", "LANGUAGES & REPLACE"),
       help = L("Aggiorna i sottotitoli (con copia di sicurezza su traccia BKP muta) o aggiungi una traccia lingua Reference.", "Update subtitles (with muted BKP track safety copy) or add a Reference language track.") },
-    { id = 3, label = L("3 · MODIFICA & ACCORPA", "3 · EDIT & COALESCE") .. edit_badge,
+    { id = 3, label = L("MODIFICA & ACCORPA", "EDIT & COALESCE") .. edit_badge,
       help = L("Ispeziona e correggi il testo, accorpa automaticamente gli item brevi da 1-3 parole, unisci, dividi o sposta.", "Inspect and edit cue text, auto-coalesce 1-3 word micro-items, merge, split, or nudge.") },
-    { id = 4, label = L("4 · ESPORTA", "4 · EXPORT"),
+    { id = 4, label = L("ESPORTA", "EXPORT"),
       help = L("Esporta gli SRT finali da qualsiasi traccia testi (per video o regioni) oppure dai take marker dell'audio.", "Export final SRTs from any subtitle track (by video or region) or from audio take markers.") },
   }
   for i, t in ipairs(tabs) do
@@ -987,86 +1063,177 @@ local function run_single_import(mode)
   end
 end
 
+local function handle_subtitles_smart_result(res, err)
+  dirty_scan = true
+  if err then
+    set_status("err", err)
+  elseif res then
+    local msg = (res.matched == 1 and res.srt_name)
+      and string.format(L("Caricato %s (%d battute su «%s»)", "Loaded %s (%d cues on «%s»)"), res.srt_name, res.cues, res.track_name)
+      or  string.format(L("Caricati %d file su %s (%d battute su «%s»)", "Loaded %d files onto %s (%d cues on «%s»)"), res.matched, res.target_kind, res.cues, res.track_name)
+    if (res.regions_created or 0) > 0 then
+      msg = msg .. string.format(L(", %d regioni create", ", %d regions created"), res.regions_created)
+    end
+    if (res.absorbed or 0) > 0 then
+      msg = msg .. string.format(L(", %d brevi accorpate", ", %d short coalesced"), res.absorbed)
+    end
+    set_status("ok", msg .. ".")
+  end
+end
+
+local function run_subtitles_smart()
+  local res, err = ENG.import_subtitles_smart({
+    pos_mode      = state.pos_mode,
+    overlap_mode  = state.overlap_mode,
+    coalesce_opts = current_coalesce_opts(state.coalesce_import),
+    create_region = state.create_region,
+    batch_gap     = state.batch_gap,
+    copy_to_media = state.copy_to_media,
+    make_backup   = state.make_bkp,
+    track_name    = state.active_track_name,
+    on_preview    = function(spec) confirm_modal = spec end,
+    on_done       = handle_subtitles_smart_result,
+  })
+  if res or err then handle_subtitles_smart_result(res, err) end
+end
+
+local function handle_videos_smart_result(res, err)
+  dirty_scan = true
+  if err then
+    set_status("err", err)
+  elseif res then
+    local msg = string.format(L("Caricati %d file media", "Loaded %d media files"), res.videos or 0)
+    if (res.srts or 0) > 0 then
+      msg = msg .. string.format(L(" + %d sottotitoli (%d battute)", " + %d subtitles (%d cues)"), res.srts, res.cues or 0)
+    end
+    set_status("ok", msg .. ".")
+  end
+end
+
+local function run_videos_smart()
+  local res, err = ENG.import_videos_smart({
+    pos_mode         = state.pos_mode,
+    overlap_mode     = state.overlap_mode,
+    coalesce_opts    = current_coalesce_opts(state.coalesce_import),
+    create_region    = state.create_region,
+    create_vox_track = state.create_vox,
+    copy_to_media    = state.copy_to_media,
+    batch_gap        = state.batch_gap,
+    track_name       = state.active_track_name,
+    on_preview       = function(spec) confirm_modal = spec end,
+    on_done          = handle_videos_smart_result,
+  })
+  if res or err then handle_videos_smart_result(res, err) end
+end
+
 local function draw_tab_load(ctx, clicked)
   local pad, y0, h0 = 20, 144, gfx.h - 242
   local col_gap = 16
   local lw = math.floor((gfx.w - pad * 2 - col_gap) * 0.49)
   local rw = (gfx.w - pad * 2 - col_gap) - lw
 
-  local left  = draw_section_panel({ x = pad, y = y0, w = lw, h = h0 }, L("COSA CARICARE IN TIMELINE", "WHAT TO LOAD INTO TIMELINE"))
+  local left  = draw_section_panel({ x = pad, y = y0, w = lw, h = h0 }, L("AGGIUNGI VIDEO O SOTTOTITOLI", "ADD VIDEOS OR SUBTITLES"))
   local right = draw_section_panel({ x = pad + lw + col_gap, y = y0, w = rw, h = h0 }, L("POSIZIONE E REGOLE D'INGRESSO", "PLACEMENT & IMPORT RULES"))
 
-  local by = left.y + 2
-  local cards = {
-    {
-      title = L("Video + SRT / VTT / Excel…", "Video + SRT / VTT / Excel…"),
-      sub   = L("Importa il video, crea la regione e allinea le battute", "Imports video, creates region, and aligns subtitle cues"),
-      fn    = function() run_single_import("video_srt") end
-    },
-    {
-      title = L("Solo SRT / VTT / Excel…", "SRT / VTT / Excel only…"),
-      sub   = (function()
-        local base = L("Carica solo i sottotitoli su «" .. ctx.active_track_name .. "»", "Loads cues onto track «" .. ctx.active_track_name .. "»")
-        if state.pos_mode ~= "auto" then return base end
-        if ctx.cur_region then
-          return L("Timecode dalla regione «" .. ctx.cur_region.name .. "»", "Timecode from region «" .. ctx.cur_region.name .. "»")
-        elseif #ctx.sel_videos > 0 then
-          return L("Sotto il video «" .. ctx.sel_videos[1].base .. "»", "Under video «" .. ctx.sel_videos[1].base .. "»")
-        end
-        return base .. L(" · alla playhead", " · at playhead")
-      end)(),
-      fn    = function() run_single_import("srt_only") end
-    },
-    {
-      title = L("Solo Video…", "Video only…"),
-      sub   = L("Carica il video sulla traccia VIDEO", "Loads video onto VIDEO track"),
-      fn    = function() run_single_import("video_only") end
-    },
-    {
-      title = L("Cartella Batch (Video + SRT omonimi)…", "Folder Batch (Videos + matching SRTs)…"),
-      sub   = L("Accoda tutti i video di una cartella coi rispettivi SRT/VTT", "Queues all videos in a folder with matching SRT/VTT files"),
-      fn    = function()
-        local res, err = ENG.import_folder_batch({
-          pos_mode         = state.pos_mode,
-          overlap_mode     = state.overlap_mode,
-          coalesce_opts    = current_coalesce_opts(state.coalesce_import),
-          create_region    = state.create_region,
-          create_vox_track = state.create_vox,
-          copy_to_media    = state.copy_to_media,
-          batch_gap        = state.batch_gap,
-          track_name       = state.active_track_name
-        })
-        dirty_scan = true
-        if err then set_status("err", err)
-        elseif res then
-          set_status("ok", string.format(
-            L("Cartella «%s»: %d video, %d SRT (%d battute, %d brevi accorpate).",
-              "Folder «%s»: %d videos, %d SRTs (%d cues, %d short coalesced)."),
-            res.folder, res.videos, res.srts, res.cues, res.absorbed or 0
-          ))
-        end
-      end
-    }
-  }
+  local sel_aud_cnt = 0
+  if #ctx.sel_videos == 0 then
+    sel_aud_cnt = #ENG.collect_selected_audio_items()
+  end
+  local seq_label = (#ctx.sel_videos > 0 and string.format(L("%d video selezionati", "%d selected videos"), #ctx.sel_videos))
+    or (sel_aud_cnt > 0 and string.format(L("%d audio selezionati", "%d selected audio"), sel_aud_cnt))
+    or (#ctx.regions > 0 and string.format(L("%d regioni in timeline", "%d timeline regions"), #ctx.regions))
+    or (#ctx.all_videos > 0 and string.format(L("%d video nel progetto", "%d project videos"), #ctx.all_videos))
+    or L("in sequenza in timeline (+ regioni)", "in sequence on timeline (+ regions)")
 
-  for _, c in ipairs(cards) do
-    if draw_action_card({ x = left.x, y = by, w = left.w, h = 52 }, c.title, c.sub, true, clicked, "blue", c.sub) then
-      c.fn()
-    end
-    by = by + 62
+  local by = left.y + 8
+  -- Azione 1: Sottotitoli (1 file o N file insieme con Shift+Click!)
+  if draw_action_card(
+      { x = left.x, y = by, w = left.w, h = 72 },
+      L("Aggiungi Sottotitoli (SRT / VTT / Excel)…", "Add Subtitles (SRT / VTT / Excel)…"),
+      string.format(L("1 file o piu' file insieme (Shift+Click) → %s (prefisso / ordine)", "1 or multiple files (Shift+Click) → %s (prefix / order)"), seq_label),
+      true, clicked, "green",
+      L("Scegli 1 file (va nel punto a destra) oppure piu' file insieme con Shift+Click: li abbina automaticamente per prefisso/prima parola ai video o regioni con anteprima.",
+        "Pick 1 file (uses placement on the right) or multiple files with Shift+Click: auto-matches by prefix/first word onto videos or regions with preview.")) then
+    ask_action_confirm(
+      L("Conferma: Aggiungi Sottotitoli", "Confirm: Add Subtitles"),
+      L("Sto per aprire la selezione file e importare i sottotitoli nel progetto. Procedo?", "I am about to pick files and import subtitles into the project. Proceed?"),
+      {
+        { idx = 1, left = L("Traccia testo", "Text track"), right = tostring(state.active_track_name or "TESTO") },
+        { idx = 2, left = L("Destinazione", "Placement"), right = seq_label },
+        { idx = 3, left = L("Accorpa brevi / Copia Media", "Coalesce / Copy Media"), right = (state.coalesce_import and "ON" or "OFF") .. " / " .. (state.copy_to_media and "ON" or "OFF") },
+      },
+      nil,
+      function() run_subtitles_smart() end
+    )
+  end
+  by = by + 86
+
+  -- Azione 2: Video o Audio (1 file o N file insieme con Shift+Click, con rilevamento automatico sidecar!)
+  if draw_action_card(
+      { x = left.x, y = by, w = left.w, h = 72 },
+      L("Aggiungi Video o Audio (MP4 / MP3 / WAV)…", "Add Video or Audio (MP4 / MP3 / WAV)…"),
+      L("1 o piu' video/audio (Shift+Click) · se ci sono .srt/.vtt accanto li propone subito", "1 or multiple videos/audio (Shift+Click) · auto-detects matching .srt/.vtt sidecars"),
+      true, clicked, "blue",
+      L("Importa 1 o piu' video (su VIDEO) o audio MP3/WAV (su AUDIO REF). Se nella stessa cartella trova .srt/.vtt omonimi o con lo stesso prefisso, chiede se caricarli insieme.",
+        "Imports 1 or multiple videos (onto VIDEO) or MP3/WAV audio (onto AUDIO REF). If matching .srt/.vtt files exist in the same folder, offers to load them together.")) then
+    ask_action_confirm(
+      L("Conferma: Aggiungi Video o Audio", "Confirm: Add Video or Audio"),
+      L("Sto per aprire la selezione file e importare video/audio in timeline (con ricerca automatica di .srt/.vtt accanto). Procedo?", "I am about to pick and import video/audio onto the timeline (auto-detecting .srt/.vtt sidecars). Proceed?"),
+      {
+        { idx = 1, left = L("Tracce", "Tracks"), right = "VIDEO / AUDIO REF" },
+        { idx = 2, left = L("Crea regioni / Traccia VOX", "Create regions / VOX track"), right = (state.create_region and "ON" or "OFF") .. " / " .. (state.create_vox and "ON" or "OFF") },
+        { idx = 3, left = L("Copia in Media", "Copy to Media"), right = state.copy_to_media and "ON" or "OFF" },
+      },
+      nil,
+      function() run_videos_smart() end
+    )
+  end
+  by = by + 88
+
+  gfx.setfont(1, "Arial", 13)
+  UI.set_color(UI.colors.muted)
+  local tip = UI.wrap_text(
+    L("Suggerimento: per abbinare piu' VTT/SRT in batch a video o MP3 con nomi diversi, basta che condividano la prima parola o numero iniziale (es. 01_ / Cause-), poi confermi la tabella.",
+      "Tip: to batch-match VTT/SRT files onto differently named videos or MP3s, share the first word or leading number (e.g. 01_ / Cause-), then confirm the preview table."),
+    left.w
+  )
+  for _, ln in ipairs(tip) do
+    gfx.x, gfx.y = left.x, by; gfx.drawstr(ln); by = by + 18
   end
 
   local gy = left.y + left.h - 30
   gfx.setfont(1, "Arial", 13)
   UI.set_color(UI.colors.muted)
   gfx.x, gfx.y = left.x, gy + 6
-  gfx.drawstr(L("Stacco cartella batch:", "Folder batch gap:"))
-  local gx = left.x + 150
-  for _, gval in ipairs({ 1, 3, 5, 10 }) do
-    if draw_seg_btn({ x = gx, y = gy, w = 52, h = 28, font = 13 }, tostring(gval) .. "s", state.batch_gap == gval, true, clicked, "seg") then
+  gfx.drawstr(L("Stacco batch:", "Batch gap:"))
+  local gx = left.x + 98
+  for _, gval in ipairs({ 5, 10 }) do
+    if draw_seg_btn({ x = gx, y = gy, w = 54, h = 28, font = 13 }, tostring(gval) .. "s", state.batch_gap == gval, true, clicked, "seg") then
       state.batch_gap = gval; save_prefs()
     end
-    gx = gx + 58
+    gx = gx + 60
+  end
+  local is_custom_gap = (state.batch_gap ~= 5 and state.batch_gap ~= 10)
+  local custom_lbl = is_custom_gap
+    and (tostring(state.batch_gap) .. "s ✎")
+    or  L("Personalizzato…", "Custom…")
+  local custom_w = math.max(96, left.x + left.w - gx)
+  if draw_seg_btn({ x = gx, y = gy, w = custom_w, h = 28, font = 13 }, custom_lbl, is_custom_gap, true, clicked, "seg",
+      L("Imposta qualsiasi pausa in secondi tra i file caricati in sequenza (es. 15, 20, 30, 60…).",
+        "Set any gap in seconds between sequentially loaded files (e.g. 15, 20, 30, 60…).")) then
+    input_modal = {
+      title = L("Stacco batch", "Batch gap"),
+      label = L("Secondi tra un file e il successivo (es. 15, 20, 30):", "Seconds between files (e.g. 15, 20, 30):"),
+      value = tostring(state.batch_gap or 5),
+      ok_label = L("Imposta", "Apply"),
+      on_submit = function(val_g)
+        local num = tonumber((tostring(val_g or ""):gsub(",", ".")))
+        if num and num >= 0 then
+          state.batch_gap = math.floor(num * 10 + 0.5) / 10
+          save_prefs()
+        end
+      end,
+    }
   end
 
   -- Colonna destra
@@ -1130,8 +1297,8 @@ local function draw_tab_load(ctx, clicked)
     },
     {
       val = state.create_region,
-      lbl = L("Crea regione di progetto col nome del video", "Create project region named after video"),
-      hlp = L("Comoda per esportare in seguito gli SRT o i render per singolo episodio/clip.", "Handy for later per-clip SRT export or rendering."),
+      lbl = L("Crea regione di progetto col nome del file", "Create project region named after file"),
+      hlp = L("Crea una regione per ogni video, audio o file SRT/VTT caricato (comoda per esportazioni e render).", "Creates a region for each imported video, audio, or SRT/VTT file."),
       set = function(v) state.create_region = v end
     },
     {
@@ -1162,17 +1329,7 @@ end
 -- 7. SCHEDA 2 · SOSTITUISCI & LINGUE
 ---------------------------------------------------------------------------
 
-local function run_replace_action(scope)
-  local res, err = ENG.replace_or_add_language({
-    operation     = state.rep_op,
-    scope         = scope,
-    lang_suffix   = state.lang_suffix,
-    track_name    = state.active_track_name,
-    make_backup   = state.make_bkp,
-    overlap_mode  = state.overlap_mode,
-    copy_to_media = state.copy_to_media,
-    coalesce_opts = current_coalesce_opts(state.coalesce_import)
-  })
+local function handle_replace_result(res, err)
   dirty_scan = true
   if err then
     set_status("err", err)
@@ -1189,6 +1346,22 @@ local function run_replace_action(scope)
     end
     set_status("ok", msg .. ".")
   end
+end
+
+local function run_replace_action(scope)
+  local res, err = ENG.replace_or_add_language({
+    operation     = state.rep_op,
+    scope         = scope,
+    lang_suffix   = state.lang_suffix,
+    track_name    = state.active_track_name,
+    make_backup   = state.make_bkp,
+    overlap_mode  = state.overlap_mode,
+    copy_to_media = state.copy_to_media,
+    coalesce_opts = current_coalesce_opts(state.coalesce_import),
+    on_preview    = function(spec) confirm_modal = spec end,
+    on_done       = handle_replace_result,
+  })
+  if res or err then handle_replace_result(res, err) end
 end
 
 local function draw_tab_replace(ctx, clicked)
@@ -1227,11 +1400,21 @@ local function draw_tab_replace(ctx, clicked)
     end
     local custom_x = left.x + 5 * (cw + 6)
     if draw_seg_btn({ x = custom_x, y = ly, w = left.w - 5 * (cw + 6), h = 30, font = 13 }, L("Altro…", "Custom…"), false, true, clicked, "subtle") then
-      local ok, v = reaper.GetUserInputs(L("Sigla lingua Reference", "Reference language tag"), 1, L("Sigla (es. POR, JPN, TRAD):", "Tag (e.g. POR, JPN, REF):"), state.lang_suffix)
-      if ok and ENG.trim(v) ~= "" then
-        state.lang_suffix = ENG.trim(v):upper():gsub("[^%w_%-]", "")
-        save_prefs()
-      end
+      input_modal = {
+        title = L("Sigla lingua Reference", "Reference language tag"),
+        label = L("Sigla (es. POR, JPN, TRAD):", "Tag (e.g. POR, JPN, REF):"),
+        value = state.lang_suffix or "ENG",
+        ok_label = L("Imposta", "Apply"),
+        on_submit = function(v)
+          if ENG.trim(v) ~= "" then
+            local tag = ENG.trim(v):upper():gsub("[^%w_%-]", "")
+            if tag ~= "" then
+              state.lang_suffix = tag
+              save_prefs()
+            end
+          end
+        end,
+      }
     end
     ly = ly + 44
   else
@@ -1271,11 +1454,20 @@ local function draw_tab_replace(ctx, clicked)
     and (L("Aggiungi «", "Add «") .. state.lang_suffix .. "» ")
     or  L("Sostituisci ", "Replace ")
 
+  local verb_clean = (verb:gsub("^%s+", ""):gsub("%s+$", ""))
   if draw_action_card({ x = right.x, y = ry, w = right.w, h = 58 },
       verb .. string.format(L("sui video selezionati (%d)", "on selected videos (%d)"), #ctx.sel_videos),
-      L("Chiede l'SRT/VTT/Excel per ciascun video selezionato (1 o più video)", "Prompts for SRT/VTT/Excel for each selected video (1 or multiple)"),
+      L("Scegli 1 o piu' file insieme (Shift+Click) → abbina per prefisso/ordine con anteprima", "Select 1 or multiple files (Shift+Click) → matches by prefix/order with preview"),
       #ctx.sel_videos > 0, clicked, "blue") then
-    run_replace_action("selected_videos")
+    ask_action_confirm(
+      L("Conferma: Sostituisci / Aggiorna sui video selezionati", "Confirm: Replace / Update on selected videos"),
+      string.format(L("Sto per «%s» sui %d video selezionati (traccia %s). Procedo?", "I am about to «%s» on %d selected video(s) (track %s). Proceed?"), verb_clean, #ctx.sel_videos, tostring(state.active_track_name or "TESTO")),
+      {
+        { idx = 1, left = L("Backup / Sovrapposizioni", "Backup / Overlaps"), right = (state.make_bkp and "ON" or "OFF") .. " / " .. tostring(state.overlap_mode or "") },
+      },
+      nil,
+      function() run_replace_action("selected_videos") end
+    )
   end
   ry = ry + 72
 
@@ -1284,15 +1476,31 @@ local function draw_tab_replace(ctx, clicked)
       verb .. L("nella regione ", "in region ") .. reg_lbl,
       L("Allinea i tempi dell'SRT all'inizio della regione sotto la playhead", "Aligns SRT timestamps to the start of the region under the playhead"),
       ctx.cur_region ~= nil, clicked, "blue") then
-    run_replace_action("cursor_region")
+    ask_action_confirm(
+      L("Conferma: Sostituisci / Aggiorna nella regione", "Confirm: Replace / Update in region"),
+      string.format(L("Sto per «%s» nella regione %s (traccia %s). Procedo?", "I am about to «%s» in region %s (track %s). Proceed?"), verb_clean, reg_lbl, tostring(state.active_track_name or "TESTO")),
+      {
+        { idx = 1, left = L("Backup / Sovrapposizioni", "Backup / Overlaps"), right = (state.make_bkp and "ON" or "OFF") .. " / " .. tostring(state.overlap_mode or "") },
+      },
+      nil,
+      function() run_replace_action("cursor_region") end
+    )
   end
   ry = ry + 72
 
   if draw_action_card({ x = right.x, y = ry, w = right.w, h = 58 },
-      verb .. string.format(L("da file omonimi su tutti i video (%d)", "from matching files on all videos (%d)"), #ctx.all_videos),
-      L("Cerca automaticamente accanto a ogni video un .srt/.vtt con lo stesso nome", "Automatically loads matching sidecar .srt/.vtt files next to project videos"),
+      verb .. string.format(L("da file in cartella su tutti i video (%d)", "from matching sidecars on all videos (%d)"), #ctx.all_videos),
+      L("Cerca automaticamente accanto a ogni video un .srt/.vtt omonimo o con stesso prefisso", "Automatically finds matching or same-prefix .srt/.vtt next to project videos"),
       #ctx.all_videos > 0, clicked, "blue") then
-    run_replace_action("all_matching")
+    ask_action_confirm(
+      L("Conferma: Aggiorna da cartella su tutti i video", "Confirm: Update from sidecars on all videos"),
+      string.format(L("Sto per cercare i file .srt/.vtt accanto a tutti i %d video del progetto ed eseguire «%s» sulla traccia %s. Procedo?", "I am about to scan sidecars next to all %d project video(s) and run «%s» on track %s. Proceed?"), #ctx.all_videos, verb_clean, tostring(state.active_track_name or "TESTO")),
+      {
+        { idx = 1, left = L("Backup / Sovrapposizioni", "Backup / Overlaps"), right = (state.make_bkp and "ON" or "OFF") .. " / " .. tostring(state.overlap_mode or "") },
+      },
+      nil,
+      function() run_replace_action("all_matching") end
+    )
   end
 end
 
@@ -1300,31 +1508,125 @@ end
 -- 8. SCHEDA 3 · MODIFICA & ACCORPA
 ---------------------------------------------------------------------------
 
+local edit_list_scroll = 0
+
 local function draw_tab_edit(ctx, clicked)
   local pad, y0, h0 = 20, 144, gfx.h - 242
   local col_gap = 16
-  local lw = math.floor((gfx.w - pad * 2 - col_gap) * 0.45)
+  local lw = math.floor((gfx.w - pad * 2 - col_gap) * 0.60)
   local rw = (gfx.w - pad * 2 - col_gap) - lw
 
-  local left  = draw_section_panel({ x = pad, y = y0, w = lw, h = h0 }, L("ISPETTORE & TESTO BATTUTA LIVE", "LIVE CUE INSPECTOR & TEXT"))
-  local right = draw_section_panel({ x = pad + lw + col_gap, y = y0, w = rw, h = h0 }, L("ACCORPA ITEM BREVI · UNISCI · DIVIDI · SPOSTA", "COALESCE SHORT CUES · MERGE · SPLIT · NUDGE"))
+  local multi_sel = (#ctx.sel_texts >= 2)
+  local left_title = multi_sel
+    and string.format(L("BATTUTE SELEZIONATE (%d) · CLICCA IL DIVISORIO PER UNIRE", "SELECTED CUES (%d) · CLICK DIVIDER TO MERGE"), #ctx.sel_texts)
+    or  L("ISPETTORE & TESTO BATTUTA LIVE", "LIVE CUE INSPECTOR & TEXT")
+  local left  = draw_section_panel({ x = pad, y = y0, w = lw, h = h0 }, left_title)
+  local right = draw_section_panel({ x = pad + lw + col_gap, y = y0, w = rw, h = h0 }, L("AZIONI RAPIDE", "QUICK ACTIONS"))
 
   local info = ctx.sel_info
   local ly = left.y + 2
   local btn_bar_y = left.y + left.h - 34
 
-  if not info then
+  if multi_sel then
+    -- Vista multi-battuta: tutte le battute selezionate in fila + divisorio cliccabile [ ⇄ Unisci ] tra l'una e l'altra!
+    local list_h = btn_bar_y - ly - 8
+    local list_r = { x = left.x, y = ly, w = left.w, h = list_h }
+    if in_rect(list_r) and gfx.mouse_wheel ~= 0 then
+      edit_list_scroll = math.max(0, edit_list_scroll + (gfx.mouse_wheel > 0 and -1 or 1))
+      gfx.mouse_wheel = 0
+    end
+    local card_h = 46
+    local div_h  = 22
+    local stride = card_h + div_h
+    local max_vis = math.max(1, math.floor((list_h + div_h) / stride))
+    local max_scr = math.max(0, #ctx.sel_texts - max_vis)
+    if edit_list_scroll > max_scr then edit_list_scroll = max_scr end
+
+    local cur_y = ly
+    for i = edit_list_scroll + 1, #ctx.sel_texts do
+      if cur_y + card_h > ly + list_h then break end
+      local c_it = ctx.sel_texts[i]
+      local cr = { x = left.x, y = cur_y, w = left.w - (max_scr > 0 and 14 or 0), h = card_h }
+      local chov = in_rect(cr)
+      gfx.set(chov and 0.13 or 0.085, chov and 0.15 or 0.095, chov and 0.21 or 0.13, 1)
+      UI.fill_round(cr.x, cr.y, cr.w, cr.h, 5)
+      gfx.set(chov and 0.44 or 0.24, chov and 0.62 or 0.26, chov and 0.88 or 0.34, 1)
+      if gfx.roundrect then gfx.roundrect(cr.x, cr.y, cr.w - 1, cr.h - 1, 5, true) end
+      hint_rect(cr, L("Clicca sulla battuta per modificarne il testo.", "Click cue to edit its text."))
+
+      gfx.setfont(1, "Arial", 11, "b")
+      gfx.set(0.58, 0.72, 0.88, 1)
+      gfx.x, gfx.y = cr.x + 8, cr.y + 5
+      gfx.drawstr(string.format("#%d · %s → %s", i, fmt_tc(c_it.pos), fmt_tc(c_it.end_pos)))
+
+      gfx.setfont(1, "Arial", 13)
+      UI.set_color(UI.colors.text)
+      local one_line = tostring(c_it.text or ""):gsub("[\r\n]+", " / ")
+      if one_line == "" then one_line = L("(vuota)", "(empty)") end
+      gfx.x, gfx.y = cr.x + 8, cr.y + 22
+      gfx.drawstr(UI.fit_text(one_line, cr.w - 16))
+
+      if clicked and chov then
+        open_item_editor(c_it.item, string.format(L("Modifica battuta #%d", "Edit cue #%d"), i))
+      end
+
+      cur_y = cur_y + card_h
+      -- Divisorio cliccabile [ ⇄ Unisci ] tra battuta i e battuta i+1
+      if i < #ctx.sel_texts and (cur_y + div_h <= ly + list_h) then
+        local dr = { x = left.x + 28, y = cur_y + 2, w = cr.w - 56, h = div_h - 4 }
+        local dhov = in_rect(dr)
+        gfx.set(0.24, 0.26, 0.34, 0.75)
+        gfx.line(left.x + 4, cur_y + math.floor(div_h * 0.5), left.x + cr.w - 4, cur_y + math.floor(div_h * 0.5))
+        gfx.set(dhov and 0.18 or 0.11, dhov and 0.44 or 0.16, dhov and 0.32 or 0.22, 1)
+        UI.fill_round(dr.x, dr.y, dr.w, dr.h, 4)
+        gfx.set(dhov and 0.36 or 0.28, dhov and 0.88 or 0.46, dhov and 0.58 or 0.60, 1)
+        if gfx.roundrect then gfx.roundrect(dr.x, dr.y, dr.w - 1, dr.h - 1, 4, true) end
+        gfx.setfont(1, "Arial", 11, "b")
+        gfx.set(dhov and 1 or 0.76, dhov and 1 or 0.88, dhov and 1 or 0.96, 1)
+        local dlbl = string.format(L("⇄ Unisci #%d + #%d", "⇄ Merge #%d + #%d"), i, i + 1)
+        local tw, th = gfx.measurestr(dlbl)
+        gfx.x = dr.x + math.floor((dr.w - tw) * 0.5)
+        gfx.y = dr.y + math.floor((dr.h - th) * 0.5)
+        gfx.drawstr(dlbl)
+        hint_rect(dr, L("Un clic fonde subito queste due battute adiacenti in timeline (Cmd+Z per annullare).", "One click merges these two adjacent cues immediately (Cmd+Z to undo)."))
+        if clicked and dhov then
+          local it_a, it_b, idx_a, idx_b = c_it.item, ctx.sel_texts[i + 1].item, i, i + 1
+          ask_action_confirm(
+            L("Conferma: Unisci due battute", "Confirm: Merge two cues"),
+            string.format(L("Sto per fondere in timeline le battute #%d e #%d in un solo item. Procedo?", "I am about to merge cues #%d and #%d into one item. Proceed?"), idx_a, idx_b),
+            nil, L("Annullabile con Cmd+Z.", "Undoable with Cmd+Z."),
+            function()
+              local merged, err = ENG.merge_two_items(it_a, it_b)
+              dirty_scan = true
+              if err then set_status("err", err)
+              else set_status("ok", string.format(L("Unite battute #%d e #%d.", "Merged cues #%d and #%d."), idx_a, idx_b)) end
+            end
+          )
+        end
+        cur_y = cur_y + div_h
+      end
+    end
+
+    -- Scrollbar destra se ci sono piu' battute
+    if max_scr > 0 then
+      local sbx, sby, sbw, sbh = left.x + left.w - 10, ly, 8, list_h
+      gfx.set(0.06, 0.07, 0.09, 1); gfx.rect(sbx, sby, sbw, sbh, true)
+      local th = math.max(20, math.floor(sbh * (max_vis / #ctx.sel_texts)))
+      local ty = sby + math.floor((edit_list_scroll / max_scr) * (sbh - th))
+      gfx.set(0.32, 0.62, 0.92, 0.9); gfx.rect(sbx + 1, ty, sbw - 2, th, true)
+    end
+  elseif not info then
     gfx.setfont(1, "Arial", 14)
     UI.set_color(UI.colors.muted)
     local msg = UI.wrap_text(
-      L("Seleziona un item in timeline per vederne origine, durata, CPS e testo completo, oppure crea subito una nuova battuta alla playhead.",
-        "Select any timeline item to inspect its source, duration, CPS, and full text, or create a new cue at the playhead."),
+      L("Seleziona 1 battuta per modificarla, oppure 2 o piu' battute in fila per vederle tutte qui con il divisorio cliccabile [ Unisci ].",
+        "Select 1 cue to edit it, or 2+ cues to see them all listed here with clickable [ Merge ] dividers."),
       left.w
     )
     for _, ln in ipairs(msg) do gfx.x, gfx.y = left.x, ly; gfx.drawstr(ln); ly = ly + 21 end
   else
     local rows = {
-      { L("Traccia", "Track"), info.track_name .. (info.count > 1 and string.format(L("  (+%d sel.)", "  (+%d sel.)"), info.count - 1) or "") },
+      { L("Traccia", "Track"), info.track_name },
       { L("Tempo", "Time"),    fmt_tc(info.pos) .. " → " .. fmt_tc(info.end_pos) .. string.format("  (%.2f s)", info.len) },
     }
     if info.is_text then
@@ -1332,37 +1634,13 @@ local function draw_tab_edit(ctx, clicked)
         L("Metriche", "Metrics"),
         string.format(L("%d parole · %d righe · %.1f CPS", "%d words · %d lines · %.1f CPS"), info.words, info.lines, info.cps)
       }
-      local orig_str
-      if info.sync_key ~= "" then
-        orig_str = L("Agganciata a marker audio (29)", "Linked to audio marker (29)")
-      elseif info.srt_file ~= "" or info.srt_cue ~= "" then
-        orig_str = (info.srt_file ~= "" and info.srt_file or "SRT") .. (info.srt_cue ~= "" and ("  #" .. info.srt_cue) or "")
-      else
-        orig_str = L("Scritta / modificata in timeline", "Manual / timeline cue")
-      end
-      rows[#rows + 1] = { L("Origine", "Origin"), orig_str }
-    elseif info.is_video then
-      rows[#rows + 1] = { L("Tipo", "Type"), L("Item Video: ", "Video item: ") .. ENG.basename(info.src_path) }
-    elseif info.is_audio then
-      rows[#rows + 1] = { L("Audio", "Audio"), ENG.basename(info.src_path) .. string.format(L(" (%d marker)", " (%d markers)"), info.take_markers or 0) }
     end
-
     for _, kv in ipairs(rows) do
-      gfx.setfont(1, "Arial", 13)
-      UI.set_color(UI.colors.muted)
-      gfx.x, gfx.y = left.x, ly
-      gfx.drawstr(kv[1] .. ":")
+      gfx.setfont(1, "Arial", 13); UI.set_color(UI.colors.muted); gfx.x, gfx.y = left.x, ly; gfx.drawstr(kv[1] .. ":")
       gfx.setfont(1, "Arial", 13, "b")
-      if kv[1] == L("Metriche", "Metrics") and info.cps > 20 then
-        gfx.set(0.98, 0.78, 0.32, 1)
-      else
-        UI.set_color(UI.colors.text)
-      end
-      gfx.x, gfx.y = left.x + 72, ly
-      gfx.drawstr(UI.fit_text(kv[2], left.w - 74))
-      ly = ly + 20
+      if kv[1] == L("Metriche", "Metrics") and info.cps > 20 then gfx.set(0.98, 0.78, 0.32, 1) else UI.set_color(UI.colors.text) end
+      gfx.x, gfx.y = left.x + 72, ly; gfx.drawstr(UI.fit_text(kv[2], left.w - 74)); ly = ly + 20
     end
-
     if info.is_text then
       ly = ly + 6
       local box_h = math.max(56, btn_bar_y - ly - 10)
@@ -1372,13 +1650,9 @@ local function draw_tab_edit(ctx, clicked)
       UI.fill_round(box_r.x, box_r.y, box_r.w, box_r.h, 5)
       gfx.set(b_hover and 0.44 or 0.26, b_hover and 0.56 or 0.28, b_hover and 0.74 or 0.36, 1)
       if gfx.roundrect then gfx.roundrect(box_r.x, box_r.y, box_r.w - 1, box_r.h - 1, 5, true) end
-      hint_rect(box_r, L("Clicca sul riquadro o su «Modifica testo…» per correggere la battuta.", "Click the text box or «Edit text…» to edit this cue."))
-      if clicked and b_hover then
-        open_item_editor(info.item)
-      end
-
-      gfx.setfont(1, "Arial", 15)
-      UI.set_color(info.text ~= "" and UI.colors.text or UI.colors.muted)
+      hint_rect(box_r, L("Clicca sul riquadro per aprire l'editor testo.", "Click the box to edit cue text."))
+      if clicked and b_hover then open_item_editor(info.item) end
+      gfx.setfont(1, "Arial", 15); UI.set_color(info.text ~= "" and UI.colors.text or UI.colors.muted)
       local preview = info.text ~= "" and info.text or L("(battuta vuota — clicca per scrivere)", "(empty cue — click to type)")
       local wrapped = UI.wrap_text(preview, box_r.w - 18)
       local max_ln = math.max(1, math.floor((box_r.h - 12) / 21))
@@ -1393,160 +1667,149 @@ local function draw_tab_edit(ctx, clicked)
   local half_l = math.floor((left.w - 8) / 2)
   local can_edit = info ~= nil and info.is_text
   if draw_seg_btn({ x = left.x, y = btn_bar_y, w = half_l, h = 32, font = 14 },
-      L("Modifica testo…", "Edit text…"), can_edit, can_edit, clicked, "seg",
-      L("Apre l'editor completo (Incolla pulito, Pulisci spazi, Unisci righe PDF, Evidenzia) dentro ZP SRT.", "Opens the full script editor right inside ZP SRT.")) then
+      L("Modifica testo…", "Edit text…"), can_edit, can_edit, clicked, "seg") then
     open_item_editor(info.item)
   end
-
   if draw_seg_btn({ x = left.x + half_l + 8, y = btn_bar_y, w = left.w - half_l - 8, h = 32, font = 14 },
-      L("+ Nuova battuta qui", "+ New cue here"), false, true, clicked, "green",
-      L("Crea un item di testo di 3 s alla playhead sulla traccia attiva e apre subito l'editor.", "Creates a 3 s subtitle cue at the playhead and opens the editor immediately.")) then
-    local created = ENG.create_blank_cue(ctx.active_track_name, "TESTO", 3.0)
-    dirty_scan = true
-    if created then open_item_editor(created, L("Nuova battuta", "New cue")) end
+      L("+ Nuova battuta qui", "+ New cue here"), false, true, clicked, "green") then
+    local tname = ctx.active_track_name
+    ask_action_confirm(
+      L("Conferma: Nuova battuta", "Confirm: New cue"),
+      string.format(L("Sto per creare una nuova battuta vuota (3 s) alla playhead sulla traccia «%s». Procedo?", "I am about to create a blank 3 s cue at the playhead on track «%s». Proceed?"), tostring(tname or "TESTO")),
+      nil, nil,
+      function()
+        local created = ENG.create_blank_cue(tname, "TESTO", 3.0)
+        dirty_scan = true
+        if created then open_item_editor(created, L("Nuova battuta", "New cue")) end
+      end
+    )
   end
 
-  -- DESTRA: 1) Accorpa item brevi  2) Unisci & Dividi  3) Nudge
-  local ry = right.y + 2
-  gfx.setfont(1, "Arial", 13, "b")
-  UI.set_color(UI.colors.gold)
-  gfx.x, gfx.y = right.x, ry
-  gfx.drawstr(UI.fit_text(L("Accorpa item brevi (assorbe le paroline isolate nel dialogo vicino)", "Coalesce short cues (absorbs isolated 1-3 word crumbs into dialogue)"), right.w))
+  -- DESTRA SNELLITA: solo 3 blocchi essenziali (Dividi · Accorpa brevi · Sposta)
+  local ry = right.y + 4
+  gfx.setfont(1, "Arial", 13, "b"); UI.set_color(UI.colors.title)
+  gfx.x, gfx.y = right.x, ry; gfx.drawstr(L("1 · Dividi / Unisci tutto", "1 · Split / Merge all"))
   ry = ry + 22
 
-  gfx.setfont(1, "Arial", 13)
-  UI.set_color(UI.colors.muted)
-  gfx.x, gfx.y = right.x, ry + 5
-  gfx.drawstr(L("Soglia:", "Max:"))
-  local sx = right.x + 50
-  for _, wopt in ipairs({ { 1, "1 par." }, { 2, L("≤2 par.", "≤2 w") }, { 3, L("≤3 par.", "≤3 w") } }) do
-    if draw_seg_btn({ x = sx, y = ry, w = 62, h = 26, font = 13 }, wopt[2], state.short_max_words == wopt[1], true, clicked, "seg") then
+  local w2 = math.floor((right.w - 6) / 2)
+  if draw_seg_btn({ x = right.x, y = ry, w = w2, h = 34, font = 13 },
+      L("Dividi a Playhead", "Split at Playhead"), false, ctx.active_track ~= nil or #ctx.sel_texts > 0, clicked, "seg",
+      L("Taglia la battuta alla playhead sul confine di parola.", "Splits cue at playhead on word boundary.")) then
+    local act_tr = ctx.active_track
+    ask_action_confirm(
+      L("Conferma: Dividi a Playhead", "Confirm: Split at Playhead"),
+      string.format(L("Sto per tagliare la battuta sotto la playhead (traccia «%s») sul confine di parola. Procedo?", "I am about to split the cue at the playhead (track «%s») on a word boundary. Proceed?"), tostring(ctx.active_track_name or "TESTO")),
+      nil, L("Annullabile con Cmd+Z.", "Undoable with Cmd+Z."),
+      function()
+        local res, err = ENG.split_at_playhead(act_tr)
+        dirty_scan = true
+        if err then set_status("err", err)
+        elseif res then set_status("ok", L("Battuta divisa alla playhead.", "Cue split at playhead.")) end
+      end
+    )
+  end
+  if draw_seg_btn({ x = right.x + w2 + 6, y = ry, w = right.w - w2 - 6, h = 34, font = 13 },
+      L("Separa righe", "Split lines"), false, #ctx.sel_texts > 0, clicked, "seg",
+      L("Separa una battuta multi-riga in item consecutivi.", "Splits multi-line cue into consecutive items.")) then
+    local nsel = #ctx.sel_texts
+    ask_action_confirm(
+      L("Conferma: Separa righe", "Confirm: Split lines"),
+      string.format(L("Sto per separare le righe delle %d battute selezionate in item consecutivi. Procedo?", "I am about to split lines of %d selected cue(s) into consecutive items. Proceed?"), nsel),
+      nil, L("Annullabile con Cmd+Z.", "Undoable with Cmd+Z."),
+      function()
+        local res, err = ENG.split_multiline_selected()
+        dirty_scan = true
+        if err then set_status("err", err)
+        elseif res then set_status("ok", string.format(L("Separate %d battute in %d item.", "Split %d cues into %d items."), res.split_items, res.resulting)) end
+      end
+    )
+  end
+  ry = ry + 40
+
+  local merge_lbl = (#ctx.sel_texts >= 2)
+    and string.format(L("Unisci tutte le %d selezionate", "Merge all %d selected"), #ctx.sel_texts)
+    or  L("Unisci con la prossima", "Merge with next")
+  if draw_seg_btn({ x = right.x, y = ry, w = right.w, h = 32, font = 13 }, merge_lbl, false, #ctx.sel_texts >= 1, clicked, "seg") then
+    local mdesc = (#ctx.sel_texts >= 2)
+      and string.format(L("Sto per unire tutte le %d battute selezionate in un solo item. Procedo?", "I am about to merge all %d selected cues into one item. Proceed?"), #ctx.sel_texts)
+      or  L("Sto per unire la battuta selezionata con quella subito successiva. Procedo?", "I am about to merge the selected cue with the next one. Proceed?")
+    ask_action_confirm(
+      L("Conferma: Unisci battute", "Confirm: Merge cues"),
+      mdesc, nil, L("Annullabile con Cmd+Z.", "Undoable with Cmd+Z."),
+      function()
+        local res, err = ENG.merge_selected_or_next()
+        dirty_scan = true
+        if err then set_status("err", err)
+        elseif res then set_status("ok", string.format(L("Unite %d battute.", "Merged %d cues."), res.count or 2)) end
+      end
+    )
+  end
+  ry = ry + 46
+
+  -- Blocco 2: Accorpa brevi automatico (1 solo pulsante contestuale + soglia)
+  gfx.set(0.18, 0.20, 0.26, 1); gfx.line(right.x, ry - 8, right.x + right.w, ry - 8)
+  gfx.setfont(1, "Arial", 13, "b"); UI.set_color(UI.colors.gold)
+  gfx.x, gfx.y = right.x, ry; gfx.drawstr(L("2 · Accorpa paroline isolate", "2 · Auto-coalesce crumbs"))
+  ry = ry + 22
+
+  local w3 = math.floor((right.w - 12) / 3)
+  for i, wopt in ipairs({ { 1, "1 par." }, { 2, L("≤2 par.", "≤2 w") }, { 3, L("≤3 par.", "≤3 w") } }) do
+    local wu = (i == 3) and (right.w - 2 * (w3 + 6)) or w3
+    if draw_seg_btn({ x = right.x + (i - 1) * (w3 + 6), y = ry, w = wu, h = 26, font = 12 }, wopt[2], state.short_max_words == wopt[1], true, clicked, "seg") then
       state.short_max_words = wopt[1]; save_prefs(); dirty_scan = true
     end
-    sx = sx + 66
   end
-
-  gfx.setfont(1, "Arial", 13)
-  UI.set_color(UI.colors.muted)
-  gfx.x, gfx.y = sx + 6, ry + 5
-  gfx.drawstr("Gap:")
-  sx = sx + 40
-  for _, gopt in ipairs({ 0.5, 0.9, 1.5 }) do
-    if draw_seg_btn({ x = sx, y = ry, w = 48, h = 26, font = 13 }, string.format("%.1fs", gopt), math.abs(state.short_max_gap - gopt) < 0.05, true, clicked, "seg") then
-      state.short_max_gap = gopt; save_prefs(); dirty_scan = true
-    end
-    sx = sx + 52
-  end
-  ry = ry + 34
+  ry = ry + 32
 
   local c_opts = current_coalesce_opts(true)
-  local w3 = math.floor((right.w - 12) / 3)
-  local coal_btns = {
-    {
-      scope = "selected",
-      label = string.format(L("Selezionati (%d)", "Selected (%d)"), ctx.short_sel),
-      en    = #ctx.sel_texts >= 2 and ctx.short_sel > 0,
-      hlp   = L("Accorpa i micro-item solo tra le battute selezionate (1 solo passo di Undo, preserva ancore Gobbo).", "Coalesces short crumbs strictly within selected text items (single Undo step, preserves Gobbo anchors).")
-    },
-    {
-      scope = "region",
-      label = string.format(L("Regione (%d)", "Region (%d)"), ctx.short_reg),
-      en    = ctx.cur_region ~= nil and ctx.short_reg > 0,
-      hlp   = L("Accorpa tutti i micro-item dentro la regione sotto la playhead.", "Coalesces all short crumbs inside the region under the playhead.")
-    },
-    {
-      scope = "track",
-      label = string.format(L("Traccia (%d)", "Track (%d)"), ctx.short_trk),
-      en    = ctx.active_track ~= nil and ctx.short_trk > 0,
-      hlp   = L("Pulisce l'intera traccia testi attiva dai micro-item isolati rispettando pause e cambi personaggio.", "Cleans the entire active subtitle track from isolated crumbs while respecting pauses and speaker changes.")
-    }
-  }
-  for i, cb in ipairs(coal_btns) do
-    local w_use = (i == 3) and (right.w - 2 * (w3 + 6)) or w3
-    if draw_seg_btn({ x = right.x + (i - 1) * (w3 + 6), y = ry, w = w_use, h = 36, font = 13 },
-        cb.label, false, cb.en, clicked, cb.en and "green" or "seg", cb.hlp) then
-      local res, err = ENG.run_short_coalesce(cb.scope, ctx.active_track, c_opts)
-      dirty_scan = true
-      if err then set_status("err", err)
-      elseif res then
-        set_status("ok", string.format(
-          L("Accorpamento completato: %d micro-item assorbiti in %d battute (Cmd+Z per annullare).",
-            "Coalescing complete: %d short items absorbed into %d cues (Cmd+Z to undo)."),
-          res.absorbed, res.groups
-        ))
+  local auto_scope = (#ctx.sel_texts >= 2 and "selected") or (ctx.cur_region and "region") or "track"
+  local auto_cnt   = (auto_scope == "selected" and ctx.short_sel) or (auto_scope == "region" and ctx.short_reg) or ctx.short_trk
+  local auto_lbl   = (auto_scope == "selected" and string.format(L("Accorpa brevi sel. (%d)", "Coalesce sel. (%d)"), auto_cnt))
+    or (auto_scope == "region" and string.format(L("Accorpa brevi regione (%d)", "Coalesce region (%d)"), auto_cnt))
+    or string.format(L("Accorpa brevi traccia (%d)", "Coalesce track (%d)"), auto_cnt)
+  if draw_seg_btn({ x = right.x, y = ry, w = right.w, h = 34, font = 13 }, auto_lbl, false, auto_cnt > 0, clicked, auto_cnt > 0 and "green" or "seg",
+      L("Assorbe automaticamente le paroline isolate nel dialogo adiacente.", "Automatically absorbs short isolated crumbs into adjacent dialogue.")) then
+    local act_tr = ctx.active_track
+    ask_action_confirm(
+      L("Conferma: Accorpa paroline isolate", "Confirm: Coalesce isolated crumbs"),
+      string.format(L("Sto per accorpare %d micro-battute (≤%d parole) nell'ambito «%s» (traccia «%s»). Procedo?", "I am about to coalesce %d short crumb(s) (≤%d words) in scope «%s» (track «%s»). Proceed?"), auto_cnt, state.short_max_words, auto_scope, tostring(ctx.active_track_name or "TESTO")),
+      nil, L("Annullabile con Cmd+Z.", "Undoable with Cmd+Z."),
+      function()
+        local res, err = ENG.run_short_coalesce(auto_scope, act_tr, c_opts)
+        dirty_scan = true
+        if err then set_status("err", err)
+        elseif res then set_status("ok", string.format(L("Accorpati %d micro-item in %d battute.", "Coalesced %d crumbs into %d cues."), res.absorbed, res.groups)) end
       end
-    end
+    )
   end
-  ry = ry + 50
+  ry = ry + 48
 
-  gfx.set(0.18, 0.20, 0.26, 1)
-  gfx.line(right.x, ry - 7, right.x + right.w, ry - 7)
-  gfx.setfont(1, "Arial", 13, "b")
-  UI.set_color(UI.colors.title)
-  gfx.x, gfx.y = right.x, ry
-  gfx.drawstr(L("Unione e divisione manuale", "Manual merge & split"))
-  ry = ry + 22
-
-  local mw = math.floor((right.w - 12) / 3)
-  local merge_lbl = (#ctx.sel_texts >= 2)
-    and string.format(L("Unisci sel. (%d)", "Merge sel. (%d)"), #ctx.sel_texts)
-    or  L("Unisci + prossima", "Merge + next")
-  if draw_seg_btn({ x = right.x, y = ry, w = mw, h = 36, font = 13 }, merge_lbl, false, #ctx.sel_texts >= 1, clicked, "seg",
-      L("Con 1 battuta selezionata la unisce alla successiva; con 2 o più selezionate le unisce tutte in una.", "With 1 cue selected merges with the next one; with 2+ selected merges them all into one.")) then
-    local res, err = ENG.merge_selected_or_next()
-    dirty_scan = true
-    if err then set_status("err", err)
-    elseif res then set_status("ok", string.format(L("Unite %d battute.", "Merged %d cues."), res.count or 2)) end
-  end
-
-  if draw_seg_btn({ x = right.x + mw + 6, y = ry, w = mw, h = 36, font = 13 },
-      L("Dividi a Playhead", "Split at Playhead"), false, ctx.active_track ~= nil or #ctx.sel_texts > 0, clicked, "seg",
-      L("Taglia la battuta alla playhead spezzando il testo sul confine di parola o frase corrispondente.", "Splits the cue at the playhead, snapping the text cut to the matching word or sentence boundary.")) then
-    local res, err = ENG.split_at_playhead(ctx.active_track)
-    dirty_scan = true
-    if err then set_status("err", err)
-    elseif res then set_status("ok", L("Battuta divisa alla playhead.", "Cue split at playhead.")) end
-  end
-
-  if draw_seg_btn({ x = right.x + (mw + 6) * 2, y = ry, w = right.w - (mw + 6) * 2, h = 36, font = 13 },
-      L("Separa righe", "Split lines"), false, #ctx.sel_texts > 0, clicked, "seg",
-      L("Se una battuta contiene 2-3 righe o più frasi accorpate, le separa in battute consecutive proporzionali.", "Separates a multi-line or multi-sentence cue into consecutive proportional cues.")) then
-    local res, err = ENG.split_multiline_selected()
-    dirty_scan = true
-    if err then set_status("err", err)
-    elseif res then
-      set_status("ok", string.format(L("Separate %d battute in %d item.", "Split %d cues into %d items."), res.split_items, res.resulting))
-    end
-  end
-  ry = ry + 50
-
-  gfx.set(0.18, 0.20, 0.26, 1)
-  gfx.line(right.x, ry - 7, right.x + right.w, ry - 7)
-  gfx.setfont(1, "Arial", 13, "b")
-  UI.set_color(UI.colors.title)
-  gfx.x, gfx.y = right.x, ry
-  gfx.drawstr(L("Sposta nel tempo le battute selezionate", "Nudge selected cues in time"))
+  -- Blocco 3: Sposta nel tempo (solo 3 tasti puliti)
+  gfx.set(0.18, 0.20, 0.26, 1); gfx.line(right.x, ry - 8, right.x + right.w, ry - 8)
+  gfx.setfont(1, "Arial", 13, "b"); UI.set_color(UI.colors.title)
+  gfx.x, gfx.y = right.x, ry; gfx.drawstr(L("3 · Sposta selezione", "3 · Nudge selection"))
   ry = ry + 22
 
   local nudges = {
-    { lbl = "-500ms", dt = -0.5,  snap = false },
-    { lbl = "-100ms", dt = -0.1,  snap = false },
-    { lbl = "+100ms", dt =  0.1,  snap = false },
-    { lbl = "+500ms", dt =  0.5,  snap = false },
+    { lbl = "-100ms", dt = -0.1, snap = false },
+    { lbl = "+100ms", dt =  0.1, snap = false },
     { lbl = L("1ª → Playhead", "1st → Playhead"), dt = 0, snap = true },
   }
-  local nw = math.floor((right.w - 4 * 6) / 5)
   for i, nd in ipairs(nudges) do
-    local w_use = (i == 5) and (right.w - 4 * (nw + 6)) or nw
-    if draw_seg_btn({ x = right.x + (i - 1) * (nw + 6), y = ry, w = w_use, h = 32, font = 13 },
-        nd.lbl, false, #ctx.sel_texts > 0, clicked, "seg",
-        L("Sposta tutte le battute di testo selezionate mantenendo intatte le distanze reciproche.", "Shifts all selected text cues together while keeping their relative spacing.")) then
-      local res, err = ENG.nudge_text_items("selected", ctx.active_track, nd.dt, nd.snap)
-      dirty_scan = true
-      if err then set_status("err", err)
-      elseif res then
-        set_status("ok", string.format(L("Spostate %d battute (%+.3f s).", "Moved %d cues (%+.3f s)."), res.moved, res.shift))
-      end
+    local wu = (i == 3) and (right.w - 2 * (w3 + 6)) or w3
+    if draw_seg_btn({ x = right.x + (i - 1) * (w3 + 6), y = ry, w = wu, h = 32, font = 12 }, nd.lbl, false, #ctx.sel_texts > 0, clicked, "seg") then
+      local act_tr, nsel, nd_lbl, nd_dt, nd_snap = ctx.active_track, #ctx.sel_texts, nd.lbl, nd.dt, nd.snap
+      ask_action_confirm(
+        L("Conferma: Sposta selezione", "Confirm: Nudge selection"),
+        string.format(L("Sto per spostare %d battute selezionate (%s). Procedo?", "I am about to move %d selected cue(s) (%s). Proceed?"), nsel, nd_lbl),
+        nil, L("Annullabile con Cmd+Z.", "Undoable with Cmd+Z."),
+        function()
+          local res, err = ENG.nudge_text_items("selected", act_tr, nd_dt, nd_snap)
+          dirty_scan = true
+          if err then set_status("err", err)
+          elseif res then set_status("ok", string.format(L("Spostate %d battute (%+.3f s).", "Moved %d cues (%+.3f s)."), res.moved, res.shift)) end
+        end
+      )
     end
   end
 end
@@ -1562,11 +1825,22 @@ local function resolve_export_dir()
   return base .. sep .. "SRT_export"
 end
 
-local function run_timeline_export(ctx, scope)
+local function open_folder_in_os(dir_path)
+  if not dir_path or dir_path == "" then return end
+  if reaper.CF_ShellExecute then
+    reaper.CF_ShellExecute(dir_path)
+  elseif (reaper.GetOS and reaper.GetOS() or ""):match("Win") then
+    os.execute('explorer "' .. dir_path:gsub('"', '\\"') .. '"')
+  else
+    os.execute('open "' .. dir_path:gsub('"', '\\"') .. '" &')
+  end
+end
+
+local function execute_timeline_export_now(ctx, scope, out_dir_override)
   local res, err = ENG.export_timeline_srt({
     track         = ctx.active_track,
     scope         = scope,
-    out_dir       = resolve_export_dir(),
+    out_dir       = out_dir_override or resolve_export_dir(),
     make_bak      = state.exp_bak,
     copy_to_media = state.copy_to_media
   })
@@ -1578,7 +1852,85 @@ local function run_timeline_export(ctx, scope)
       L("Esportati %d file SRT (%s%s) in %s", "Exported %d SRT files (%s%s) to %s"),
       #res.files, first, (#res.files > 1 and "…" or ""), res.out_dir
     ))
+    local rows = {}
+    for idx, f in ipairs(res.files or {}) do
+      rows[#rows + 1] = {
+        idx   = idx,
+        left  = f.name or "",
+        right = f.cues and string.format("%d cue", f.cues) or "OK"
+      }
+    end
+    local out_dir = res.out_dir
+    confirm_modal = {
+      title    = L("Esportazione SRT completata", "SRT export completed"),
+      subtitle = string.format(L("Scritti %d file .srt nella cartella:", "Wrote %d .srt file(s) to folder:"), #res.files) .. " " .. tostring(out_dir or ""),
+      rows     = rows,
+      buttons  = {
+        { id = "cancel", label = L("Chiudi", "Close") },
+        { id = "open",   label = L("Apri cartella", "Open folder"), style = "blue" }
+      },
+      on_choice = function(ch_id)
+        if ch_id == "open" then open_folder_in_os(out_dir) end
+      end
+    }
   end
+end
+
+local function run_timeline_export(ctx, scope)
+  local out_dir = resolve_export_dir()
+  local plan, perr = ENG.export_timeline_srt({
+    track         = ctx.active_track,
+    scope         = scope,
+    out_dir       = out_dir,
+    make_bak      = state.exp_bak,
+    copy_to_media = state.copy_to_media,
+    dry_run       = true
+  })
+  if perr then
+    set_status("err", perr)
+    return
+  end
+  if plan and plan.files and #plan.files > 0 then
+    local rows = {}
+    for idx, f in ipairs(plan.files or {}) do
+      rows[#rows + 1] = {
+        idx   = idx,
+        left  = f.name or "",
+        right = f.exists
+          and L("GIA' ESISTE (sovrascrive)", "ALREADY EXISTS (overwrites)")
+          or  L("nuovo", "new")
+      }
+    end
+    local has_exist = plan.existing and #plan.existing > 0
+    local bak_note = has_exist
+      and (state.exp_bak
+        and L("Copia .bak attiva: i file precedenti verranno salvati con estensione .bak.", "Backup .bak is ON: existing files will be backed up as .bak.")
+        or  L("Attenzione: copia .bak DISATTIVATA, i file esistenti saranno sovrascritti direttamente.", "Warning: .bak backup is OFF, existing files will be overwritten directly."))
+      or nil
+    confirm_modal = {
+      title    = has_exist
+        and L("Conferma esportazione SRT (sovrascrittura)", "Confirm SRT export (overwrite)")
+        or  L("Conferma esportazione SRT", "Confirm SRT export"),
+      subtitle = has_exist
+        and string.format(L("Sto per scrivere %d file (%d già esistenti) in %s. Procedo?", "I am about to write %d file(s) (%d already existing) to %s. Proceed?"), #plan.files, #plan.existing, tostring(plan.out_dir or out_dir))
+        or  string.format(L("Sto per esportare %d file .srt in %s. Procedo?", "I am about to export %d .srt file(s) to %s. Proceed?"), #plan.files, tostring(plan.out_dir or out_dir)),
+      rows     = rows,
+      note     = bak_note,
+      buttons  = {
+        { id = "cancel",    label = L("Annulla", "Cancel") },
+        { id = "overwrite", label = has_exist and L("Sovrascrivi ed esporta", "Overwrite & export") or L("Procedi", "Proceed"), style = "green" }
+      },
+      on_choice = function(ch_id)
+        if ch_id == "overwrite" then
+          execute_timeline_export_now(ctx, scope, plan.out_dir)
+        else
+          set_status("info", L("Esportazione annullata: nessun file modificato.", "Export cancelled: no files were modified."))
+        end
+      end
+    }
+    return
+  end
+  execute_timeline_export_now(ctx, scope, out_dir)
 end
 
 local function draw_tab_export(ctx, clicked)
@@ -1595,8 +1947,8 @@ local function draw_tab_export(ctx, clicked)
   UI.set_color(UI.colors.muted)
   gfx.x, gfx.y = left.x, ly
   gfx.drawstr(UI.fit_text(
-    L("Sorgente: «" .. ctx.active_track_name .. "» (tempi azzerati su ogni video/regione)",
-      "Source: «" .. ctx.active_track_name .. "» (timecode zeroed per video/region)"),
+    L("Sorgente: «" .. ctx.active_track_name .. "» · clicca un pulsante per esportare subito",
+      "Source: «" .. ctx.active_track_name .. "» · click a button to export immediately"),
     left.w
   ))
   ly = ly + 24
@@ -1605,38 +1957,38 @@ local function draw_tab_export(ctx, clicked)
   local exp_modes = {
     {
       scope = "selected_videos",
-      label = string.format(L("Esporta Video selezionati (%d)", "Export Selected videos (%d)"), #ctx.sel_videos),
+      label = "▶  " .. string.format(L("Esporta Video selezionati (%d)", "Export Selected videos (%d)"), #ctx.sel_videos),
       en    = has_tr and #ctx.sel_videos > 0,
       hlp   = L("Scrive un file .srt per ogni video selezionato, con timecode che parte da 00:00:00 sull'inizio del video.", "Writes one .srt per selected video, with timecode zeroed at each video's start.")
     },
     {
       scope = "cursor_region",
-      label = L("Esporta Regione alla playhead", "Export Region at playhead") .. (ctx.cur_region and (" («" .. UI.fit_text(ctx.cur_region.name, 110) .. "»)") or ""),
+      label = "▶  " .. L("Esporta Regione alla playhead", "Export Region at playhead") .. (ctx.cur_region and (" («" .. UI.fit_text(ctx.cur_region.name, 110) .. "»)") or ""),
       en    = has_tr and ctx.cur_region ~= nil,
       hlp   = L("Scrive il .srt della sola regione sotto il cursore, con timecode relativo all'inizio della regione.", "Writes the .srt for the region under the playhead, zeroed at the region start.")
     },
     {
       scope = "all_regions",
-      label = string.format(L("Esporta Tutte le regioni (%d)", "Export All regions (%d)"), #ctx.regions),
+      label = "▶  " .. string.format(L("Esporta Tutte le regioni (%d)", "Export All regions (%d)"), #ctx.regions),
       en    = has_tr and #ctx.regions > 0,
       hlp   = L("Scrive un .srt nominato per ciascuna regione del progetto.", "Writes one .srt per project region.")
     },
     {
       scope = "all_videos",
-      label = string.format(L("Esporta Tutti i video (%d)", "Export All videos (%d)"), #ctx.all_videos),
+      label = "▶  " .. string.format(L("Esporta Tutti i video (%d)", "Export All videos (%d)"), #ctx.all_videos),
       en    = has_tr and #ctx.all_videos > 0,
       hlp   = L("Scrive un .srt per ciascun video presente in timeline.", "Writes one .srt per video item in the timeline.")
     },
     {
       scope = "whole_track",
-      label = L("Esporta Intera traccia (da 00:00:00)", "Export Whole track (from 00:00:00)"),
+      label = "▶  " .. L("Esporta Intera traccia (da 00:00:00)", "Export Whole track (from 00:00:00)"),
       en    = has_tr,
       hlp   = L("Scrive tutte le battute della traccia in un unico .srt con i tempi assoluti dalla timeline.", "Writes all cues on the track into a single .srt starting from 00:00:00.")
     }
   }
 
   for _, em in ipairs(exp_modes) do
-    if draw_action_card({ x = left.x, y = ly, w = left.w, h = 40 }, em.label, nil, em.en, clicked, "green", em.hlp) then
+    if draw_action_card({ x = left.x, y = ly, w = left.w, h = 40 }, em.label, nil, em.en, clicked, "neutral", em.hlp) then
       run_timeline_export(ctx, em.scope)
     end
     ly = ly + 48
@@ -1669,11 +2021,17 @@ local function draw_tab_export(ctx, clicked)
   end
   ry = ry + 36
 
+  local exp_dir = resolve_export_dir()
+  local open_w = 104
   gfx.setfont(1, "Arial", 13)
   UI.set_color(UI.colors.muted)
-  gfx.x, gfx.y = right.x, ry
-  gfx.drawstr(UI.fit_text("→ " .. resolve_export_dir(), right.w))
-  ry = ry + 24
+  gfx.x, gfx.y = right.x, ry + 4
+  gfx.drawstr(UI.fit_text("→ " .. exp_dir, right.w - open_w - 8))
+  if draw_seg_btn({ x = right.x + right.w - open_w, y = ry, w = open_w, h = 24, font = 12 },
+      L("Apri cartella", "Open folder"), false, exp_dir ~= "", clicked, "seg") then
+    open_folder_in_os(exp_dir)
+  end
+  ry = ry + 30
 
   if draw_toggle_row({ x = right.x, y = ry, w = right.w, h = 29 },
       L("Conserva copia .bak se l'SRT esiste già", "Keep .bak backup if SRT already exists"), state.exp_bak, true, clicked) then
@@ -1709,18 +2067,29 @@ local function draw_tab_export(ctx, clicked)
       string.format(L("Scrivi SRT dall'audio (%d cue)", "Write SRT from audio (%d cues)"), audio_cues),
       nil, audio_cues > 0, clicked, "green",
       L("Esporta i take marker degli item audio selezionati nella cartella di consegna qui sopra.", "Exports take markers of selected audio items into the output folder above.")) then
-    local res, err = ENG.export_audio_markers_srt({
-      out_dir       = resolve_export_dir(),
-      existing_mode = state.exp_bak and "bak" or "overwrite",
-      copy_to_media = state.copy_to_media
-    })
-    if err then set_status("err", err)
-    elseif res then
-      set_status("ok", string.format(
-        L("Scritti %d SRT dai marker audio in %s", "Wrote %d SRTs from audio markers to %s"),
-        #res.files, res.out_dir
-      ))
-    end
+    local out_dir = resolve_export_dir()
+    ask_action_confirm(
+      L("Conferma: Scrivi SRT dall'audio", "Confirm: Write SRT from audio"),
+      string.format(L("Sto per scrivere gli SRT dai %d take marker audio selezionati (%d file sorgente) in %s. Procedo?", "I am about to write SRTs from %d selected audio take marker(s) (%d source file(s)) to %s. Proceed?"), audio_cues, #ctx.audio_srcs, tostring(out_dir or "")),
+      {
+        { idx = 1, left = L("Backup .bak / Copia Media", "Backup .bak / Copy Media"), right = (state.exp_bak and "ON" or "OFF") .. " / " .. (state.copy_to_media and "ON" or "OFF") },
+      },
+      nil,
+      function()
+        local res, err = ENG.export_audio_markers_srt({
+          out_dir       = out_dir,
+          existing_mode = state.exp_bak and "bak" or "overwrite",
+          copy_to_media = state.copy_to_media
+        })
+        if err then set_status("err", err)
+        elseif res then
+          set_status("ok", string.format(
+            L("Scritti %d SRT dai marker audio in %s", "Wrote %d SRTs from audio markers to %s"),
+            #res.files, res.out_dir
+          ))
+        end
+      end
+    )
   end
 end
 
@@ -1801,12 +2170,15 @@ end
 -- fisicamente grandi come in ZP Consolidate (≈16 px di testo). Dimensione scelta dall'utente ricordata.
 local WIN_ZOOM = 1.25
 local init_w, init_h = math.floor(BASE_W * WIN_ZOOM), math.floor(BASE_H * WIN_ZOOM)
+local has_saved_win = false
 do
   local sw, sh = get_ext("SRT30_win", ""):match("^(%d+),(%d+)$")
   sw, sh = tonumber(sw), tonumber(sh)
-  if sw and sh and sw >= 560 and sh >= 400 then init_w, init_h = sw, sh end
+  if sw and sh and sw >= 560 and sh >= 400 then init_w, init_h, has_saved_win = sw, sh, true end
 end
-gfx.init("ZP Studio Suite - ZP SRT", init_w, init_h, 0)
+-- misura salvata = pixel veri: riaprire senza l'ingrandimento di apertura del modulo di zoom
+local init_fn = has_saved_win and gfx.init_saved or gfx.init
+init_fn("ZP Studio Suite - ZP SRT", init_w, init_h, 0)
 local saved_win_w, saved_win_h = init_w, init_h
 
 local last_down = false
@@ -1866,7 +2238,12 @@ local function loop()
   local down = (gfx.mouse_cap & 1) == 1
   local pressed  = down and not last_down
   local released = (not down) and last_down
-  local clicked  = pressed and (edit_modal == nil)
+  local modal_wheel = 0
+  if confirm_modal then
+    modal_wheel = gfx.mouse_wheel or 0
+    gfx.mouse_wheel = 0
+  end
+  local clicked  = pressed and (edit_modal == nil) and (confirm_modal == nil) and (input_modal == nil)
   last_down = down
   hover_help = nil
 
@@ -1879,7 +2256,9 @@ local function loop()
     end
   end
 
-  if edit_modal then
+  if confirm_modal or input_modal then
+    -- Tasti gestiti dal modale ZP (Esc / Invio / testo)
+  elseif edit_modal then
     process_editor_key(ch)
   elseif ch == 27 then
     save_prefs()
@@ -1910,6 +2289,22 @@ local function loop()
 
   if edit_modal then
     draw_editor_overlay(pressed, released)
+  end
+
+  if confirm_modal then
+    local choice = UI.draw_confirm_modal(confirm_modal, pressed, modal_wheel, ch)
+    if choice then
+      local cb = confirm_modal.on_choice
+      confirm_modal = nil
+      if cb then cb(choice) end
+    end
+  elseif input_modal then
+    local act, val = UI.draw_input_modal(input_modal, pressed, ch)
+    if act then
+      local cb = input_modal.on_submit
+      input_modal = nil
+      if act == "ok" and cb then cb(val) end
+    end
   end
 
   gfx.update()

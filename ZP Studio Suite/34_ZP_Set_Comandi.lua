@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- ZP Studio Suite for REAPER
 -- 34 ZP Set Comandi: set di scorciatoie da tastiera da salvare e scegliere con un clic
@@ -449,22 +450,44 @@ local function activate(s)
 end
 
 local function save_current()
-  local ok, name = reaper.GetUserInputs(T("ZP Set Comandi: salva i tasti attuali"), 1,
-    T("Nome del set (es. Video, Doppiaggio):,extrawidth=220"), "")
-  if not ok then return end
-  name = M.safe_name(name)
-  if name == "" or name == M.STOCK or name == M.BACKUP_NAME then return set_status(T("Scegli un altro nome."), false) end
-  local path = DIR .. sep .. name .. M.EXT
-  if read(path) and reaper.MB(T("Esiste gia' un set \"") .. name .. T("\". Lo sostituisco con i tasti attuali?"), T("ZP Set Comandi"), 4) ~= 6 then return end
-  local kb = read(KB)
-  if not kb or not write(path, M.extract_set(kb)) then return set_status(T("Non riesco a salvare il set"), false) end
-  local mouse_now = read(MOUSE_INI) -- insieme ai tasti, i mouse modifier di adesso
-  if mouse_now then write(DIR .. sep .. name .. M.MOUSE_EXT, mouse_now)
-  else os.remove(DIR .. sep .. name .. M.MOUSE_EXT) end
-  reaper.SetExtState(SECTION, "data_" .. name, os.date("%d/%m/%Y"), true)
-  set_status(string.format(T("Salvato \"%s\" con %d scorciatoie."), name, M.info(kb).keys) ..
-    (mouse_now and T(" Salvati anche i mouse modifier.") or ""))
-  load_sets()
+  local function commit_save(name)
+    name = M.safe_name(name)
+    if name == "" or name == M.STOCK or name == M.BACKUP_NAME then return set_status(T("Scegli un altro nome."), false) end
+    local path = DIR .. sep .. name .. M.EXT
+    local function do_write()
+      local kb = read(KB)
+      if not kb or not write(path, M.extract_set(kb)) then return set_status(T("Non riesco a salvare il set"), false) end
+      local mouse_now = read(MOUSE_INI) -- insieme ai tasti, i mouse modifier di adesso
+      if mouse_now then write(DIR .. sep .. name .. M.MOUSE_EXT, mouse_now)
+      else os.remove(DIR .. sep .. name .. M.MOUSE_EXT) end
+      reaper.SetExtState(SECTION, "data_" .. name, os.date("%d/%m/%Y"), true)
+      set_status(string.format(T("Salvato \"%s\" con %d scorciatoie."), name, M.info(kb).keys) ..
+        (mouse_now and T(" Salvati anche i mouse modifier.") or ""))
+      load_sets()
+    end
+    if read(path) then
+      S.confirm_modal = {
+        title    = T("ZP Set Comandi"),
+        subtitle = T("Esiste gia' un set \"") .. name .. T("\". Lo sostituisco con i tasti attuali?"),
+        badge    = name,
+        rows     = { { idx = "•", left = name, right = T("Sovrascrive il set salvato con i tasti attuali"), right_tone = "amber" } },
+        buttons  = {
+          { id = "cancel", label = T("Annulla"), style = "default" },
+          { id = "ok",     label = T("Sostituisci"), style = "green" },
+        },
+        on_choice = function(cid) if cid == "ok" then do_write() end end,
+      }
+      return
+    end
+    do_write()
+  end
+  S.input_modal = {
+    title    = T("ZP Set Comandi: salva i tasti attuali"),
+    label    = T("Nome del set (es. Video, Doppiaggio):"),
+    value    = "",
+    ok_label = T("Salva"),
+    on_submit = commit_save,
+  }
 end
 
 local function import_file()
@@ -531,15 +554,21 @@ end
 
 local function rename_set(s)
   if s.stock then return end
-  local ok, name = reaper.GetUserInputs(T("ZP Set Comandi: rinomina"), 1, T("Nuovo nome:,extrawidth=240"), s.name)
-  if not ok then return end
-  name = M.safe_name(name)
-  if name == "" or name == s.name or name == M.STOCK then return end
-  if not move_set(s, DIR, name) then return set_status(T("Non riesco: c'e' gia' un set \"") .. name .. T("\"?"), false) end
-  reaper.DeleteExtState(SECTION, "data_" .. s.name, true)
-  set_status(T("Ora si chiama \"") .. name .. T("\"."))
-  load_sets()
-  for _, x in ipairs(S.sets) do if x.name == name then S.view = x end end
+  S.input_modal = {
+    title    = T("ZP Set Comandi: rinomina"),
+    label    = T("Nuovo nome:"),
+    value    = s.name or "",
+    ok_label = T("Rinomina"),
+    on_submit = function(name)
+      name = M.safe_name(name)
+      if name == "" or name == s.name or name == M.STOCK then return end
+      if not move_set(s, DIR, name) then return set_status(T("Non riesco: c'e' gia' un set \"") .. name .. T("\"?"), false) end
+      reaper.DeleteExtState(SECTION, "data_" .. s.name, true)
+      set_status(T("Ora si chiama \"") .. name .. T("\"."))
+      load_sets()
+      for _, x in ipairs(S.sets) do if x.name == name then S.view = x end end
+    end,
+  }
 end
 
 -- Archivia: il set va in KeyMaps/Archivio (niente si cancella; si riprende con Apri cartella).
@@ -830,23 +859,44 @@ local function draw_list(clicked)
   if UI.draw_button({ x = x + 2 * (bw + 8), y = row, w = bw, h = 40, font = 16 }, T("Apri cartella"), false, true, clicked) then open_folder() end
 end
 
-local function draw()
+local function draw(c)
   UI.fill_background()
-  local clicked = gfx.mouse_cap & 1 == 1 and S.last_cap & 1 == 0
+  local pressed = gfx.mouse_cap & 1 == 1 and S.last_cap & 1 == 0
   S.last_cap = gfx.mouse_cap
+  local modal_wheel = 0
+  if S.confirm_modal or S.input_modal then
+    modal_wheel = gfx.mouse_wheel or 0
+    gfx.mouse_wheel = 0
+  end
+  local clicked = pressed and (S.confirm_modal == nil) and (S.input_modal == nil)
   poll_ai()
   if S.view then header(clicked); draw_detail(clicked) else draw_list(clicked) end
+  if S.confirm_modal then
+    local choice = UI.draw_confirm_modal(S.confirm_modal, pressed, modal_wheel, c)
+    if choice then
+      local cb = S.confirm_modal.on_choice
+      S.confirm_modal = nil
+      if cb then cb(choice) end
+    end
+  elseif S.input_modal then
+    local act, val = UI.draw_input_modal(S.input_modal, pressed, c)
+    if act then
+      local cb = S.input_modal.on_submit
+      S.input_modal = nil
+      if act == "ok" and cb then cb(val) end
+    end
+  end
 end
 
 local function loop()
   local c = gfx.getchar()
-  if c < 0 or (c == 27 and not S.view) then
+  if c < 0 or (c == 27 and not S.view and not S.confirm_modal and not S.input_modal) then
     reaper.SetExtState(SECTION, "finestra", table.concat({ gfx.dock(-1, 0, 0, 0, 0) }, ","), true)
     gfx.quit()
     return
   end
-  if c == 27 then S.view = nil end -- Esc nella pagina di un set: torna all'elenco
-  draw()
+  if c == 27 and not S.confirm_modal and not S.input_modal then S.view = nil end -- Esc nella pagina di un set: torna all'elenco
+  draw(c)
   gfx.update()
   reaper.defer(loop)
 end
@@ -855,5 +905,7 @@ if reaper.set_action_options then reaper.set_action_options(1 | 4); reaper.atexi
 load_sets()
 rearm_waiter()
 local d, px, py, pw, ph = (reaper.GetExtState(SECTION, "finestra") .. ","):match("([^,]*),([^,]*),([^,]*),([^,]*),([^,]*)")
-gfx.init(T("ZP Set Comandi"), math.max(560, tonumber(pw) or W), math.max(H, tonumber(ph) or H), tonumber(d) or 0, tonumber(px) or 200, tonumber(py) or 120)
+-- misura salvata = pixel veri: riaprire senza l'ingrandimento di apertura del modulo di zoom
+local init_fn = tonumber(pw) and gfx.init_saved or gfx.init
+init_fn(T("ZP Set Comandi"), math.max(560, tonumber(pw) or W), math.max(H, tonumber(ph) or H), tonumber(d) or 0, tonumber(px) or 200, tonumber(py) or 120)
 loop()

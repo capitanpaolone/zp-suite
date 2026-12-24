@@ -1,6 +1,6 @@
 -- @description ZP Consolidate - copia in Media le sorgenti usate dal progetto e aggiorna i riferimenti
--- @author Paolo Balestri
--- @version 1.0
+-- @author ZP Suite by Paolo Balestri
+-- @version 1.1
 -- @noindex
 -- @about
 --   Raccoglie in Media, con copie byte per byte verificate, le sorgenti file di tutti i take (anche
@@ -46,6 +46,7 @@ local function norm(path)
 end
 local function lkey(path) return norm(path):lower() end
 local function basename(p) return slash(p):match("[^/]+$") or tostring(p) end
+local function dirname(p) return slash(p):match("^(.*)/[^/]+$") or "" end
 local function split_ext(name)
   local ext = name:match("(%.[^./]+)$") or ""
   return name:sub(1, #name - #ext), ext
@@ -178,9 +179,10 @@ local function default_hooks()
       { "Rinomina la nuova copia", "Sovrascrivi la copia in Media", "Salta questa sorgente", "Annulla l'intera operazione" })
     return ({ "rename", "overwrite", "skip", "cancel" })[n]
   end
-  function H.pick_file(rec)
+  function H.pick_file(rec, start_dir)
     if not r.GetUserFileNameForRead then return nil end
-    local ok, file = r.GetUserFileNameForRead(rec.source, TITLE .. ": scegli " .. basename(rec.source), "")
+    local initial = (start_dir and start_dir ~= "") and join(start_dir, basename(rec.source)) or rec.source
+    local ok, file = r.GetUserFileNameForRead(initial, TITLE .. ": scegli " .. basename(rec.source), "")
     if ok and file and file ~= "" then return file end
     return nil
   end
@@ -507,8 +509,119 @@ function C.run(opts)
     end
     if not H.confirm(TITLE, result.preflight) then return finish("cancelled") end
 
-    -- Sorgenti non raggiungibili: nessuna viene classificata come definitivamente mancante
+    -- Sorgenti non raggiungibili: nessuna viene classificata come definitivamente mancante.
+    -- Quando l'utente indica un file spostato, ZP Consolidate deduce sia la cartella scelta
+    -- sia la radice spostata (old_prefix -> new_prefix), cosi' ritrova automaticamente TUTTI gli altri
+    -- file coinvolti (audio, video, MIDI, SRT/VTT) anche in sottocartelle sorelle.
+    local picked_dirs, picked_dirs_seen, last_picked_dir = {}, {}, nil
+    local moved_roots, moved_roots_seen = {}, {}
+
+    local function split_segs(p)
+      local out = {}
+      for seg in slash(p):gmatch("[^/]+") do out[#out + 1] = seg end
+      return out
+    end
+
+    local function remember_moved_root(old_path, new_path)
+      local a, b = split_segs(old_path), split_segs(new_path)
+      local ia, ib = #a, #b
+      local matched = 0
+      while ia >= 1 and ib >= 1 and a[ia]:lower() == b[ib]:lower() do
+        ia = ia - 1; ib = ib - 1; matched = matched + 1
+      end
+      if matched >= 1 and ia >= 1 and ib >= 1 then
+        local lead_a = slash(old_path):sub(1, 1) == "/" and "/" or ""
+        local lead_b = slash(new_path):sub(1, 1) == "/" and "/" or ""
+        local old_pref = lead_a .. table.concat(a, "/", 1, ia)
+        local new_pref = lead_b .. table.concat(b, "/", 1, ib)
+        local rk = lkey(old_pref) .. "=>" .. lkey(new_pref)
+        if not moved_roots_seen[rk] then
+          moved_roots_seen[rk] = true
+          moved_roots[#moved_roots + 1] = { old_pref = old_pref, old_low = lkey(old_pref) .. "/", new_pref = new_pref }
+        end
+      end
+    end
+
+    local function remember_picked_dir(path, old_source)
+      if old_source and old_source ~= "" then remember_moved_root(old_source, path) end
+      local d = dirname(path)
+      if d == "" then return end
+      last_picked_dir = d
+      local k = lkey(d)
+      if not picked_dirs_seen[k] then
+        picked_dirs_seen[k] = true
+        picked_dirs[#picked_dirs + 1] = d
+      end
+    end
+
+    local function find_in_subdirs(root_dir, want_name, max_depth)
+      if not r.EnumerateSubdirectories or root_dir == "" then return nil end
+      local queue = { { dir = root_dir, depth = 0 } }
+      local q_i = 1
+      local visited = { [lkey(root_dir)] = true }
+      while q_i <= #queue and q_i <= 120 do
+        local cur = queue[q_i]; q_i = q_i + 1
+        local cand = join(cur.dir, want_name)
+        local p1, s1 = probe_file(cand)
+        if p1 then return cand, s1 end
+        if cur.depth < max_depth then
+          for i = 0, 200 do
+            local sub = r.EnumerateSubdirectories(cur.dir, i)
+            if not sub then break end
+            if sub:sub(1, 1) ~= "." then
+              local full = join(cur.dir, sub)
+              local fk = lkey(full)
+              if not visited[fk] then
+                visited[fk] = true
+                queue[#queue + 1] = { dir = full, depth = cur.depth + 1 }
+              end
+            end
+          end
+        end
+      end
+      return nil
+    end
+
+    local function try_auto_locate(rec)
+      local src_s = slash(rec.source)
+      local src_low = lkey(rec.source)
+      -- 1) Mappatura radice spostata (es. vecchio disco/cartella -> nuovo percorso, preserva sottocartelle)
+      for _, mr in ipairs(moved_roots) do
+        if src_low:sub(1, #mr.old_low) == mr.old_low then
+          local rel = src_s:sub(#mr.old_pref + 1)
+          local cand = mr.new_pref .. rel
+          local p1, s1 = probe_file(cand)
+          if p1 then return cand, s1 end
+        end
+      end
+      -- 2) Stessa cartella esatta gia' indicata dall'utente
+      local want_name = basename(rec.source)
+      for _, d in ipairs(picked_dirs) do
+        local cand = join(d, want_name)
+        local p1, s1 = probe_file(cand)
+        if p1 then return cand, s1 end
+      end
+      -- 3) Sottocartelle vicine (fino a 2 livelli dalla cartella scelta e dalla sua cartella madre)
+      for _, d in ipairs(picked_dirs) do
+        local cand, s1 = find_in_subdirs(d, want_name, 2)
+        if cand then return cand, s1 end
+        local parent = dirname(d)
+        if parent ~= "" then
+          cand, s1 = find_in_subdirs(parent, want_name, 2)
+          if cand then return cand, s1 end
+        end
+      end
+      return nil
+    end
+
     local function resolve_unreachable(rec)
+      local auto_cand, auto_size = try_auto_locate(rec)
+      if auto_cand then
+        rec.cur, rec.ok, rec.size, rec.via = auto_cand, true, auto_size, "pick"
+        rec.where = in_media(auto_cand) and "media" or "esterno"
+        H.log("ZP Consolidate: trovato automaticamente -> " .. auto_cand)
+        return "ok"
+      end
       local reason = rec.why or "non leggibile"
       while true do
         local text = "Non riesco a leggere questa sorgente:\n\n" .. rec.cur .. "\n\nMotivo: " .. tostring(reason) ..
@@ -528,7 +641,7 @@ function C.run(opts)
           if ok then rec.ok, rec.size, rec.via = true, s1, "retry"; return "ok" end
           reason = why
         elseif choice == "pick" then
-          local picked = H.pick_file(rec)
+          local picked = H.pick_file(rec, last_picked_dir)
           if picked then
             local p1, s1, e1 = probe_file(picked)
             local ok, why = p1, e1
@@ -538,6 +651,7 @@ function C.run(opts)
               if not p2 then ok, why = false, e2 elseif s1 ~= s2 then ok, why = false, "il file scelto sta cambiando dimensione" end
             end
             if ok then
+              remember_picked_dir(picked, rec.source)
               rec.cur, rec.ok, rec.size, rec.via = picked, true, s1, "pick"
               rec.where = in_media(picked) and "media" or "esterno"
               return "ok"
@@ -557,6 +671,26 @@ function C.run(opts)
     for _, rec in ipairs(all) do
       if not rec.ok and (rec.kind == "srt" or rec.relinkable > 0) then
         if resolve_unreachable(rec) == "cancel" then return finish("cancelled") end
+      end
+    end
+
+    -- Raccoglie anche eventuali sottotitoli (.srt/.vtt) accanto ai media appena rilocalizzati
+    for _, rec in ipairs(model.recs) do
+      if rec.ok and rec.cur and rec.cur ~= rec.source and not in_media(rec.cur) then
+        for _, p in ipairs(find_sidecars(rec.cur)) do
+          local key = norm(p)
+          local srt = model.srt_by_key[key]
+          if not srt then
+            local p1, s1 = probe_file(p)
+            if p1 then
+              srt = { kind = "srt", source = p, cur = p, key = key, ok = true, size = s1, where = in_media(p) and "media" or "esterno", usages = {} }
+              model.srt_by_key[key] = srt
+              model.srt_recs[#model.srt_recs + 1] = srt
+              all[#all + 1] = srt
+            end
+          end
+          if srt then srt.usages[#srt.usages + 1] = { type = "sidecar", media = rec } end
+        end
       end
     end
 
@@ -1459,5 +1593,7 @@ local function loop()
 end
 
 local d, x, y, w, h = (r.GetExtState("ZP_CONSOLIDATE", "window") .. ","):match("([^,]*),([^,]*),([^,]*),([^,]*),([^,]*)")
-gfx.init(TITLE, tonumber(w) or 650, math.max(tonumber(h) or 0, 582), tonumber(d) or 0, tonumber(x) or 200, tonumber(y) or 150)
+-- misura salvata = pixel veri: riaprire senza l'ingrandimento di apertura del modulo di zoom
+local init_fn = tonumber(w) and gfx.init_saved or gfx.init
+init_fn(TITLE, tonumber(w) or 650, math.max(tonumber(h) or 0, 582), tonumber(d) or 0, tonumber(x) or 200, tonumber(y) or 150)
 loop()

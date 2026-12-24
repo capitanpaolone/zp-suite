@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- Provenienza ZP:
 --   Proprietà: ZP Remote / logica d’importazione.

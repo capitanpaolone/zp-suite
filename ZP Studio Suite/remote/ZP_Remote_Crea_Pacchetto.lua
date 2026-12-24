@@ -1,7 +1,8 @@
 -- @description ZP Remote: controlla il progetto REAPER e crea il pacchetto da condividere
+-- ZP Suite by Paolo Balestri
 -- @version 1.0
 -- @noindex
--- @author ZP
+-- @author ZP Suite by Paolo Balestri
 -- @about
 --   Interfaccia guidata per l'esportatore ZP Remote. Richiede accanto a questo file
 --   zp_remote_esporta.py e zp_remote_json.lua.
@@ -110,6 +111,30 @@ local started_precise
 local completed_zip
 local poster_jpg = ""
 local pending_save_action, recovery_mode, recovery_value, input_focus = nil, false, "", false
+local recovery_cursor, recovery_select_all, recovery_last_click = 1, false, 0
+local hover_help = nil
+local function get_clip_text()
+  if r.CF_GetClipboard then
+    local _, clip = r.CF_GetClipboard("")
+    if clip then return tostring(clip) end
+  end
+  if (r.GetOS and r.GetOS() or ""):find("OSX") then
+    local p = io.popen("pbpaste 2>/dev/null", "r")
+    if p then local s = p:read("*a"); p:close(); return s or "" end
+  end
+  return ""
+end
+local function set_clip_text(s)
+  s = tostring(s or "")
+  if r.CF_SetClipboard then
+    r.CF_SetClipboard(s)
+    return
+  end
+  if (r.GetOS and r.GetOS() or ""):find("OSX") then
+    local p = io.popen("pbcopy 2>/dev/null", "w")
+    if p then p:write(s); p:close() end
+  end
+end
 local view = "export"
 local export_regions, export_region_index = {}, 1
 local import_delivery = r.GetExtState(SECTION, "import_consegna")
@@ -933,17 +958,38 @@ end
 
 -- Palette ZP Remote ad alto contrasto. La scala aumenta insieme finestra, testi e controlli.
 local UI_SCALE = 1.25
- C = {bg={23,24,29}, panel={34,36,45}, line={74,106,138}, text={245,246,250}, sub={193,199,211}, accent={155,76,49}, green={88,205,139}, red={255,145,135}, error_panel={67,34,37}, button={48,51,61}, button_border={116,126,145}, shadow={12,13,17}, accent_border={230,151,111}}
+C = {bg={20,22,28}, panel={32,35,44}, panel_hi={42,46,58}, line={78,120,164}, text={244,246,250}, sub={182,190,206}, accent={176,88,54}, accent_hov={204,106,66}, green={84,210,142}, amber={250,214,124}, red={255,142,132}, error_panel={68,34,37}, help_panel={36,34,26}, help_line={146,122,68}, button={48,52,64}, button_hov={62,68,84}, button_border={112,124,148}, shadow={10,12,16}, accent_border={238,158,118}}
 local function scaled(v) return v * UI_SCALE end
 local function color(c) gfx.set(c[1]/255, c[2]/255, c[3]/255, 1) end
 rect = function(x,y,w,h,c,round)
   x,y,w,h=scaled(x),scaled(y),scaled(w),scaled(h)
   color(c); if round and gfx.roundrect then gfx.roundrect(x,y,w,h,scaled(round),1) else gfx.rect(x,y,w,h,1) end
 end
-label = function(x,y,s,c,font,size)
-  color(c); gfx.setfont(1, font or "Arial", scaled(size or 16)); gfx.x,gfx.y=scaled(x),scaled(y); gfx.drawstr(tostring(s or ""))
+local function stroke_rect(x,y,w,h,c,round)
+  x,y,w,h=scaled(x),scaled(y),scaled(w),scaled(h)
+  color(c); if round and gfx.roundrect then gfx.roundrect(x,y,w,h,scaled(round),0) else gfx.rect(x,y,w,h,0) end
 end
-wrapped_label = function(x,y,s,c,font,size,width,max_lines)
+local function fit_text_scaled(s, max_px)
+  s = tostring(s or "")
+  if max_px <= 8 or gfx.measurestr(s) <= max_px then return s end
+  local ell = "…"
+  local ew = gfx.measurestr(ell)
+  local out = ""
+  for i = 1, #s do
+    local ch = s:sub(i, i)
+    local cand = out .. ch
+    if gfx.measurestr(cand) + ew > max_px then break end
+    out = cand
+  end
+  out = out:gsub("%s+$", "")
+  return out == "" and ell or (out .. ell)
+end
+label = function(x,y,s,c,font,size,bold,max_w)
+  color(c); gfx.setfont(1, font or "Arial", scaled(size or 15), bold and "b" or "")
+  local txt = max_w and fit_text_scaled(s, scaled(max_w)) or tostring(s or "")
+  gfx.x,gfx.y=scaled(x),scaled(y); gfx.drawstr(txt)
+end
+wrapped_label = function(x,y,s,c,font,size,width,max_lines,line_step)
   color(c); gfx.setfont(1, font or "Arial", scaled(size or 14))
   local lines, line = {}, ""
   for word in tostring(s or ""):gmatch("%S+") do
@@ -951,28 +997,41 @@ wrapped_label = function(x,y,s,c,font,size,width,max_lines)
     if line ~= "" and gfx.measurestr(candidate) > scaled(width) then lines[#lines+1]=line; line=word else line=candidate end
   end
   if line ~= "" then lines[#lines+1]=line end
-  for i=1, math.min(#lines, max_lines or #lines) do
-    gfx.x,gfx.y=scaled(x),scaled(y+(i-1)*21); gfx.drawstr(lines[i])
+  local step = line_step or (size and math.floor(size * 1.32) or 19)
+  local lim = max_lines or #lines
+  for i=1, math.min(#lines, lim) do
+    local ln = (i == lim and #lines > lim) and fit_text_scaled(lines[i] .. " " .. lines[i+1], scaled(width)) or lines[i]
+    gfx.x,gfx.y=scaled(x),scaled(y+(i-1)*step); gfx.drawstr(ln)
   end
 end
-local function folder_label(path)
-  local max_width = scaled(550)
-  gfx.setfont(1, "Arial", scaled(18))
+local function folder_label(path, max_w)
+  local max_width = scaled(max_w or 470)
+  gfx.setfont(1, "Arial", scaled(14))
+  path = tostring(path or "")
   if gfx.measurestr(path) <= max_width then return path end
   local tail = path:match("([^/\\]+)$") or path
-  return "…/" .. tail
+  return fit_text_scaled("…/" .. tail, max_width)
 end
 buttons = {}
 local mouse_was_down = false
-local function button(id, text, x,y,w,h, primary, disabled)
-  local fill = primary and C.accent or C.button
-  local edge = primary and C.accent_border or C.button_border
-  if disabled then fill,edge = {55,56,62},{83,86,94} end
-  rect(x,y+2,w,h,C.shadow,7)
-  rect(x,y,w,h,fill,7)
-  color(edge); gfx.roundrect(scaled(x),scaled(y),scaled(w),scaled(h),scaled(7),0)
-  label(x+16,y+8,text,disabled and C.sub or C.text,"Arial",19)
-  buttons[#buttons+1] = {id=id,x=scaled(x),y=scaled(y),w=scaled(w),h=scaled(h),disabled=disabled}
+local function button(id, text, x,y,w,h, primary, disabled, help_txt)
+  local sx,sy,sw,sh = scaled(x),scaled(y),scaled(w),scaled(h)
+  local hov = (gfx.mouse_x >= sx and gfx.mouse_x <= sx+sw and gfx.mouse_y >= sy and gfx.mouse_y <= sy+sh)
+  if hov and help_txt and help_txt ~= "" then hover_help = help_txt end
+  local fill = primary and (hov and not disabled and C.accent_hov or C.accent) or (hov and not disabled and C.button_hov or C.button)
+  local edge = primary and C.accent_border or (hov and not disabled and C.line or C.button_border)
+  if disabled then fill,edge = {40,42,50},{68,72,82} end
+  rect(x,y+2,w,h,C.shadow,6)
+  rect(x,y,w,h,fill,6)
+  stroke_rect(x,y,w,h,edge,6)
+  gfx.setfont(1, "Arial", scaled(14), primary and "b" or "")
+  local fit = fit_text_scaled(text, scaled(w - 14))
+  local tw, th = gfx.measurestr(fit)
+  color(disabled and {124,132,148} or C.text)
+  gfx.x = sx + math.floor((sw - tw) * 0.5)
+  gfx.y = sy + math.floor((sh - th) * 0.5)
+  gfx.drawstr(fit)
+  buttons[#buttons+1] = {id=id,x=sx,y=sy,w=sw,h=sh,disabled=disabled}
 end
 local function click(id)
   if gfx.mouse_cap & 1 == 0 or mouse_was_down then return false end
@@ -990,8 +1049,9 @@ if header_icon >= 0 then
   header_icon_width, header_icon_height = gfx.getimgdim(header_icon)
 end
 local has_header_icon = header_icon_width > 0 and header_icon_height > 0
-gfx.setfont(1, "Arial", scaled(16))
+gfx.setfont(1, "Arial", scaled(15))
 local function frame()
+  hover_help = nil
   poll_export()
   poll_import_preflight()
   if not busy and not pending_save_action then
@@ -1012,152 +1072,226 @@ local function frame()
   end
   buttons = {}
   gfx.set(0,0,0,1); gfx.rect(0,0,gfx.w,gfx.h,1)
-  rect(0,0,gfx.w,gfx.h,C.bg)
-  rect(0,0,gfx.w,74,C.panel)
-  local title_x = 28
+  rect(0,0,760,600,C.bg)
+
+  -- Testata pulita (y = 0..68)
+  rect(0,0,760,68,C.panel)
+  rect(0,68,760,1,C.button_border)
+  local title_x = 22
   if has_header_icon then
     gfx.blit(header_icon, 1, 0, 0, 0, header_icon_width, header_icon_height,
-      scaled(24), scaled(15), scaled(44), scaled(44))
-    title_x = 76
+      scaled(20), scaled(14), scaled(40), scaled(40))
+    title_x = 70
   end
-  label(title_x,12,"ZP REMOTE",C.accent,"Arial",15)
-  label(title_x,35,view == "export" and "Esporta progetto" or "Importa consegna",C.text,"Arial",25)
-  button("tab_export","Esporta",330,18,112,40,view == "export",busy or import_busy)
-  button("tab_import","Importa",450,18,112,40,view == "import",busy or import_busy)
-  button("help","?",596,15,44,44,false,busy or import_busy)
-  label(24,92,project_name,C.text,"Arial",21)
-  label(24,122,view == "export" and "Video, battute e anelli per il doppiaggio remoto" or "Controlla una consegna e importa le registrazioni",C.sub,"Arial",17)
+  label(title_x,12,"ZP REMOTE",C.accent_border,"Arial",12,true)
+  label(title_x,28,view == "export" and "Esporta progetto" or "Importa consegna",C.text,"Arial",21,true,310)
+  button("tab_export","Esporta",396,17,96,34,view == "export",busy or import_busy,"Modalita' Esporta: crea lo ZIP con video, audio guida, battute e anelli da inviare.")
+  button("tab_import","Importa",500,17,96,34,view == "import",busy or import_busy,"Modalita' Importa: controlla lo ZIP o la cartella ricevuta e importa le take nel progetto.")
+  button("help","?",606,17,38,34,false,busy or import_busy,"Apre la guida passo-passo di ZP Remote.")
+  button("close","Chiudi",652,17,86,34,false,busy or import_busy,"Chiude la finestra ZP Remote (tasto Esc).")
+
+  -- Fascia Progetto e stato ID (y = 76..126)
   local id = project_identity()
+  label(24,80,project_name,C.text,"Arial",18,true,500)
+  label(24,104,view == "export" and "Video, battute e anelli per il doppiaggio remoto" or "Controlla una consegna di ritorno e importa le registrazioni",C.sub,"Arial",13,false,500)
   if id then
-    label(24,153,"ID ZP Remote: " .. id,C.text,"Arial",16)
-    label(24,177,"Passaggio 1 completato · identifica il progetto e abbina le consegne.",C.sub,"Arial",14)
+    rect(558,82,180,38,C.panel_hi,6)
+    stroke_rect(558,82,180,38,C.green,6)
+    label(572,88,"ID PROGETTO OK",C.green,"Arial",11,true)
+    label(572,102,id,C.text,"Arial",10,false,154)
   else
-    label(24,153,"ID ZP Remote: da assegnare",C.text,"Arial",16)
-    label(24,177,"Generalo dal passaggio 1; l'ID resterà nel progetto e nei pacchetti.",C.sub,"Arial",14)
+    rect(558,82,180,38,C.help_panel,6)
+    stroke_rect(558,82,180,38,C.amber,6)
+    label(572,88,"ID DA ASSEGNARE",C.amber,"Arial",11,true)
+    label(572,102,"Completa il Passaggio 1",C.sub,"Arial",11,false,154)
   end
+
   if view == "import" then
-    rect(20,204,720,94,C.panel,7)
-    label(38,216,"CONSEGNA DI RITORNO",C.sub,"Arial",13)
-    local delivery_label="Scegli uno ZIP di ritorno oppure la cartella con consegna.json"
-    if import_delivery~="" then
-      local kind=import_delivery:lower():match("%.zip$") and "ZIP di ritorno" or "Cartella consegna"
-      delivery_label=kind.." · "..folder_label(import_delivery)
+    -- Card 1: Consegna di ritorno
+    rect(20,136,720,108,C.panel,7)
+    stroke_rect(20,136,720,108,C.button_border,7)
+    label(36,146,"1 · FILE DI CONSEGNA",C.amber,"Arial",12,true)
+    local delivery_label = "Nessun file scelto (ZIP di ritorno o cartella con consegna.json)"
+    if import_delivery ~= "" then
+      local kind = import_delivery:lower():match("%.zip$") and "ZIP" or "Cartella"
+      delivery_label = kind .. " · " .. folder_label(import_delivery, 470)
     end
-    wrapped_label(38,241,delivery_label,C.text,"Arial",15,478,1)
-    wrapped_label(38,273,"ZIP di partenza (serve per riallineare un’altra copia) · "..(import_zip~="" and folder_label(import_zip) or "non selezionato"),C.text,"Arial",15,478,1)
-    button("delivery","Scegli consegna…",546,225,176,36,false,import_busy)
-    button("package_zip","ZIP di partenza…",546,264,176,34,false,import_busy)
-    rect(20,316,720,172,C.panel,7)
-    label(38,332,"REGIONE E ANTEPRIMA",C.sub,"Arial",13)
-    local selected=import_regions[import_region_index]
-    button("region_prev","‹",38,360,48,42,false,import_busy or #import_regions<2)
-    local region_text=selected and (selected.name..(" · %.2f–%.2f s"):format(selected.start,selected.ending)) or "Nessuna regione nel progetto"
-    wrapped_label(98,369,region_text,C.text,"Arial",18,500,1)
-    button("region_next","›",654,360,48,42,false,import_busy or #import_regions<2)
+    label(36,170,delivery_label,C.text,"Arial",14,false,488)
+    button("delivery","Scegli consegna…",536,160,188,34,false,import_busy,"Scegli lo ZIP di ritorno ricevuto oppure la cartella estratta che contiene consegna.json.")
+    local zip_lbl = "ZIP partenza (opz.): " .. (import_zip ~= "" and folder_label(import_zip, 330) or "non selezionato")
+    label(36,208,zip_lbl,C.sub,"Arial",13,false,488)
+    button("package_zip","ZIP di partenza…",536,200,188,34,false,import_busy,"Opzionale: serve solo se stai importando in una copia diversa del progetto originale.")
+
+    -- Card 2: Regione e anteprima
+    rect(20,256,720,200,C.panel,7)
+    stroke_rect(20,256,720,200,C.button_border,7)
+    label(36,268,"2 · REGIONE E ANTEPRIMA",C.amber,"Arial",12,true)
+    local selected = import_regions[import_region_index]
+    button("region_prev","‹",36,294,40,36,false,import_busy or #import_regions<2,"Passa alla regione precedente del progetto.")
+    local region_text = selected and (selected.name .. ("  ·  %.2f – %.2f s"):format(selected.start, selected.ending)) or "Nessuna regione REAPER nel progetto"
+    label(88,303,region_text,C.text,"Arial",16,true,572)
+    button("region_next","›",682,294,40,36,false,import_busy or #import_regions<2,"Passa alla regione successiva del progetto.")
     if import_plan then
-      local c=import_plan.counts or {}
-      label(38,420,("Piano: %s WAV · %s item · %s fuori traccia"):format(c.files or 0,c.items or 0,c.fuori_traccia or 0),C.text,"Arial",17)
+      local c = import_plan.counts or {}
+      rect(36,342,688,100,C.bg,6)
+      label(52,354,("Piano pronto: %s WAV  ·  %s item  ·  %s fuori traccia"):format(c.files or 0, c.items or 0, c.fuori_traccia or 0),C.green,"Arial",15,true,656)
       local chars={}; for name,n in pairs(c.characters or {}) do chars[#chars+1]=tostring(name).." ("..tostring(n)..")" end; table.sort(chars)
-      wrapped_label(38,451,"Personaggi: "..(#chars>0 and table.concat(chars,", ") or "nessuno"),C.sub,"Arial",15,680,2)
+      wrapped_label(52,382,"Personaggi: "..(#chars>0 and table.concat(chars,", ") or "nessuno"),C.text,"Arial",14,656,2,20)
     elseif import_status_kind == "error" and import_status_text ~= "" then
-      rect(30,414,700,70,C.error_panel,6)
-      wrapped_label(42,422,import_status_text,C.red,"Arial",17,660,3)
+      rect(36,342,688,100,C.error_panel,6)
+      wrapped_label(52,356,import_status_text,C.red,"Arial",14,656,4,20)
     else
-      label(38,421,"La consegna può essere una cartella o uno ZIP di ritorno.",C.sub,"Arial",16)
-      label(38,451,"Nello stesso progetto i tempi BWF agganciano le take alla regione.",C.sub,"Arial",15)
+      rect(36,342,688,100,C.bg,6)
+      label(52,360,"Seleziona uno ZIP di ritorno o una cartella con consegna.json.",C.sub,"Arial",14,false,656)
+      label(52,386,"Nello stesso progetto i tempi BWF agganciano automaticamente le take alla regione.",C.sub,"Arial",13,false,656)
     end
-    local stat_color=import_status_kind=="error" and C.red or (import_status_kind=="ok" and C.green or C.sub)
-    wrapped_label(24,501,import_status_text,stat_color,"Arial",15,710,2)
-    if pending_save_action=="import_check" then
-      button("save_continue","Salva progetto e controlla",24,544,290,44,true,import_busy)
-      button("cancel_save","Annulla",322,544,120,44,false,import_busy)
+
+    -- Riga azioni Importa (y = 468..512)
+    if pending_save_action == "import_check" then
+      button("save_continue","Salva progetto e controlla",20,468,290,42,true,import_busy,"Salva le modifiche al progetto REAPER e avvia subito il controllo consegna.")
+      button("cancel_save","Annulla",320,468,120,42,false,import_busy,"Annulla il salvataggio e il controllo.")
     else
-      button("import_check",import_busy and "Controllo in corso…" or "Controlla consegna",24,544,250,44,false,import_busy or import_delivery=="")
+      button("import_check",import_busy and "Controllo in corso…" or "Controlla consegna",20,468,220,42,false,import_busy or import_delivery=="",
+        import_delivery == "" and "Scegli prima uno ZIP o una cartella di consegna per abilitare il controllo." or "Verifica ZIP, WAV, personaggi e allineamento sulla regione scelta.")
     end
-    local placement=import_plan and import_plan.placement
-    local import_label=placement and placement.mode=="cursor" and "Importa al cursore" or "Importa nel progetto"
-    button("import_run",import_label,486,544,236,44,true,import_busy or not import_plan)
+    local placement = import_plan and import_plan.placement
+    local import_label = placement and placement.mode == "cursor" and "Importa al cursore" or "Importa nel progetto"
+    button("import_run",import_label,484,468,256,42,true,import_busy or not import_plan,
+      not import_plan and "Esegui prima «Controlla consegna» per creare il piano di importazione." or "Inserisce le take controllate sulle tracce del progetto REAPER.")
   else
-  rect(20,204,720,64,C.panel,7)
-  label(38,213,"CARTELLA DI DESTINAZIONE",C.sub,"Arial",13)
-  label(38,236,folder_label(folder),C.text,"Arial",17)
-  button("browse","Scegli…",624,214,98,42,false,busy)
-  rect(20,278,720,72,C.panel,7)
-  label(38,287,"POSTER DEL PACCHETTO",C.sub,"Arial",13)
-  local poster_label = poster_jpg ~= "" and folder_label(poster_jpg) or "Fotogramma del video dentro la regione"
-  wrapped_label(38,310,poster_label,C.text,"Arial",14,420,1)
-  button("poster_video","Video",496,294,100,40,false,busy)
-  button("poster_jpg","Scegli JPG…",606,294,116,40,false,busy)
-  local selected_region = export_regions[export_region_index]
-  if selected_region and selected_region.color and selected_region.color ~= 0 and r.ColorFromNative then
-    local cr,cg,cb = r.ColorFromNative(selected_region.color)
-    rect(20,360,720,128,{cr,cg,cb},7)
-    rect(23,363,714,122,C.panel,6)
-  else
-    rect(20,360,720,128,C.panel,7)
-  end
-  if recovery_mode then
-    label(38,371,"PASSAGGIO 1 · RECUPERA L'ID DEL PROGETTO",C.sub,"Arial",13)
-    label(38,393,"Incolla project.guid dal vecchio pacchetto (⌘V / Ctrl+V):",C.text,"Arial",15)
-    rect(38,412,680,34,input_focus and C.line or C.bg,5)
-    label(52,420,recovery_value ~= "" and recovery_value or "{ID del progetto}",recovery_value ~= "" and C.text or C.sub,"Arial",16)
-    button("save_id","Salva ID",38,451,160,34,true,busy or pending_save_action ~= nil)
-    button("cancel_recovery","Indietro",214,451,150,34,false,busy)
-  elseif not id then
-    label(38,371,"PASSAGGIO 1 · IDENTITÀ PROGETTO",C.sub,"Arial",13)
-    label(38,396,"ID non trovato. Se è un progetto nuovo, genera l'ID qui.",C.text,"Arial",16)
-    wrapped_label(38,421,"Se hai già inviato un pacchetto, recupera il suo ID invece di crearne uno nuovo.",C.sub,"Arial",14,680,2)
-    button("generate_id","Genera ID",38,451,190,34,true,busy or pending_save_action ~= nil)
-    button("recover_mode","Ho già un ID",246,451,190,34,false,busy or pending_save_action ~= nil)
-  elseif summary then
-    label(38,371,"REGIONE DA ESPORTARE · CONTROLLO COMPLETATO",C.green,"Arial",13)
-    local selected=export_regions[export_region_index]
-    button("export_region_prev","‹",38,389,42,34,false,busy or #export_regions<2)
-    wrapped_label(92,396,selected and (selected.name..(" · %.2f–%.2f s"):format(selected.start,selected.ending)) or "Nessuna regione REAPER",C.text,"Arial",17,520,1)
-    button("export_region_next","›",678,389,42,34,false,busy or #export_regions<2)
-    label(38,431,"Video: " .. summary.video .. " · " .. summary.durata_s .. " secondi",C.text,"Arial",16)
-    wrapped_label(38,452,"Personaggi: " .. table.concat(summary.personaggi or {}, ", "),C.text,"Arial",15,680,1)
-    label(38,474,"Anelli: " .. summary.anelli_marker .. " · Battute: " .. summary.battute .. " · Note: " .. summary.note,C.text,"Arial",14)
-  else
-    label(38,371,"PASSAGGIO 2 · SCEGLI LA REGIONE E CONTROLLA",C.sub,"Arial",13)
-    local selected=export_regions[export_region_index]
-    button("export_region_prev","‹",38,389,42,34,false,busy or #export_regions<2)
-    wrapped_label(92,396,selected and (selected.name..(" · %.2f–%.2f s"):format(selected.start,selected.ending)) or "Nessuna regione REAPER",C.text,"Arial",17,520,1)
-    button("export_region_next","›",678,389,42,34,false,busy or #export_regions<2)
-    if summary_error then
-      rect(30,427,700,61,C.error_panel,6)
-      wrapped_label(42,430,summary_error,C.red,"Arial",16,660,3)
+    -- Card 1: Destinazione e poster (y = 136..226)
+    rect(20,136,720,90,C.panel,7)
+    stroke_rect(20,136,720,90,C.button_border,7)
+    label(36,144,"1 · DESTINAZIONE E POSTER",C.amber,"Arial",12,true)
+    label(36,166,folder_label(folder, 490),C.text,"Arial",14,false,496)
+    button("browse","Scegli cartella…",554,154,170,32,false,busy,"Scegli la cartella locale dove salvare lo ZIP del pacchetto da caricare.")
+    local poster_label = poster_jpg ~= "" and ("Poster JPG: " .. folder_label(poster_jpg, 360)) or "Poster: fotogramma video nella regione (vicino al cursore)"
+    label(36,198,poster_label,C.sub,"Arial",13,false,458)
+    button("poster_video","Da video",504,190,98,28,poster_jpg == "",busy,"Usa automaticamente un fotogramma del video nella regione come copertina del pacchetto.")
+    button("poster_jpg","Scegli JPG…",610,190,114,28,poster_jpg ~= "",busy,"Scegli un'immagine JPG personalizzata (verra' adattata a 640×360).")
+
+    -- Card 2: Identita' o Regione e Riepilogo (y = 236..456)
+    local selected_region = export_regions[export_region_index]
+    rect(20,236,720,220,C.panel,7)
+    if selected_region and selected_region.color and selected_region.color ~= 0 and r.ColorFromNative then
+      local cr,cg,cb = r.ColorFromNative(selected_region.color)
+      stroke_rect(20,236,720,220,{cr,cg,cb},7)
+      rect(22,238,5,216,{cr,cg,cb},3)
     else
-      label(38,433,"L'esportazione usa solo il video e i contenuti dentro la regione.",C.sub,"Arial",16)
+      stroke_rect(20,236,720,220,C.button_border,7)
     end
-  end
-  local stat_color = status_kind == "error" and C.red or (status_kind == "ok" and C.green or C.sub)
-  if status_kind == "error" then rect(20,493,720,46,C.error_panel,6) end
-  wrapped_label(24,501,status_text,stat_color,"Arial",17,710,2)
-  if pending_save_action then
-    local save_label = pending_save_action == "generate" and "Salva progetto e genera ID"
-      or pending_save_action == "recover" and "Salva progetto e collega ID"
-      or pending_save_action == "export" and "Salva progetto e crea pacchetto"
-      or "Salva progetto e continua"
-    button("save_continue",save_label,24,544,420,44,true,busy)
-    button("cancel_save","Annulla",458,544,130,44,false,busy)
-  else
-    button("check","2. Controlla",24,544,170,44,false,busy or not id)
-    if completed_zip then
-      button("open","4. Apri cartella",486,544,236,44,true,busy)
+
+    if recovery_mode then
+      label(36,250,"PASSAGGIO 1 · RECUPERA L'ID DI UN PROGETTO ESISTENTE",C.amber,"Arial",12,true)
+      label(36,278,"Incolla il valore project.guid dal file manifest.json del vecchio pacchetto:",C.text,"Arial",14)
+      rect(36,306,688,38,input_focus and C.panel_hi or C.bg,6)
+      stroke_rect(36,306,688,38,input_focus and C.amber or C.button_border,6)
+      gfx.setfont(1, "Arial", scaled(15))
+      if input_focus and recovery_select_all and recovery_value ~= "" then
+        local sw = math.min(scaled(664), gfx.measurestr(recovery_value))
+        gfx.set(0.22, 0.48, 0.90, 0.55)
+        gfx.rect(scaled(46), scaled(313), sw + 6, scaled(24), 1)
+      end
+      label(48,315,recovery_value ~= "" and recovery_value or "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}",
+        recovery_value ~= "" and C.text or {120,128,144},"Arial",15,false,664)
+      if input_focus and not recovery_select_all and math.floor((r.time_precise and r.time_precise() or os.time()) * 2) % 2 == 0 then
+        local cur_s = recovery_value:sub(1, math.max(0, math.min(recovery_cursor - 1, #recovery_value)))
+        local cw = gfx.measurestr(cur_s)
+        color(C.amber)
+        gfx.rect(scaled(48) + cw, scaled(313), 2, scaled(24), 1)
+      end
+      label(36,352,"Scorciatoie campo: Doppio clic o Ctrl/⌘+A seleziona tutto · Ctrl/⌘+C/X/V copia/taglia/incolla · Invio salva.",C.sub,"Arial",12)
+      button("save_id","Salva ID",36,396,170,38,true,busy or pending_save_action ~= nil,"Collega questo ID al progetto REAPER e salva il file.")
+      button("cancel_recovery","Indietro",218,396,140,38,false,busy,"Torna indietro senza modificare l'ID del progetto.")
+    elseif not id then
+      label(36,250,"PASSAGGIO 1 · ASSEGNA UN'IDENTITÀ AL PROGETTO",C.amber,"Arial",12,true)
+      label(36,284,"Questo progetto non ha ancora un ID ZP Remote.",C.text,"Arial",17,true)
+      wrapped_label(36,314,"Se e' un progetto nuovo, premi «Genera nuovo ID». Se hai gia' inviato un pacchetto a un doppiatore, premi «Ho gia' un ID» e incolla il project.guid dal manifest.json.",C.sub,"Arial",14,680,3,22)
+      button("generate_id","Genera nuovo ID",36,394,200,40,true,busy or pending_save_action ~= nil,"Crea un nuovo ID univoco e lo salva dentro questo progetto REAPER.")
+      button("recover_mode","Ho già un ID",248,394,180,40,false,busy or pending_save_action ~= nil,"Recupera l'ID di un pacchetto gia' condiviso per mantenere abbinate le consegne.")
     else
-      button("create",busy and "Preparazione in corso…" or "3. Crea pacchetto",486,544,236,44,true,busy or not summary or not id)
+      label(36,248,"2 · REGIONE DA ESPORTARE" .. (summary and "  ·  CONTROLLO COMPLETATO" or ""),summary and C.green or C.amber,"Arial",12,true)
+      local selected = export_regions[export_region_index]
+      button("export_region_prev","‹",36,274,40,36,false,busy or #export_regions<2,"Passa alla regione precedente del progetto.")
+      label(88,283,selected and (selected.name .. ("  ·  %.2f – %.2f s"):format(selected.start, selected.ending)) or "Nessuna regione REAPER nel progetto",C.text,"Arial",16,true,580)
+      button("export_region_next","›",682,274,40,36,false,busy or #export_regions<2,"Passa alla regione successiva del progetto.")
+
+      if summary then
+        rect(36,324,688,116,C.bg,6)
+        label(52,338,"Video: " .. tostring(summary.video) .. "  ·  " .. tostring(summary.durata_s) .. " secondi",C.text,"Arial",15,true,656)
+        wrapped_label(52,366,"Personaggi: " .. table.concat(summary.personaggi or {}, ", "),C.text,"Arial",14,656,2,20)
+        label(52,410,"Anelli: " .. tostring(summary.anelli_marker) .. "  ·  Battute: " .. tostring(summary.battute) .. "  ·  Note: " .. tostring(summary.note),C.sub,"Arial",13,false,656)
+      elseif summary_error then
+        rect(36,324,688,116,C.error_panel,6)
+        wrapped_label(52,340,summary_error,C.red,"Arial",14,656,4,21)
+      else
+        rect(36,324,688,116,C.bg,6)
+        label(52,352,"L'esportazione include solo il video, la guida audio e le battute dentro questa regione.",C.sub,"Arial",14,false,656)
+        label(52,380,"Premi «2. Controlla» qui sotto per verificare che sia tutto pronto prima di creare lo ZIP.",C.text,"Arial",14,false,656)
+      end
+    end
+
+    -- Riga azioni Esporta (y = 468..512)
+    if pending_save_action then
+      local save_label = pending_save_action == "generate" and "Salva progetto e genera ID"
+        or pending_save_action == "recover" and "Salva progetto e collega ID"
+        or pending_save_action == "export" and "Salva progetto e crea pacchetto"
+        or "Salva progetto e continua"
+      button("save_continue",save_label,20,468,330,42,true,busy,"Salva le modifiche al progetto REAPER e prosegue automaticamente.")
+      button("cancel_save","Annulla",362,468,120,42,false,busy,"Annulla l'operazione in attesa di salvataggio.")
+    else
+      button("check","2. Controlla",20,468,196,42,false,busy or not id,
+        not id and "Completa prima il Passaggio 1 (assegna o recupera l'ID del progetto)." or "Controlla regione, video, battute, anelli e dipendenze Python/FFmpeg.")
+      if completed_zip then
+        button("open","4. Apri cartella ZIP",484,468,256,42,true,busy,"Mostra lo ZIP creato nel gestore file per caricarlo e incollare il link su dubbertools.com.")
+      else
+        button("create",busy and "Preparazione in corso…" or "3. Crea pacchetto ZIP",484,468,256,42,true,busy or not summary or not id,
+          (not id) and "Assegna prima un ID al progetto." or ((not summary) and "Premi prima «2. Controlla» per abilitare la creazione dello ZIP." or "Esporta video, guida audio, battute e anelli nello ZIP pronto per dubbertools.com."))
+      end
     end
   end
+
+  -- Barra inferiore Aiuto / Stato (y = 524..586)
+  local show_help = (hover_help ~= nil and hover_help ~= "")
+  local cur_stat_text = (view == "import") and import_status_text or status_text
+  local cur_stat_kind = (view == "import") and import_status_kind or status_kind
+  local bar_bg = show_help and C.help_panel or ((cur_stat_kind == "error") and C.error_panel or C.panel)
+  local bar_edge = show_help and C.help_line or ((cur_stat_kind == "error") and C.red or ((cur_stat_kind == "ok") and C.green or C.button_border))
+  rect(20,524,720,62,bar_bg,6)
+  stroke_rect(20,524,720,62,bar_edge,6)
+  if show_help then
+    label(34,532,"AIUTO",C.amber,"Arial",11,true)
+    wrapped_label(34,548,hover_help,C.amber,"Arial",13,692,2,17)
+  else
+    local tag = cur_stat_kind == "error" and "ERRORE" or (cur_stat_kind == "ok" and "PRONTO" or (cur_stat_kind == "working" and "IN CORSO" or "STATO"))
+    local tag_col = cur_stat_kind == "error" and C.red or (cur_stat_kind == "ok" and C.green or C.sub)
+    label(34,532,tag,tag_col,"Arial",11,true)
+    wrapped_label(34,548,cur_stat_text,tag_col,"Arial",13,692,2,17)
   end
-  button("close","Chiudi",650,15,96,44,false,busy or import_busy)
   gfx.update()
 
   local mouse_pressed = (gfx.mouse_cap & 1) ~= 0 and not mouse_was_down
-  if recovery_mode and mouse_pressed and gfx.mouse_x >= scaled(38) and gfx.mouse_x <= scaled(718) and gfx.mouse_y >= scaled(412) and gfx.mouse_y <= scaled(446) then
+  if recovery_mode and mouse_pressed and gfx.mouse_x >= scaled(36) and gfx.mouse_x <= scaled(724) and gfx.mouse_y >= scaled(306) and gfx.mouse_y <= scaled(344) then
+    local now_t = r.time_precise and r.time_precise() or os.time()
+    if (now_t - recovery_last_click) < 0.45 then
+      recovery_select_all = (recovery_value ~= "")
+      recovery_cursor = #recovery_value + 1
+    else
+      recovery_select_all = false
+      gfx.setfont(1, "Arial", scaled(15))
+      local tx = gfx.mouse_x - scaled(48)
+      local best_p, best_d = 1, math.huge
+      for p = 1, #recovery_value + 1 do
+        local d = math.abs(tx - gfx.measurestr(recovery_value:sub(1, p - 1)))
+        if d < best_d then best_d = d; best_p = p end
+      end
+      recovery_cursor = best_p
+    end
+    recovery_last_click = now_t
     input_focus = true
   elseif mouse_pressed then
     input_focus = false
+    recovery_select_all = false
   end
   if click("tab_export") then view="export" end
   if click("tab_import") then view="import"; refresh_import_regions() end
@@ -1187,9 +1321,9 @@ local function frame()
   if click("import_check") then if not import_busy then if request_save("import_check") then start_import_preflight() end end end
   if click("import_run") then run_import() end
   if click("generate_id") then generate_identity() end
-  if click("recover_mode") then recovery_mode, recovery_value, input_focus = true, "", true end
+  if click("recover_mode") then recovery_mode, recovery_value, input_focus, recovery_cursor, recovery_select_all = true, "", true, 1, false end
   if click("save_id") then recover_identity() end
-  if click("cancel_recovery") then recovery_mode, recovery_value, input_focus = false, "", false end
+  if click("cancel_recovery") then recovery_mode, recovery_value, input_focus, recovery_cursor, recovery_select_all = false, "", false, 1, false end
   if click("check") then check_project() end
   if click("create") then start_export() end
   if click("open") and completed_zip then reveal_package(completed_zip) end
@@ -1202,16 +1336,72 @@ local function frame()
   if click("close") then gfx.quit(); return end
   local ch = gfx.getchar()
   if recovery_mode and input_focus and ch > 0 then
-    if ch == 8 or ch == 127 then
-      recovery_value = recovery_value:sub(1, -2)
-    elseif ch == 13 then
+    local mod = ((gfx.mouse_cap & 4) ~= 0) or ((gfx.mouse_cap & 32) ~= 0)
+    if ch == 13 then
       recover_identity()
-    elseif ch == 22 and r.CF_GetClipboard then
-      local _, clip = r.CF_GetClipboard("")
-      if clip then recovery_value = tostring(clip):gsub("[%c%s\"]", "") end
-    elseif ch >= 32 and ch <= 126 and #recovery_value < 40 then
+    elseif ch == 1 or (mod and (ch == 97 or ch == 65)) then
+      recovery_select_all = (recovery_value ~= "")
+      recovery_cursor = #recovery_value + 1
+    elseif ch == 3 or (mod and (ch == 99 or ch == 67)) then
+      if recovery_value ~= "" then set_clip_text(recovery_value) end
+    elseif ch == 24 or (mod and (ch == 120 or ch == 88)) then
+      if recovery_value ~= "" then
+        set_clip_text(recovery_value)
+        recovery_value = ""
+        recovery_cursor = 1
+        recovery_select_all = false
+      end
+    elseif ch == 22 or (mod and (ch == 118 or ch == 86)) then
+      local clip = get_clip_text():gsub("[%c%s\"]", "")
+      if recovery_select_all then
+        recovery_value = ""
+        recovery_cursor = 1
+        recovery_select_all = false
+      end
+      if clip ~= "" then
+        recovery_value = (recovery_value:sub(1, recovery_cursor - 1) .. clip .. recovery_value:sub(recovery_cursor)):sub(1, 40)
+        recovery_cursor = math.min(#recovery_value + 1, recovery_cursor + #clip)
+      end
+    elseif ch == 8 then
+      if recovery_select_all then
+        recovery_value = ""
+        recovery_cursor = 1
+        recovery_select_all = false
+      elseif recovery_cursor > 1 then
+        recovery_value = recovery_value:sub(1, recovery_cursor - 2) .. recovery_value:sub(recovery_cursor)
+        recovery_cursor = recovery_cursor - 1
+      end
+    elseif ch == 6579564 or ch == 127 then
+      if recovery_select_all then
+        recovery_value = ""
+        recovery_cursor = 1
+        recovery_select_all = false
+      elseif recovery_cursor <= #recovery_value then
+        recovery_value = recovery_value:sub(1, recovery_cursor - 1) .. recovery_value:sub(recovery_cursor + 1)
+      end
+    elseif ch == 1818584692 then
+      recovery_cursor = recovery_select_all and 1 or math.max(1, recovery_cursor - 1)
+      recovery_select_all = false
+    elseif ch == 1919379572 then
+      recovery_cursor = recovery_select_all and (#recovery_value + 1) or math.min(#recovery_value + 1, recovery_cursor + 1)
+      recovery_select_all = false
+    elseif ch == 1752132965 then
+      recovery_cursor = 1
+      recovery_select_all = false
+    elseif ch == 6647396 then
+      recovery_cursor = #recovery_value + 1
+      recovery_select_all = false
+    elseif not mod and ch >= 32 and ch <= 126 and #recovery_value < 40 then
       local char = string.char(ch)
-      if char:match("[%x{}%-]") then recovery_value = recovery_value .. char end
+      if char:match("[%x{}%-]") then
+        if recovery_select_all then
+          recovery_value = ""
+          recovery_cursor = 1
+          recovery_select_all = false
+        end
+        recovery_value = recovery_value:sub(1, recovery_cursor - 1) .. char .. recovery_value:sub(recovery_cursor)
+        recovery_cursor = recovery_cursor + 1
+      end
     end
   elseif ch == 27 or ch == -1 then
     gfx.quit(); return

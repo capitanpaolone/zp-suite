@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- ZP Studio Suite — ZP Montaggio Parlato, logica pura (niente reaper.*: si prova fuori da REAPER).
 -- Progetto: docs/PROGETTO_22_Centrale_Montaggio_Parlato.md (sezioni 13-15).
@@ -92,6 +93,233 @@ function M.words_from_transcript(doc, offset)
   end
   table.sort(out, function(a, b) return a.s < b.s end)
   return out
+end
+
+local function fmt_srt_ts(sec)
+  sec = math.max(0, tonumber(sec) or 0)
+  local total_ms = math.floor(sec * 1000 + 0.5)
+  local ms = total_ms % 1000
+  local total_s = math.floor(total_ms / 1000)
+  local s = total_s % 60
+  local total_m = math.floor(total_s / 60)
+  local m = total_m % 60
+  local h = math.floor(total_m / 60)
+  return string.format("%02d:%02d:%02d,%03d", h, m, s, ms)
+end
+
+-- Cue SRT/Gobbo da un documento JSON di ZP Speech (.zpwords.json).
+-- Restituisce { { start = s_sec, stop = e_sec, text = clean_text }, ... } ordinato per start.
+-- Se un segmento e' lungo o contiene pause interne e ha timestamp per parola (seg.words),
+-- lo spezza in battute naturali stile SRT cosi' il Gobbo scorre fluido e si riallinea sulle pause.
+function M.cues_from_transcript(doc)
+  local cues = {}
+  local function clean_ws(t)
+    return (tostring(t or ""):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", ""))
+  end
+  local function join_word_texts(parts)
+    local out = {}
+    for i, p in ipairs(parts) do
+      if i > 1 and (p:sub(1, 1) == "'" or p:sub(1, 3) == "\226\128\153" or p:match("^[,.;:!?]")) then
+        out[#out] = out[#out] .. p
+      else
+        out[#out + 1] = p
+      end
+    end
+    return clean_ws(table.concat(out, " "))
+  end
+  local function strip_close_quotes(t)
+    local s = t
+    while true do
+      local n = s:gsub("['\")%]]+$", "")
+      if n:sub(-3) == "\226\128\157" then n = n:sub(1, -4)
+      elseif n:sub(-2) == "\194\187" then n = n:sub(1, -3)
+      elseif n == s then break end
+      s = n
+    end
+    return s
+  end
+  local function ends_strong(t)
+    local s = strip_close_quotes(t)
+    return s:match("[.!?]$") ~= nil or s:sub(-3) == "\226\128\166"
+  end
+  local function ends_soft(t)
+    local s = strip_close_quotes(t)
+    return s:match("[,;:%-]$") ~= nil or s:sub(-3) == "\226\128\148" or s:sub(-3) == "\226\128\147"
+  end
+
+  local function collect_valid_words(ws)
+    local out = {}
+    if type(ws) ~= "table" then return out end
+    for _, w in ipairs(ws) do
+      local ws_ms = tonumber(w.start_ms)
+      local we_ms = tonumber(w.end_ms)
+      local wt = clean_ws(w.text)
+      if ws_ms and wt ~= "" then
+        local s_sec = ws_ms / 1000
+        local e_sec = (we_ms and we_ms >= ws_ms) and (we_ms / 1000) or s_sec
+        out[#out + 1] = { s = s_sec, e = e_sec, text = wt }
+      end
+    end
+    return out
+  end
+
+  local function split_words_into_cues(valid, out)
+    if #valid == 0 then return end
+    local first_cue_idx = #out + 1
+    local buf = {}
+    local function buf_start() return buf[1] and buf[1].s or nil end
+    local function buf_end() return buf[#buf] and buf[#buf].e or nil end
+    local function buf_chars()
+      local n = 0
+      for i, w in ipairs(buf) do n = n + #w.text + (i > 1 and 1 or 0) end
+      return n
+    end
+    local function flush_n(n)
+      if n <= 0 or n > #buf then return end
+      local parts = {}
+      for i = 1, n do parts[i] = buf[i].text end
+      local txt = join_word_texts(parts)
+      local s_sec = buf[1].s
+      local e_sec = buf[n].e
+      if txt ~= "" then
+        out[#out + 1] = {
+          start = s_sec,
+          stop = (e_sec and e_sec > s_sec) and e_sec or nil,
+          text = txt,
+          _nwords = n,
+          _ends_strong = ends_strong(buf[n].text),
+        }
+      end
+      local rest = {}
+      for i = n + 1, #buf do rest[#rest + 1] = buf[i] end
+      buf = rest
+    end
+    local function flush_smart()
+      if #buf == 0 then return end
+      local cut = nil
+      local min_i = math.max(4, #buf - 5)
+      for i = #buf, min_i, -1 do
+        if ends_strong(buf[i].text) or ends_soft(buf[i].text) then
+          cut = i
+          break
+        end
+      end
+      flush_n(cut or #buf)
+    end
+
+    for _, w in ipairs(valid) do
+      if #buf > 0 then
+        local b_s = buf_start()
+        local b_e = buf_end()
+        local gap = w.s - b_e
+        if gap >= 0.70 or (gap >= 0.45 and (#buf >= 3 or (b_e - b_s) >= 1.5)) then
+          flush_n(#buf)
+        elseif #buf >= 14 or (w.s - b_s) >= 6.0 or (buf_chars() + 1 + #w.text) > 95 then
+          flush_smart()
+        end
+      end
+      buf[#buf + 1] = w
+      local b_s = buf_start()
+      local b_e = buf_end()
+      local ch = buf_chars()
+      if ends_strong(w.text) and (#buf >= 5 or (b_e - b_s) >= 2.2 or ch >= 42) then
+        flush_n(#buf)
+      elseif ends_soft(w.text) and (#buf >= 9 or (b_e - b_s) >= 4.0 or ch >= 65) then
+        flush_n(#buf)
+      end
+    end
+
+    -- Se l'ultimo residuo e' minuscolo e attaccato al cue precedente non chiuso da punto, uniscilo.
+    if #buf > 0 then
+      local tail_dur = buf[#buf].e - buf[1].s
+      local prev = (#out >= first_cue_idx) and out[#out] or nil
+      local prev_end = prev and (prev.stop or prev.start) or nil
+      if #buf <= 2 and tail_dur <= 1.2 and prev and (prev._nwords or 0) <= 14
+        and not prev._ends_strong and prev_end and (buf[1].s - prev_end) < 0.45 then
+        local parts = { prev.text }
+        for _, w in ipairs(buf) do parts[#parts + 1] = w.text end
+        prev.text = join_word_texts(parts)
+        prev.stop = (buf[#buf].e > prev.start) and buf[#buf].e or prev.stop
+        prev._nwords = (prev._nwords or 0) + #buf
+        prev._ends_strong = ends_strong(buf[#buf].text)
+        buf = {}
+      else
+        flush_n(#buf)
+      end
+    end
+    for i = first_cue_idx, #out do
+      out[i]._nwords = nil
+      out[i]._ends_strong = nil
+    end
+  end
+
+  if doc and type(doc.segments) == "table" and #doc.segments > 0 then
+    for _, seg in ipairs(doc.segments) do
+      local valid = collect_valid_words(seg.words)
+      local s_ms = tonumber(seg.start_ms)
+      local e_ms = tonumber(seg.end_ms)
+      if not s_ms and #valid > 0 then s_ms = valid[1].s * 1000 end
+      if not e_ms and #valid > 0 then e_ms = valid[#valid].e * 1000 end
+      local txt = clean_ws(seg.text)
+      if txt == "" and #valid > 0 then
+        local parts = {}
+        for _, w in ipairs(valid) do parts[#parts + 1] = w.text end
+        txt = join_word_texts(parts)
+      end
+      if s_ms and txt ~= "" then
+        local start_s = s_ms / 1000
+        local stop_s = (e_ms and e_ms > s_ms) and (e_ms / 1000) or nil
+        local should_split = false
+        if #valid >= 2 then
+          if #valid > 12 or (stop_s and (stop_s - start_s) > 6.0) or #txt > 90 then
+            should_split = true
+          else
+            for i = 2, #valid do
+              if (valid[i].s - valid[i - 1].e) >= 0.55 then
+                should_split = true
+                break
+              end
+            end
+          end
+        end
+        if should_split then
+          split_words_into_cues(valid, cues)
+        else
+          cues[#cues + 1] = { start = start_s, stop = stop_s, text = txt }
+        end
+      end
+    end
+  elseif doc and type(doc.words) == "table" and #doc.words > 0 then
+    split_words_into_cues(collect_valid_words(doc.words), cues)
+  end
+  table.sort(cues, function(a, b) return a.start < b.start end)
+  return cues
+end
+
+-- Formatta un documento .zpwords.json come stringa SRT standard.
+function M.srt_from_transcript(doc)
+  local cues = M.cues_from_transcript(doc)
+  local out = {}
+  for i, c in ipairs(cues) do
+    local stop_s = (c.stop and c.stop > c.start) and c.stop or (c.start + 1.0)
+    out[#out + 1] = string.format("%d\n%s --> %s\n%s\n", i, fmt_srt_ts(c.start), fmt_srt_ts(stop_s), c.text)
+  end
+  return table.concat(out, "\n")
+end
+
+-- Testo pulito per il Gobbo / editor da un documento .zpwords.json (riga vuota su pause >= 1.2 s).
+function M.text_from_transcript(doc)
+  local cues = M.cues_from_transcript(doc)
+  local out = {}
+  local prev_end = nil
+  for _, c in ipairs(cues) do
+    if prev_end and (c.start - prev_end) >= 1.2 then
+      out[#out + 1] = ""
+    end
+    out[#out + 1] = c.text
+    prev_end = c.stop or c.start
+  end
+  return table.concat(out, "\n")
 end
 
 -- Parole da un file SRT gia' esistente accanto al WAV (evita di ritrascrivere se .zpwords.json manca).

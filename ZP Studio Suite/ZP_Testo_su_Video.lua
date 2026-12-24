@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 -- ZP Studio Suite: TESTO SU VIDEO (modulo; lo usano 40_Testo_su_Video e i due Gobbo) (copione Excel senza timecode)
 -- Legge un .xlsx a blocchi (colonna "File name" + una colonna di testo per lingua, senza tempi) e crea
 -- UN item di testo per ogni video/audio gia' in timeline: stessa posizione e stessa durata del media,

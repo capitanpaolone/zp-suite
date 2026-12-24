@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- ZP Studio Suite shared UI helpers
 -- Small gfx primitives shared by ZP Studio Suite Lua windows.
@@ -186,6 +187,47 @@ local function button_colors(style)
     colors.hover = {0.16, 0.34, 0.52, 1}
   end
   return colors
+end
+
+-- Opzione con led, per distinguere le scelte dai pulsanti di comando. style = "flag" (opzione
+-- on/off, led verde) oppure "radio" (una sola scelta tra piu', led azzurro). Led acceso = attivo.
+-- Il riquadro e' incassato (piu' scuro e a spigoli vivi), il pulsante e' rialzato e arrotondato.
+function UI.draw_flag(rect, label, on, enabled, clicked, style)
+  enabled = enabled ~= false
+  local hover = enabled and UI.point_in_rect(gfx.mouse_x, gfx.mouse_y, rect.x, rect.y, rect.w, rect.h)
+  gfx.set(0.055, 0.065, 0.085, 1)
+  gfx.rect(rect.x, rect.y, rect.w, rect.h, true)
+  gfx.set(hover and 0.46 or 0.24, hover and 0.58 or 0.27, hover and 0.76 or 0.34, 1)
+  gfx.rect(rect.x, rect.y, rect.w, rect.h, false)
+  gfx.set(0.02, 0.025, 0.035, 1)
+  gfx.line(rect.x + 1, rect.y + 1, rect.x + rect.w - 2, rect.y + 1)
+  local cx, cy = rect.x + 14, rect.y + math.floor(rect.h / 2)
+  local r, g, b = 0.32, 0.92, 0.52
+  if style == "radio" then r, g, b = 0.36, 0.78, 1.00 end
+  if not enabled then r, g, b = 0.3, 0.3, 0.32 end
+  if on then
+    gfx.set(r, g, b, 0.22)
+    gfx.circle(cx, cy, 8, true)
+    gfx.set(r, g, b, 1)
+    gfx.circle(cx, cy, 5, true)
+    gfx.set(1, 1, 1, 0.55)
+    gfx.circle(cx - 1, cy - 1, 1.6, true)
+  else
+    gfx.set(0.10, 0.11, 0.14, 1)
+    gfx.circle(cx, cy, 5, true)
+    gfx.set(0.36, 0.39, 0.46, 1)
+    gfx.circle(cx, cy, 5, false)
+  end
+  gfx.setfont(1, "Arial", (rect.font or 13) + UI.font_bonus, on and "b" or "")
+  if not enabled then gfx.set(0.44, 0.46, 0.52, 1)
+  elseif on then gfx.set(0.97, 0.98, 1.00, 1)
+  else gfx.set(0.70, 0.74, 0.82, 1) end
+  local fit = UI.fit_text(label, rect.w - 32)
+  local _, th = gfx.measurestr(fit)
+  gfx.x = rect.x + 28
+  gfx.y = rect.y + math.floor((rect.h - th) / 2)
+  gfx.drawstr(fit)
+  return clicked and hover or false
 end
 
 function UI.draw_button(rect, label, active, enabled, clicked, style)
@@ -650,6 +692,629 @@ function UI.wrap_text(text, max_w)
     lines[#lines + 1] = line
   end
   return lines
+end
+
+-- Finestra modale scrollabile di anteprima/conferma riutilizzabile in tutti gli script ZP.
+-- modal = { title, subtitle, rows = { "riga" | { idx, left, right, right_tone } }, note, buttons = { { id, label, style } }, scroll }
+-- Restituisce l'id del pulsante scelto oppure nil mentre resta aperta.
+function UI.draw_confirm_modal(modal, pressed, wheel, ch)
+  if not modal then return nil end
+  local W, H = gfx.w, gfx.h
+  local full = modal.fullscreen == true
+  local mw = full and W or math.max(420, math.min(W - 36, 860))
+  local mh = full and H or math.max(300, math.min(H - 36, 560))
+  local mx = full and 0 or math.floor((W - mw) * 0.5)
+  local my = full and 0 or math.floor((H - mh) * 0.5)
+
+  -- Sfondo oscurato (solo quando sovrapposto a una finestra esistente)
+  if not full then
+    gfx.set(0.03, 0.04, 0.06, 0.80)
+    gfx.rect(0, 0, W, H, 1)
+  end
+
+  -- Cornice finestra modale
+  gfx.set(0.09, 0.11, 0.15, 1.0)
+  gfx.rect(mx, my, mw, mh, 1)
+  if not full then
+    gfx.set(0.28, 0.42, 0.62, 0.95)
+    gfx.rect(mx, my, mw, mh, 0)
+  end
+  gfx.set(0.22, 0.48, 0.78, 1.0)
+  gfx.rect(mx, my, mw, 3, 1)
+
+  local pad = 18
+  local inner_w = mw - pad * 2
+  local y = my + 16
+
+  -- Titolo + contatore elementi
+  gfx.setfont(1, "Arial", 17, "b")
+  gfx.set(0.95, 0.97, 1.0, 1.0)
+  gfx.x, gfx.y = mx + pad, y
+  gfx.drawstr(UI.fit_text(modal.title or "Conferma", inner_w - 150))
+
+  local rows = modal.rows or {}
+  local badge = modal.badge or string.format("%d elementi", #rows)
+  gfx.setfont(1, "Arial", 12, "b")
+  local bw = gfx.measurestr(badge) + 16
+  gfx.set(0.14, 0.24, 0.36, 1.0)
+  gfx.rect(mx + mw - pad - bw, y + 1, bw, 20, 1)
+  gfx.set(0.32, 0.58, 0.84, 0.90)
+  gfx.rect(mx + mw - pad - bw, y + 1, bw, 20, 0)
+  gfx.set(0.84, 0.93, 1.0, 1.0)
+  gfx.x, gfx.y = mx + mw - pad - bw + 8, y + 4
+  gfx.drawstr(badge)
+  y = y + 28
+
+  -- Sottotitolo con ritorno a capo
+  if modal.subtitle and modal.subtitle ~= "" then
+    gfx.setfont(1, "Arial", 13)
+    gfx.set(0.76, 0.81, 0.89, 1.0)
+    local sub_lines = UI.wrap_text(modal.subtitle, inner_w)
+    for i = 1, math.min(3, #sub_lines) do
+      gfx.x, gfx.y = mx + pad, y
+      gfx.drawstr(sub_lines[i])
+      y = y + 17
+    end
+    y = y + 6
+  end
+
+  local note_h = (modal.note and modal.note ~= "") and 22 or 0
+  local btn_bar_h = 46
+  local list_x = mx + pad
+  local list_y = y
+  local list_w = inner_w
+  local list_h = math.max(96, (my + mh - pad - btn_bar_h - note_h) - list_y)
+  local row_h = 24
+  local vis_rows = math.max(1, math.floor((list_h - 6) / row_h))
+  local max_scroll = math.max(0, #rows - vis_rows)
+
+  modal.scroll = modal.scroll or 0
+  if wheel and wheel ~= 0 then
+    local step = wheel > 0 and -3 or 3
+    modal.scroll = modal.scroll + step
+  end
+  if ch == 30064 then modal.scroll = modal.scroll - 1          -- Up
+  elseif ch == 1685026670 then modal.scroll = modal.scroll + 1 -- Down
+  elseif ch == 1885828464 then modal.scroll = modal.scroll - vis_rows -- PgUp
+  elseif ch == 1885824110 then modal.scroll = modal.scroll + vis_rows -- PgDn
+  elseif ch == 1752132965 then modal.scroll = 0                -- Home
+  elseif ch == 6647396 then modal.scroll = max_scroll          -- End
+  end
+  modal.scroll = math.max(0, math.min(max_scroll, math.floor(modal.scroll + 0.5)))
+
+  -- Contenitore elenco
+  gfx.set(0.06, 0.07, 0.10, 1.0)
+  gfx.rect(list_x, list_y, list_w, list_h, 1)
+  gfx.set(0.20, 0.25, 0.34, 1.0)
+  gfx.rect(list_x, list_y, list_w, list_h, 0)
+
+  local sb_w = max_scroll > 0 and 12 or 0
+  local text_w = list_w - sb_w - 14
+  local ry = list_y + 3
+  for i = modal.scroll + 1, math.min(#rows, modal.scroll + vis_rows) do
+    local r = rows[i]
+    if (i % 2) == 0 then
+      gfx.set(0.085, 0.105, 0.145, 1.0)
+      gfx.rect(list_x + 1, ry, list_w - sb_w - 2, row_h, 1)
+    end
+    if type(r) == "table" then
+      local idx_txt = tostring(r.idx or i) .. "."
+      gfx.setfont(1, "Arial", 12, "b")
+      gfx.set(0.54, 0.62, 0.74, 1.0)
+      gfx.x, gfx.y = list_x + 8, ry + 5
+      gfx.drawstr(idx_txt)
+      local col_x = list_x + 38
+      local rem_w = text_w - 30
+      if r.right and r.right ~= "" then
+        local lw = math.floor(rem_w * 0.50)
+        local rw = rem_w - lw - 10
+        gfx.setfont(1, "Arial", 13)
+        gfx.set(0.92, 0.95, 0.99, 1.0)
+        gfx.x, gfx.y = col_x, ry + 4
+        gfx.drawstr(UI.fit_text(r.left or "", lw))
+        if r.right_tone == "green" then
+          gfx.set(0.48, 0.88, 0.62, 1.0)
+        elseif r.right_tone == "amber" then
+          gfx.set(0.95, 0.76, 0.38, 1.0)
+        else
+          gfx.set(0.68, 0.78, 0.92, 1.0)
+        end
+        gfx.x, gfx.y = col_x + lw + 10, ry + 4
+        gfx.drawstr(UI.fit_text(r.right, rw))
+      else
+        gfx.setfont(1, "Arial", 13)
+        gfx.set(0.92, 0.95, 0.99, 1.0)
+        gfx.x, gfx.y = col_x, ry + 4
+        gfx.drawstr(UI.fit_text(r.left or "", rem_w))
+      end
+    else
+      gfx.setfont(1, "Arial", 13)
+      gfx.set(0.92, 0.95, 0.99, 1.0)
+      gfx.x, gfx.y = list_x + 10, ry + 4
+      gfx.drawstr(UI.fit_text(tostring(r), text_w))
+    end
+    ry = ry + row_h
+  end
+
+  -- Scrollbar trascinabile
+  if max_scroll > 0 then
+    local sbx = list_x + list_w - sb_w - 2
+    local sby = list_y + 3
+    local sbh = list_h - 6
+    gfx.set(0.11, 0.13, 0.18, 1.0)
+    gfx.rect(sbx, sby, sb_w, sbh, 1)
+    local thumb_h = math.max(24, math.floor(sbh * (vis_rows / math.max(1, #rows))))
+    local track_h = math.max(1, sbh - thumb_h)
+    local thumb_y = sby + math.floor((modal.scroll / max_scroll) * track_h)
+    local down = (gfx.mouse_cap & 1) == 1
+    if pressed and gfx.mouse_x >= sbx - 4 and gfx.mouse_x <= sbx + sb_w + 4 and gfx.mouse_y >= sby and gfx.mouse_y <= sby + sbh then
+      modal.sb_drag = true
+    end
+    if not down then modal.sb_drag = false end
+    if modal.sb_drag then
+      local ratio = math.max(0, math.min(1, (gfx.mouse_y - sby - thumb_h * 0.5) / track_h))
+      modal.scroll = math.floor(ratio * max_scroll + 0.5)
+      thumb_y = sby + math.floor((modal.scroll / max_scroll) * track_h)
+    end
+    gfx.set(modal.sb_drag and 0.45 or 0.30, modal.sb_drag and 0.68 or 0.46, modal.sb_drag and 0.92 or 0.68, 1.0)
+    gfx.rect(sbx + 2, thumb_y, sb_w - 4, thumb_h, 1)
+  end
+
+  -- Nota inferiore (opzionale)
+  local ny = list_y + list_h + 6
+  if note_h > 0 then
+    gfx.setfont(1, "Arial", 12)
+    gfx.set(0.92, 0.78, 0.42, 1.0)
+    gfx.x, gfx.y = mx + pad, ny
+    gfx.drawstr(UI.fit_text(modal.note, inner_w))
+  end
+
+  -- Barra pulsanti in basso
+  local btns = modal.buttons or {
+    { id = "cancel", label = "Annulla", style = "default" },
+    { id = "ok",     label = "Procedi", style = "green" },
+  }
+  local by = my + mh - pad - 34
+  local bx = mx + mw - pad
+  local choice = nil
+
+  -- Scorciatoie tastiera: Esc = annulla, Invio = azione primaria (ultimo pulsante)
+  if ch == 27 then return "cancel" end
+  if ch == 13 and #btns > 0 then return btns[#btns].id end
+
+  gfx.setfont(1, "Arial", 13, "b")
+  for i = #btns, 1, -1 do
+    local b = btns[i]
+    local lbl = b.label or b.id
+    local w_b = math.max(108, math.floor(gfx.measurestr(lbl)) + 30)
+    bx = bx - w_b
+    local r = { x = bx, y = by, w = w_b, h = 34 }
+    local hov = gfx.mouse_x >= r.x and gfx.mouse_x <= r.x + r.w and gfx.mouse_y >= r.y and gfx.mouse_y <= r.y + r.h
+    if b.style == "green" then
+      gfx.set(hov and 0.16 or 0.12, hov and 0.56 or 0.46, hov and 0.32 or 0.26, 1.0)
+    elseif b.style == "blue" then
+      gfx.set(hov and 0.18 or 0.14, hov and 0.48 or 0.40, hov and 0.76 or 0.64, 1.0)
+    else
+      gfx.set(hov and 0.22 or 0.16, hov and 0.26 or 0.20, hov and 0.34 or 0.27, 1.0)
+    end
+    gfx.rect(r.x, r.y, r.w, r.h, 1)
+    if b.style == "green" then
+      gfx.set(0.34, 0.80, 0.50, 1.0)
+    elseif b.style == "blue" then
+      gfx.set(0.38, 0.70, 0.96, 1.0)
+    else
+      gfx.set(0.34, 0.40, 0.50, 1.0)
+    end
+    gfx.rect(r.x, r.y, r.w, r.h, 0)
+    gfx.set(0.96, 0.98, 1.0, 1.0)
+    local tw, th = gfx.measurestr(lbl)
+    gfx.x, gfx.y = r.x + math.floor((r.w - tw) * 0.5), r.y + math.floor((r.h - th) * 0.5)
+    gfx.drawstr(lbl)
+    if hov and pressed then choice = b.id end
+    bx = bx - 10
+  end
+
+  if max_scroll > 0 then
+    gfx.setfont(1, "Arial", 11)
+    gfx.set(0.55, 0.62, 0.74, 1.0)
+    gfx.x, gfx.y = mx + pad, by + 10
+    gfx.drawstr("Scorri con rotella o barra a destra · Invio conferma · Esc annulla")
+  end
+
+  return choice
+end
+
+-- Apre una finestra autonoma scrollabile ZP Studio Suite (al posto di ShowMessageBox per riepiloghi/elenchi lunghi).
+-- Chiude da sola alla scelta e richiama on_choice(choice_id) se fornito.
+function UI.show_scrollable_dialog(spec, on_choice)
+  if not spec then return end
+  if not gfx or not gfx.init then
+    local lines = {}
+    if spec.subtitle and spec.subtitle ~= "" then lines[#lines + 1] = spec.subtitle; lines[#lines + 1] = "" end
+    for _, r in ipairs(spec.rows or {}) do
+      if type(r) == "table" then
+        lines[#lines + 1] = (r.idx and (tostring(r.idx) .. ". ") or "") .. tostring(r.left or "") .. (r.right and ("  " .. tostring(r.right)) or "")
+      else
+        lines[#lines + 1] = tostring(r)
+      end
+    end
+    if spec.note and spec.note ~= "" then lines[#lines + 1] = ""; lines[#lines + 1] = spec.note end
+    if reaper and reaper.ShowMessageBox then
+      reaper.ShowMessageBox(table.concat(lines, "\n"), spec.title or "ZP Studio Suite", 0)
+    end
+    if on_choice then on_choice("ok") end
+    return
+  end
+
+  spec.fullscreen = true
+  spec.scroll = spec.scroll or 0
+  local w = spec.width or 760
+  local h = spec.height or 500
+  gfx.init(spec.title or "ZP Studio Suite", w, h)
+  local last_down = false
+
+  local function dialog_loop()
+    local ch = gfx.getchar()
+    if ch < 0 then
+      gfx.quit()
+      if on_choice then on_choice("cancel") end
+      return
+    end
+    local down = (gfx.mouse_cap & 1) == 1
+    local pressed = down and not last_down
+    last_down = down
+    local wheel = gfx.mouse_wheel or 0
+    gfx.mouse_wheel = 0
+
+    local choice = UI.draw_confirm_modal(spec, pressed, wheel, ch)
+    if choice then
+      gfx.quit()
+      if on_choice then on_choice(choice) end
+      return
+    end
+    gfx.update()
+    reaper.defer(dialog_loop)
+  end
+
+  dialog_loop()
+end
+
+-- Finestra modale ZP per input di testo singolo (sostituisce il vecchio GetUserInputs grigio di REAPER).
+-- modal = { title, subtitle, label, value, placeholder, ok_label, overwrite_label, cancel_label, fullscreen, cursor, suggestions, suggestions_label, scroll }
+-- Restituisce (action, value): action = "ok" | "cancel" | nil mentre resta aperta.
+-- Carattere da un codice di gfx.getchar, oppure nil per i tasti speciali.
+function UI.char_from_code(code)
+  if code >= 0x75000000 and code < 0x76000000 then code = code - 0x75000000
+  elseif code >= 256 then
+    -- Tasti speciali di gfx.getchar = lettere ASCII impacchettate ('up', 'f1', 'f10', 'ins'...)
+    local n, all_ascii = code, true
+    while n > 0 do
+      local b = n % 256
+      if b < 0x30 or b > 0x7A then all_ascii = false; break end
+      n = (n - b) // 256
+    end
+    if all_ascii then return nil end
+  end
+  if code < 32 or code > 0x10FFFF or code == 127 or (code > 126 and code < 160) then return nil end
+  if code < 128 then return string.char(code) end
+  local ok, s = pcall(utf8.char, code)
+  return ok and s or nil
+end
+
+function UI.draw_input_modal(modal, pressed, ch, wheel)
+  if not modal then return nil, nil end
+  local W, H = gfx.w, gfx.h
+  local full = modal.fullscreen == true
+  local sugg = (type(modal.suggestions) == "table" and #modal.suggestions > 0) and modal.suggestions or nil
+  local row_h = 26
+  local vis_rows = sugg and math.min(#sugg, 6) or 0
+  local list_extra = sugg and (24 + vis_rows * row_h + 12) or 0
+  local mw = full and W or math.max(380, math.min(W - 44, 540))
+  local mh = full and H or math.max(190, math.min(H - 44, 214 + list_extra))
+  local mx = full and 0 or math.floor((W - mw) * 0.5)
+  local my = full and 0 or math.floor((H - mh) * 0.5)
+
+  modal.value = tostring(modal.value or "")
+  if modal.cursor == nil then modal.cursor = #modal.value end
+  modal.cursor = math.max(0, math.min(#modal.value, modal.cursor))
+
+  -- Gestione tastiera (caratteri stampabili, Backspace, Delete, frecce, Home/End, Cmd/Ctrl+V)
+  if ch and ch > 0 then
+    if ch == 27 then
+      return "cancel", nil
+    elseif ch == 13 then
+      return "ok", modal.value
+    elseif ch == 8 then -- Backspace
+      if modal.cursor > 0 then
+        local pos = modal.cursor
+        -- Elimina un carattere UTF-8 intero
+        local prev = pos - 1
+        while prev > 0 and (modal.value:byte(prev + 1) & 0xC0) == 0x80 do prev = prev - 1 end
+        modal.value = modal.value:sub(1, prev) .. modal.value:sub(pos + 1)
+        modal.cursor = prev
+      end
+    elseif ch == 6579564 then -- Delete
+      if modal.cursor < #modal.value then
+        local pos = modal.cursor + 1
+        local nxt = pos + 1
+        while nxt <= #modal.value and (modal.value:byte(nxt) & 0xC0) == 0x80 do nxt = nxt + 1 end
+        modal.value = modal.value:sub(1, pos - 1) .. modal.value:sub(nxt)
+      end
+    elseif ch == 1818584692 then -- Left
+      if modal.cursor > 0 then
+        local prev = modal.cursor - 1
+        while prev > 0 and (modal.value:byte(prev + 1) & 0xC0) == 0x80 do prev = prev - 1 end
+        modal.cursor = prev
+      end
+    elseif ch == 1919379572 then -- Right
+      if modal.cursor < #modal.value then
+        local nxt = modal.cursor + 1
+        while nxt < #modal.value and (modal.value:byte(nxt + 1) & 0xC0) == 0x80 do nxt = nxt + 1 end
+        modal.cursor = nxt
+      end
+    elseif ch == 1752132965 then -- Home
+      modal.cursor = 0
+    elseif ch == 6647396 then -- End
+      modal.cursor = #modal.value
+    elseif ch == 22 then -- Ctrl/Cmd+V (paste)
+      if reaper and reaper.CF_GetClipboard then
+        local clip = tostring(reaper.CF_GetClipboard("") or ""):gsub("[\r\n]+", " ")
+        if clip ~= "" then
+          modal.value = modal.value:sub(1, modal.cursor) .. clip .. modal.value:sub(modal.cursor + 1)
+          modal.cursor = modal.cursor + #clip
+        end
+      end
+    elseif ch == 1 then -- Ctrl/Cmd+A -> cursore in fondo / seleziona per pulizia rapida con Backspace
+      modal.cursor = #modal.value
+    elseif ch >= 32 then
+      -- Caratteri ASCII e accentati UTF-8; i tasti speciali (freccia su, F1-F12, Ins) non scrivono nulla
+      local ins = UI.char_from_code(ch)
+      if ins then
+        modal.value = modal.value:sub(1, modal.cursor) .. ins .. modal.value:sub(modal.cursor + 1)
+        modal.cursor = modal.cursor + #ins
+      end
+    end
+  end
+
+  if not full then
+    gfx.set(0.03, 0.04, 0.06, 0.78)
+    gfx.rect(0, 0, W, H, 1)
+  end
+
+  gfx.set(0.09, 0.11, 0.15, 1.0)
+  gfx.rect(mx, my, mw, mh, 1)
+  if not full then
+    gfx.set(0.28, 0.42, 0.62, 0.95)
+    gfx.rect(mx, my, mw, mh, 0)
+  end
+  gfx.set(0.22, 0.48, 0.78, 1.0)
+  gfx.rect(mx, my, mw, 3, 1)
+
+  local pad = 18
+  local inner_w = mw - pad * 2
+  local y = my + 16
+
+  gfx.setfont(1, "Arial", 16, "b")
+  gfx.set(0.95, 0.97, 1.0, 1.0)
+  gfx.x, gfx.y = mx + pad, y
+  gfx.drawstr(UI.fit_text(modal.title or "Inserisci valore", inner_w))
+  y = y + 26
+
+  if modal.label and modal.label ~= "" then
+    gfx.setfont(1, "Arial", 13)
+    gfx.set(0.74, 0.80, 0.88, 1.0)
+    gfx.x, gfx.y = mx + pad, y
+    gfx.drawstr(UI.fit_text(modal.label, inner_w))
+    y = y + 22
+  end
+
+  -- Casella di input con bordo blu attivo e cursore lampeggiante
+  local bx, by_in, bw, bh = mx + pad, y, inner_w, 36
+  gfx.set(0.05, 0.06, 0.09, 1.0)
+  gfx.rect(bx, by_in, bw, bh, 1)
+  gfx.set(0.34, 0.62, 0.92, 1.0)
+  gfx.rect(bx, by_in, bw, bh, 0)
+
+  gfx.setfont(1, "Arial", 15)
+  local txt_x = bx + 10
+  local txt_y = by_in + 9
+  local disp = modal.value
+  if disp == "" and modal.placeholder and modal.placeholder ~= "" then
+    gfx.set(0.45, 0.50, 0.60, 1.0)
+    gfx.x, gfx.y = txt_x, txt_y
+    gfx.drawstr(UI.fit_text(modal.placeholder, bw - 20))
+  else
+    gfx.set(0.96, 0.98, 1.0, 1.0)
+    gfx.x, gfx.y = txt_x, txt_y
+    gfx.drawstr(UI.fit_text(disp, bw - 20))
+  end
+
+  -- Caret lampeggiante
+  local now = reaper and reaper.time_precise and reaper.time_precise() or os.clock()
+  if math.floor(now * 2) % 2 == 0 then
+    local pre = modal.value:sub(1, modal.cursor)
+    local pre_w = gfx.measurestr(pre)
+    local cx = txt_x + math.min(bw - 22, pre_w)
+    gfx.set(0.42, 0.78, 1.0, 0.95)
+    gfx.rect(cx, by_in + 7, 2, bh - 14, 1)
+  end
+
+  -- Pulsantino "Pulisci" a destra dentro il campo se c'e' testo
+  if modal.value ~= "" then
+    local clr_x, clr_y, clr_w, clr_h = bx + bw - 26, by_in + 6, 20, 24
+    local hov_c = gfx.mouse_x >= clr_x and gfx.mouse_x <= clr_x + clr_w and gfx.mouse_y >= clr_y and gfx.mouse_y <= clr_y + clr_h
+    gfx.setfont(1, "Arial", 13, "b")
+    gfx.set(hov_c and 0.96 or 0.58, hov_c and 0.50 or 0.64, hov_c and 0.50 or 0.74, 1.0)
+    gfx.x, gfx.y = clr_x + 5, clr_y + 4
+    gfx.drawstr("×")
+    if hov_c and pressed then
+      modal.value = ""
+      modal.cursor = 0
+    end
+  end
+
+  -- Elenco opzionale di voci esistenti cliccabili (es. preset gia' salvati: click per sovrascrivere o creare variante)
+  local is_overwrite = false
+  local val_trim_lo = tostring(modal.value or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
+  if sugg then
+    for _, s_name in ipairs(sugg) do
+      if tostring(s_name):lower() == val_trim_lo and val_trim_lo ~= "" then
+        is_overwrite = true
+        break
+      end
+    end
+
+    local ly = by_in + bh + 12
+    gfx.setfont(1, "Arial", 11, "b")
+    gfx.set(0.62, 0.70, 0.82, 1.0)
+    gfx.x, gfx.y = mx + pad, ly
+    gfx.drawstr(UI.fit_text(modal.suggestions_label or "Esistenti (clicca per riempire):", inner_w))
+    ly = ly + 18
+
+    local btn_top = my + mh - pad - 34
+    local list_h = math.max(row_h, math.min(vis_rows * row_h, btn_top - ly - 10))
+    local max_vis = math.max(1, math.floor(list_h / row_h))
+    local max_scroll = math.max(0, #sugg - max_vis)
+    modal.scroll = math.max(0, math.min(max_scroll, modal.scroll or 0))
+
+    local in_list = gfx.mouse_x >= bx and gfx.mouse_x <= bx + bw and gfx.mouse_y >= ly and gfx.mouse_y <= ly + list_h
+    if in_list and wheel and wheel ~= 0 and max_scroll > 0 then
+      modal.scroll = math.max(0, math.min(max_scroll, modal.scroll + (wheel > 0 and -1 or 1)))
+    end
+
+    gfx.set(0.055, 0.068, 0.095, 1.0)
+    gfx.rect(bx, ly, bw, list_h, 1)
+    gfx.set(0.22, 0.28, 0.38, 1.0)
+    gfx.rect(bx, ly, bw, list_h, 0)
+
+    local sb_w = max_scroll > 0 and 8 or 0
+    for i = 1, max_vis do
+      local idx = modal.scroll + i
+      local item = sugg[idx]
+      if not item then break end
+      local ry = ly + (i - 1) * row_h
+      local rh = row_h
+      local is_match = (val_trim_lo ~= "" and tostring(item):lower() == val_trim_lo)
+      local hov_r = gfx.mouse_x >= bx + 1 and gfx.mouse_x <= bx + bw - sb_w - 2 and gfx.mouse_y >= ry and gfx.mouse_y < ry + rh
+      if is_match then
+        gfx.set(0.26, 0.20, 0.09, 1.0)
+        gfx.rect(bx + 1, ry + 1, bw - sb_w - 2, rh - 1, 1)
+      elseif hov_r then
+        gfx.set(0.14, 0.20, 0.30, 1.0)
+        gfx.rect(bx + 1, ry + 1, bw - sb_w - 2, rh - 1, 1)
+      elseif (i % 2) == 0 then
+        gfx.set(0.072, 0.088, 0.120, 1.0)
+        gfx.rect(bx + 1, ry + 1, bw - sb_w - 2, rh - 1, 1)
+      end
+
+      gfx.setfont(1, "Arial", 13, is_match and "b" or 0)
+      gfx.set(is_match and 0.98 or 0.88, is_match and 0.82 or 0.92, is_match and 0.42 or 0.97, 1.0)
+      local tag_w = is_match and 92 or 0
+      gfx.x, gfx.y = bx + 10, ry + 5
+      gfx.drawstr(UI.fit_text(tostring(item), bw - sb_w - 20 - tag_w))
+
+      if is_match then
+        gfx.setfont(1, "Arial", 11, "b")
+        gfx.set(0.96, 0.72, 0.26, 1.0)
+        local tlbl = "sovrascrive"
+        local ttw = gfx.measurestr(tlbl)
+        gfx.x, gfx.y = bx + bw - sb_w - 10 - ttw, ry + 6
+        gfx.drawstr(tlbl)
+      end
+
+      if hov_r and pressed then
+        modal.value = tostring(item)
+        modal.cursor = #modal.value
+      end
+    end
+
+    if max_scroll > 0 then
+      local tr_x = bx + bw - 6
+      gfx.set(0.14, 0.18, 0.25, 1.0)
+      gfx.rect(tr_x, ly + 2, 4, list_h - 4, 1)
+      local th_h = math.max(16, math.floor((max_vis / #sugg) * (list_h - 4)))
+      local th_y = ly + 2 + math.floor((modal.scroll / max_scroll) * (list_h - 4 - th_h))
+      gfx.set(0.42, 0.56, 0.76, 0.9)
+      gfx.rect(tr_x, th_y, 4, th_h, 1)
+    end
+  end
+
+  -- Barra pulsanti in basso
+  local btn_y = my + mh - pad - 34
+  local ok_lbl = (is_overwrite and modal.overwrite_label) and modal.overwrite_label or (modal.ok_label or "Conferma")
+  local ca_lbl = modal.cancel_label or "Annulla"
+  gfx.setfont(1, "Arial", 13, "b")
+  local ok_w = math.max(108, math.floor(gfx.measurestr(ok_lbl)) + 30)
+  local ca_w = math.max(96,  math.floor(gfx.measurestr(ca_lbl)) + 28)
+  local ok_x = mx + mw - pad - ok_w
+  local ca_x = ok_x - 10 - ca_w
+
+  local hov_ok = gfx.mouse_x >= ok_x and gfx.mouse_x <= ok_x + ok_w and gfx.mouse_y >= btn_y and gfx.mouse_y <= btn_y + 34
+  if is_overwrite and modal.overwrite_label then
+    gfx.set(hov_ok and 0.64 or 0.52, hov_ok and 0.44 or 0.35, hov_ok and 0.12 or 0.08, 1.0)
+    gfx.rect(ok_x, btn_y, ok_w, 34, 1)
+    gfx.set(0.95, 0.72, 0.28, 1.0)
+    gfx.rect(ok_x, btn_y, ok_w, 34, 0)
+  else
+    gfx.set(hov_ok and 0.16 or 0.12, hov_ok and 0.56 or 0.46, hov_ok and 0.32 or 0.26, 1.0)
+    gfx.rect(ok_x, btn_y, ok_w, 34, 1)
+    gfx.set(0.34, 0.80, 0.50, 1.0)
+    gfx.rect(ok_x, btn_y, ok_w, 34, 0)
+  end
+  gfx.set(0.96, 0.98, 1.0, 1.0)
+  local tw, th = gfx.measurestr(ok_lbl)
+  gfx.x, gfx.y = ok_x + math.floor((ok_w - tw) * 0.5), btn_y + math.floor((34 - th) * 0.5)
+  gfx.drawstr(ok_lbl)
+
+  local hov_ca = gfx.mouse_x >= ca_x and gfx.mouse_x <= ca_x + ca_w and gfx.mouse_y >= btn_y and gfx.mouse_y <= btn_y + 34
+  gfx.set(hov_ca and 0.22 or 0.16, hov_ca and 0.26 or 0.20, hov_ca and 0.34 or 0.27, 1.0)
+  gfx.rect(ca_x, btn_y, ca_w, 34, 1)
+  gfx.set(0.34, 0.40, 0.50, 1.0)
+  gfx.rect(ca_x, btn_y, ca_w, 34, 0)
+  gfx.set(0.92, 0.95, 1.0, 1.0)
+  tw, th = gfx.measurestr(ca_lbl)
+  gfx.x, gfx.y = ca_x + math.floor((ca_w - tw) * 0.5), btn_y + math.floor((34 - th) * 0.5)
+  gfx.drawstr(ca_lbl)
+
+  gfx.setfont(1, "Arial", 11)
+  gfx.set(0.54, 0.61, 0.72, 1.0)
+  gfx.x, gfx.y = mx + pad, btn_y + 10
+  gfx.drawstr("Invio conferma · Esc annulla")
+
+  if pressed and hov_ok then return "ok", modal.value end
+  if pressed and hov_ca then return "cancel", nil end
+  return nil, nil
+end
+
+-- Versione autonoma della modale input ZP (apre una piccola finestra dedicata e richiama on_submit(val)).
+function UI.show_input_dialog(spec, on_submit)
+  if not spec then return end
+  if not gfx or not gfx.init then
+    if reaper and reaper.GetUserInputs then
+      local ok, val = reaper.GetUserInputs(spec.title or "ZP Studio Suite", 1, (spec.label or "Valore:") .. ",extrawidth=260", tostring(spec.value or ""))
+      if ok and on_submit then on_submit(val) end
+    end
+    return
+  end
+  spec.fullscreen = true
+  gfx.init(spec.title or "ZP Studio Suite", spec.width or 500, spec.height or 196)
+  local last_down = false
+  local function inp_loop()
+    local ch = gfx.getchar()
+    if ch < 0 then gfx.quit(); return end
+    local down = (gfx.mouse_cap & 1) == 1
+    local pressed = down and not last_down
+    last_down = down
+    local act, val = UI.draw_input_modal(spec, pressed, ch)
+    if act then
+      gfx.quit()
+      if act == "ok" and on_submit then on_submit(val) end
+      return
+    end
+    gfx.update()
+    reaper.defer(inp_loop)
+  end
+  inp_loop()
 end
 
 -- Benvenuto: ReaPack non puo' eseguire niente dopo l'installazione, quindi la prima volta che

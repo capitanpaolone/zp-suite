@@ -1,8 +1,9 @@
 -- @description ZP HSC Cue - Aggiungi o togli
--- @version 1.3
--- @author Paolo Balestri
+-- @version 1.4
+-- @author ZP Suite by Paolo Balestri
 -- @about Mette o toglie un cue di rientro rapido del Carver sul playhead (in Play) o sul cursore (da fermo). Da assegnare a un tasto. Parla con il Carver della traccia selezionata (o con il primo del progetto).
 -- @changelog
+--   1.4: Autore uniformato: ZP Suite by Paolo Balestri. Funzionamento invariato.
 --   1.3: se l'helper sta usando la casella dei comandi, aspetta che si liberi invece di perdere il comando.
 --   1.2: trova il Carver con il suo numero unico (Carver 2.6.3, helper 1.8).
 --   1.1: se ripremi il tasto mentre il messaggio e' ancora a schermo, riparte senza chiedere nulla.

@@ -1,12 +1,13 @@
 -- @description ZP Clean & Paint — REAPER 7
--- @version 1.0.2
--- @author Paolo Balestri / Antigravity
+-- @version 1.0.3
+-- @author ZP Suite by Paolo Balestri
 -- @about
 --   IT. Pannello REAPER per Clean (CoreML/fallback) e Paint (RVC), collegato al motore esterno ZP Voice Model Lab.
 --   Il motore, l'ambiente Python, i modelli CoreML/RVC e i preset non sono inclusi nel pacchetto. Configurare lab_root_path.txt; vedi la guida ZP Beta.
 --   EN. REAPER panel for Clean (CoreML/fallback) and Paint (RVC), connected to the separate ZP Voice Model Lab engine.
 --   The engine, Python environment, CoreML/RVC models and presets are not included. Configure lab_root_path.txt; see the ZP Beta guide.
 -- @changelog
+--   1.0.3 — Autore uniformato: ZP Suite by Paolo Balestri. Funzionamento invariato.
 --   1.0.1 — prima distribuzione pubblica come BETA nella ZP Studio Suite 2.6.8.
 -- @provides
 --   [main] ZP_Clean_And_Paint_Reaper.lua

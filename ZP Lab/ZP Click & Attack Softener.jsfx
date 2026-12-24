@@ -1,6 +1,6 @@
 // @description ZP Click & Attack Softener
-// @version 1.4
-// @author Paolo Balestri
+// @version 1.6.2
+// @author ZP Suite by Paolo Balestri
 // @license GPL-3.0-or-later
 // @about
 //   ### ZP Click & Attack Softener
@@ -17,6 +17,16 @@
 //
 //   Sviluppata su un'idea di Paolo Balestri · Lato Cardioide (latocardioide.it)
 // @changelog
+//   v1.6.2: Esteso il minimo di Freq. Taglio di 2 · Attack Softener da 600 Hz a 180 Hz (default 1200 Hz invariato) per controllare anche gli attacchi/onde di energia mediobassi.
+//   v1.6.1: Switch unico tema Chiaro/Scuro con icona sole/luna e tooltip dinamico in testata.
+//   v1.6: Calibrazione anti-blur su tutti e 3 gli stadi per preservare brillantezza e aria del parlato pulito:
+//     - 1B MICRO-CLICK: stretta su trigger asimmetrici attacco/coda (e_on/e_off) e riferimento st_ref ancorato al corpo consonantico
+//       (non piu' verso il silenzio adiacente), soglia base piu' selettiva per zero opacizzazione su 's/f/t/c/p' e consonanti nette.
+//     - 1A MACRO CLICK: release accorciato (3,8 ms -> 1,8 ms) e maggior peso alla simmetria pre/post per non smussare gli attacchi dopo pausa.
+//     - 2 ATTACK SOFTENER: soglia crest alzata (4,5 dB -> 8,0 dB) per intervenire solo sugli spigoli veri; spento di default nel preset PRE-CHAIN (Pulizia).
+//   v1.5: Stadio 1A MACRO CLICK potenziato con finestra pre corta simmetrica (-3..-1 ms, speculare al post) a zero latenza aggiunta:
+//     cattura anche i micro-click sub-millisecondo subito a ridosso di consonanti/sibilanti (prima mascherati dall'inviluppo pre lento da 18 ms),
+//     mantenendo intatta la protezione consonanti e il corpo vocale.
 //   v1.4: MICRO-CLICK aggiornato a coerenza locale a tasche scorrevoli (~940 Hz / 5 bin) + guardia glottica sulle vocali piene (< 800 Hz):
 //     cattura anche i micro-sfrigolii risonanti stretti (es. 5-9 kHz tra consonanti come "l -> g") prima diluiti nella media larga 4-16 kHz,
 //     mantenendo 0,00 dB di opacizzazione sul parlato pulito.
@@ -33,6 +43,7 @@
 //   v0.2: telemetria ZP Shared Bus v3 multi-istanza verso Master Pro (Macro Click GR, Attack GR, Click/s e alert DELTA).
 //   v0.1: Prima versione tarata su ripresa microfonica e catena voce di Paolo.
 desc:ZP Click & Attack Softener · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
 options:gmem=ZPVoiceoverSharedBus
 in_pin:left input
 in_pin:right input
@@ -45,9 +56,9 @@ slider3:14<0,18,0.5>1A Macro · Max Cut (dB)
 slider4:55<0,100,1>1A/1B · Protezione Consonanti (%)
 slider5:0<0,2,1{Bilanciato,Mid-High 1-4k,Air 4k+}>Focus Banda [Legacy]
 slider6:1<0,1,1{Off,On}>2 Attack · Engage
-slider7:40<0,100,1>2 Attack · Soften (%)
+slider7:25<0,100,1>2 Attack · Soften (%)
 slider8:10<3,25,0.5>2 Attack · Finestra (ms)
-slider9:1200<600,3500,10>2 Attack · Freq. Taglio (Hz)
+slider9:1200<180,3500,10>2 Attack · Freq. Taglio (Hz)
 slider10:100<0,100,1>Mix (% Wet)
 slider11:0<0,1,1{Off,On}>DELTA (Ascolta Rimosso)
 slider12:0<0,4,1{Custom,PRE-CHAIN (Pulizia),POST-CHAIN (Morbidezza),TAKE SPORCO,DELICATO (Broadcast)}>Preset Rapido
@@ -101,23 +112,29 @@ st_histL = 65536; // 9 * 1024 = 9216
 st_histR = 74752; // 9 * 1024 = 9216
 st_histM = 83968; // 9 * 512  = 4608
 
+// Ring buffer finestra pre corta simmetrica per 1A (-3..-1 ms, fino a 192 kHz)
+r_pre1 = 90112; // 1024
+r_pre2 = 91136; // 1024
+
 function dsp_reset_state() (
   memset(0, 0, 18432);
   memset(24576, 0, 8192);
   memset(33792, 0, 4096);
   memset(40960, 0, 1024);
   memset(65536, 0, 23040);
+  memset(90112, 0, 2048);
   ic11L = ic21L = ic12L = ic22L = 0;
   ic11R = ic21R = ic12R = ic22R = 0;
-  ring_p = 0; raw_p = 0;
+  ring_p = 0; raw_p = 0; pre_p = 0;
   st_io_p = 0; st_hop_cnt = 0; st_fwr = 0;
   st_hop_diff = 0;
   post_sum1 = post_sum2 = post_lo = 0;
+  pre_sum1 = pre_sum2 = 0;
   cur_mr_db = 0;
 );
 
 !dsp_booted ? (
-  memset(0, 0, 88600);
+  memset(0, 0, 92200);
   f1 = f2 = fa = 0.000001;
   s1 = s2 = sa = 0.00002;
   g_ck1 = g_ck2 = g_att = 1.0;
@@ -318,11 +335,13 @@ function stft_process_hop(is_mono_hop) local(
       ex_pre  = log((mc + st_eps) / (pre  + st_eps)) * LN10_20;
       ex_post = log((mc + st_eps) / (post + st_eps)) * LN10_20;
       e_bi  = min(ex_pre, ex_post);
-      e_on  = min(ex_pre  - 3.5, ex_post + 1.2);
-      e_off = min(ex_post - 3.5, ex_pre  + 1.2);
+      // Trigger asimmetrico stretto: lo spike deve sporgere nettamente anche sopra il corpo adiacente (zero blur sugli attacchi consonantici)
+      e_on  = min(ex_pre  - 5.5, ex_post - 1.5);
+      e_off = min(ex_post - 5.5, ex_pre  - 1.5);
       ex = max(0.0, max(e_bi, max(e_on, e_off)));
       st_ex[k]  = ex;
-      st_ref[k] = e_bi >= max(e_on, e_off) ? (0.5 * (pre + post)) : (0.35 * f_bi + 0.65 * f_mn);
+      // Su trigger asimmetrici ricostruisce verso il corpo consonantico (f_bi), mai verso il silenzio adiacente (f_mn)
+      st_ref[k] = e_bi >= max(e_on, e_off) ? (0.5 * (pre + post)) : (0.85 * f_bi + 0.15 * f_mn);
       k += 1;
     );
 
@@ -354,12 +373,12 @@ function stft_process_hop(is_mono_hop) local(
       sc_k = loc_avg * fw_k - (mr_base_thr + v_guard);
       ex = st_ex[k];
       wb = min(1.0, st_wband[k] * fw_k);
-      (sc_k > 0.0 && ex > 2.0 && wb > 0.0) ? (
+      (sc_k > 0.0 && ex > 3.5 && wb > 0.0) ? (
         any_hit = 1;
         conf_k = min(1.0, 0.55 + sc_k * 0.25) * mr_amt_s * plos_guard;
         mc = st_histM[b_mc + k];
         g_tgt = max(0.03, min(1.0, st_ref[k] / max(TINY7, mc)));
-        b_conf = min(1.0, (ex - 2.0) / 4.0) * conf_k * wb;
+        b_conf = min(1.0, (ex - 3.5) / 5.0) * conf_k * wb;
         st_graw[k] = 1.0 - b_conf * (1.0 - g_tgt);
       );
       k += 1;
@@ -453,6 +472,13 @@ function update_params() local(g1, k1, g2, k2, foc, sk_s) (
   POST_LEN   = max(1, LA_POST - POST_START);
   inv_post_len = 1.0 / POST_LEN;
 
+  // Finestra pre corta simmetrica per 1A (-3.0..-1.0 ms prima del tap di trigger, zero latenza aggiunta)
+  PRE_BUF   = max(32, min(1024, floor(sr_safe * 0.0032 + 0.5)));
+  PRE_GUARD = max(4, min(PRE_BUF - 8, floor(sr_safe * 0.0010 + 0.5)));
+  PRE_END   = max(PRE_GUARD + 4, min(PRE_BUF - 2, floor(sr_safe * 0.0030 + 0.5)));
+  PRE_LEN   = max(1, PRE_END - PRE_GUARD);
+  inv_pre_len = 1.0 / PRE_LEN;
+
   pdc_delay = LA_TOT;
   pdc_bot_ch = 0;
   pdc_top_ch = 2;
@@ -463,7 +489,7 @@ function update_params() local(g1, k1, g2, k2, foc, sk_s) (
   );
 
   // Crossover SVF coerente di fase a 2 tagli (fc1 = Taglio Attacco, fc2 = 4200 Hz)
-  att_fc = max(600, min(3500, slider9));
+  att_fc = max(180, min(3500, slider9));
   g1 = tan($pi * min(0.45 * sr_safe, att_fc) / sr_safe);
   k1 = 1.41421356; // 1 / 0.70710678 (Butterworth)
   a1_1 = 1.0 / (1.0 + g1 * (g1 + k1));
@@ -481,8 +507,8 @@ function update_params() local(g1, k1, g2, k2, foc, sk_s) (
   c_sck = 1.0 - exp(-1.0 / (sr_safe * 0.018));
   c_fat = 1.0 - exp(-1.0 / (sr_safe * 0.0012));
   c_sat = 1.0 - exp(-1.0 / (sr_safe * 0.028));
-  c_ck_att = 1.0 - exp(-1.0 / (sr_safe * 0.00035));
-  c_ck_rel = 1.0 - exp(-1.0 / (sr_safe * 0.0038));
+  c_ck_att = 1.0 - exp(-1.0 / (sr_safe * 0.00022));
+  c_ck_rel = 1.0 - exp(-1.0 / (sr_safe * 0.0018));
   c_at_att = 1.0 - exp(-1.0 / (sr_safe * 0.0008));
   c_at_rel = 1.0 - exp(-1.0 / (sr_safe * max(0.003, slider8 * 0.001)));
   c_ui_rel = 1.0 - exp(-1.0 / (sr_safe * 0.22));
@@ -504,11 +530,11 @@ function update_params() local(g1, k1, g2, k2, foc, sk_s) (
 
   mr_on = slider19 >= 0.5;
   mr_amt_tgt = max(0, min(1, slider20 * 0.01));
-  mr_base_thr = 10.6 - 0.052 * ck_sens;
+  mr_base_thr = 12.0 - 0.052 * ck_sens;
 
   att_on = slider6 >= 0.5;
   att_amt = max(0, min(100, slider7));
-  att_thr_db = 4.5;
+  att_thr_db = 8.0;
   mix = max(0, min(1, slider10 * 0.01));
   delta_global_on = slider11 >= 0.5;
   ui_theme = floor(slider13 + 0.5);
@@ -527,7 +553,7 @@ function apply_preset(p) (
   p == 1 ? (
     set_param_silent(1, 1); set_param_silent(2, 68); set_param_silent(3, 14);
     set_param_silent(4, 55); set_param_silent(5, 0);
-    set_param_silent(6, 1); set_param_silent(7, 20); set_param_silent(8, 8);
+    set_param_silent(6, 0); set_param_silent(7, 20); set_param_silent(8, 8);
     set_param_silent(9, 1200); set_param_silent(10, 100);
     set_param_silent(19, 1); set_param_silent(20, 65); set_param_silent(22, 0);
   ) : p == 2 ? (
@@ -807,7 +833,7 @@ function draw_help_overlay() local(px, py, pw, ph, cx, cy, hc, ly, tw, th) (
   gfx_set(0.03, 0.035, 0.048, 0.96); zp_rect(px, py, pw, ph);
   gfx_set(c_cyan_r, c_cyan_g, c_cyan_b, 1); zp_frame(px, py, pw, ph); zp_rect(px, py, pw, 3);
   zp_setfont(2, "Arial", 19, 'b'); gfx_set(0.94, 0.96, 0.98, 1);
-  zp_gx = px + 22; zp_gy = py + 15; zp_drawstr("ZP Click & Attack Softener (v1.4) - guida rapida");
+  zp_gx = px + 22; zp_gy = py + 15; zp_drawstr("ZP Click & Attack Softener (v1.6) - guida rapida");
 
   cx = px + pw - 42; cy = py + 14;
   hc = zp_mx >= cx && zp_mx <= cx + 26 && zp_my >= cy && zp_my <= cy + 26;
@@ -1094,28 +1120,63 @@ r_loR[ring_p] = loR; r_mdR[ring_p] = mdR; r_hiR[ring_p] = hiR;
 r_am[ring_p] = am_new; r_ah[ring_p] = ah_new; r_al[ring_p] = al_new;
 ring_p += 1; ring_p >= LA_POST ? ring_p = 0;
 
-// 3. Stadio 1A: MACRO CLICK simmetrico pre/post + protezione consonanti
+// 3. Stadio 1A: MACRO CLICK simmetrico pre/post + finestra pre corta (-3..-1 ms) + protezione consonanti
 am = max(abs(t_mdL), abs(t_mdR));
 ah = max(abs(t_hiL), abs(t_hiR));
 f1 += c_fck * (am - f1); s1 += c_sck * (am - s1);
 f2 += c_fck * (ah - f2); s2 += c_sck * (ah - s2);
 
+pre_p == 0 ? (
+  pre_sum1 = 0; pre_sum2 = 0;
+  pj = PRE_BUF - PRE_END;
+  loop(PRE_LEN,
+    pre_sum1 += r_pre1[pj];
+    pre_sum2 += r_pre2[pj];
+    pj += 1; pj >= PRE_BUF ? pj = 0;
+  );
+) : (
+  p_in  = pre_p - PRE_GUARD; p_in < 0 ? p_in += PRE_BUF;
+  p_out = pre_p - PRE_END;   p_out < 0 ? p_out += PRE_BUF;
+  pre_sum1 += r_pre1[p_in] - r_pre1[p_out];
+  pre_sum2 += r_pre2[p_in] - r_pre2[p_out];
+);
+pre1_sh = max(0, pre_sum1) * inv_pre_len;
+pre2_sh = max(0, pre_sum2) * inv_pre_len;
+r_pre1[pre_p] = am;
+r_pre2[pre_p] = ah;
+pre_p += 1; pre_p >= PRE_BUF ? pre_p = 0;
+
 ck_on && ck_sens > 0.1 && ck_max_db > 0.1 ? (
-  r1_pre  = log((f1 + TINY7) / (s1 + EPS2)) * LN10_20;
-  r1_post = log((f1 + TINY7) / (post1 + EPS2)) * LN10_20;
-  r2_pre  = log((f2 + TINY7) / (s2 + EPS2)) * LN10_20;
-  r2_post = log((f2 + TINY7) / (post2 + EPS2)) * LN10_20;
+  ref1_pre = min(s1, pre1_sh);
+  ref2_pre = min(s2, pre2_sh);
+
+  r1_pre   = log((f1 + TINY7) / (s1 + EPS2)) * LN10_20;
+  r1_pre_f = log((f1 + TINY7) / (ref1_pre + EPS2)) * LN10_20;
+  r1_post  = log((f1 + TINY7) / (post1 + EPS2)) * LN10_20;
+  r2_pre   = log((f2 + TINY7) / (s2 + EPS2)) * LN10_20;
+  r2_pre_f = log((f2 + TINY7) / (ref2_pre + EPS2)) * LN10_20;
+  r2_post  = log((f2 + TINY7) / (post2 + EPS2)) * LN10_20;
 
   vg1 = max(0, log((plo + EPS2) / (f1 + EPS2)) * LN10_20);
   vg2 = max(0, log((plo + EPS2) / (f2 + EPS2)) * LN10_20);
 
+  gw_eff = 0.35 + 0.65 * gw;
   sym1 = min(r1_pre, r1_post + 4.0) - 0.30 * vg1;
   sym2 = min(r2_pre, r2_post + 4.0) - 0.25 * vg2;
-  sc1 = f1 > 0.0014 ? ((1.0 - gw) * r1_pre + gw * sym1) : 0;
-  sc2 = f2 > 0.0010 ? ((1.0 - gw) * r2_pre + gw * sym2) : 0;
+  sc1 = f1 > 0.0014 ? ((1.0 - gw_eff) * r1_pre + gw_eff * sym1) : 0;
+  sc2 = f2 > 0.0010 ? ((1.0 - gw_eff) * r2_pre + gw_eff * sym2) : 0;
 
-  red1 = sc1 > ck_thr_db ? min(ck_max_db, (sc1 - ck_thr_db) * 1.5 * foc_w1) : 0;
-  red2 = sc2 > ck_thr_db ? min(ck_max_db, (sc2 - ck_thr_db) * 1.5 * foc_w2) : 0;
+  // Impulso isolato simmetrico (pre corto -3..-1 ms E post +1.2..+2.6 ms entrambi silenziosi)
+  sc1_iso = f1 > 0.0014 ? (min(r1_pre_f, r1_post + 1.5) - 0.30 * vg1) : 0;
+  sc2_iso = f2 > 0.0010 ? (min(r2_pre_f, r2_post + 1.5) - 0.25 * vg2) : 0;
+
+  red1_a = sc1 > ck_thr_db ? (sc1 - ck_thr_db) * 1.5 : 0;
+  red1_b = sc1_iso > ck_thr_db ? (sc1_iso - ck_thr_db) * 2.0 : 0;
+  red2_a = sc2 > ck_thr_db ? (sc2 - ck_thr_db) * 1.5 : 0;
+  red2_b = sc2_iso > ck_thr_db ? (sc2_iso - ck_thr_db) * 2.0 : 0;
+
+  red1 = min(ck_max_db, max(red1_a, red1_b) * foc_w1);
+  red2 = min(ck_max_db, max(red2_a, red2_b) * foc_w2);
   tgt_ck1 = red1 > 0 ? exp(-red1 / LN10_20) : 1.0;
   tgt_ck2 = red2 > 0 ? exp(-red2 / LN10_20) : 1.0;
 ) : (
@@ -1220,6 +1281,53 @@ time_now - hist_t >= 0.033 ? (
   mon_ck_pk = 0; mon_at_pk = 0; mon_mr_pk = 0; mon_in_pk = 0;
 );
 
+function cas_draw_sun(icx, icy, icr) local(ick, ica, icc, ics) (
+  zp_circle(icx, icy, icr * 0.45, 1);
+  ick = 0;
+  loop(8,
+    ica = ick * $pi * 0.25;
+    icc = cos(ica); ics = sin(ica);
+    zp_line(icx + icc * icr * 0.72, icy + ics * icr * 0.72, icx + icc * icr * 1.08, icy + ics * icr * 1.08);
+    ick += 1;
+  );
+);
+function cas_draw_moon(icx, icy, icr, mbr, mbg, mbb) (
+  zp_circle(icx, icy, icr * 0.85, 1);
+  gfx_set(mbr, mbg, mbb, 1);
+  zp_circle(icx + icr * 0.36, icy - icr * 0.20, icr * 0.68, 1);
+);
+function ui_theme_btn(tx, ty, tw0, th0) local(hov, br, bg, bb, lbl, tw, th, icw, icg, isx, icy) (
+  hov = zp_mx >= tx && zp_mx <= tx + tw0 && zp_my >= ty && zp_my <= ty + th0;
+  hov ? strcpy(#hint, ui_theme == 1 ? "Tema CHIARO attivo: clicca per passare al tema SCURO." : "Tema SCURO attivo: clicca per passare al tema CHIARO.");
+  ui_theme == 1 ? (
+    br = hov ? 0.82 : 0.88; bg = hov ? 0.87 : 0.92; bb = hov ? 0.93 : 0.97;
+    gfx_set(br, bg, bb, 1); zp_rect(tx, ty, tw0, th0);
+    gfx_set(c_cyan_r, c_cyan_g, c_cyan_b, 0.98); zp_rect(tx + 1, ty + 1, tw0 - 2, 3);
+    gfx_set(hov ? min(1, c_cyan_r + 0.14) : c_cyan_r * 0.8, hov ? min(1, c_cyan_g + 0.14) : c_cyan_g * 0.8, hov ? min(1, c_cyan_b + 0.14) : c_cyan_b * 0.8, 0.92);
+  ) : (
+    br = hov ? 0.20 : 0.14; bg = hov ? 0.22 : 0.16; bb = hov ? 0.27 : 0.21;
+    gfx_set(br, bg, bb, 1); zp_rect(tx, ty, tw0, th0);
+    gfx_set(c_amber_r, c_amber_g, c_amber_b, 0.98); zp_rect(tx + 1, ty + 1, tw0 - 2, 3);
+    gfx_set(hov ? min(1, c_amber_r + 0.12) : c_amber_r * 0.78, hov ? min(1, c_amber_g + 0.12) : c_amber_g * 0.78, hov ? min(1, c_amber_b + 0.12) : c_amber_b * 0.78, 0.92);
+  );
+  zp_frame(tx, ty, tw0, th0);
+  lbl = ui_theme == 1 ? "CHIARO" : "SCURO";
+  zp_setfont(1, "Arial", 10, 'b');
+  (gfx_measurestr(lbl, tw, th); tw /= zp_sc; th /= zp_sc);
+  icw = 11; icg = 4;
+  isx = tx + (tw0 - (icw + icg + tw)) * 0.5;
+  icy = ty + th0 * 0.5 + 1.0;
+  ui_theme == 1 ? (
+    gfx_set(0.84, 0.50, 0.06, 1); cas_draw_sun(isx + 5.2, icy, 4.8);
+    gfx_set(0.10, 0.14, 0.20, 1);
+  ) : (
+    gfx_set(1.00, 0.72, 0.34, 1); cas_draw_moon(isx + 5.2, icy, 4.6, br, bg, bb);
+    gfx_set(0.95, 0.97, 1.0, 1);
+  );
+  zp_gx = isx + icw + icg; zp_gy = ty + (th0 - th) * 0.5 + 1.0; zp_drawstr(lbl);
+  hov && btn_click;
+);
+
 // ---- Testata (stile hardware ZP Suite) ----
 draw_hw_panel(0, 0, zp_vw, 42);
 gfx_set(c_cyan_r, c_cyan_g, c_cyan_b, 0.95); zp_rect(0, 0, zp_vw, 2);
@@ -1228,11 +1336,10 @@ zp_gx = 14; zp_gy = 11; zp_drawstr("ZP Click & Attack Softener");
 gfx_set(card2_r, card2_g, card2_b, 1); zp_rect(256, 13, 46, 18);
 gfx_set(c_cyan_r, c_cyan_g, c_cyan_b, 0.75); zp_frame(256, 13, 46, 18);
 zp_setfont(1, "Arial", 10, 'b'); gfx_set(c_cyan_r, c_cyan_g, c_cyan_b, 1);
-(gfx_measurestr("v1.4", tw, th); tw /= zp_sc; th /= zp_sc);
-zp_gx = 256 + (46 - tw) * 0.5; zp_gy = 13 + (18 - th) * 0.5; zp_drawstr("v1.4");
+(gfx_measurestr("v1.6.1", tw, th); tw /= zp_sc; th /= zp_sc);
+zp_gx = 256 + (46 - tw) * 0.5; zp_gy = 13 + (18 - th) * 0.5; zp_drawstr("v1.6.1");
 
-ui_btn(676, 8, 62, 26, ui_theme == 0 ? "CHIARO" : "SCURO", ui_theme == 1, c_cyan_r, c_cyan_g, c_cyan_b,
-  "Alterna tema cromatico Scuro e Chiaro.", 0) ? set_param(13, ui_theme == 0 ? 1 : 0);
+ui_theme_btn(660, 8, 78, 26) ? set_param(13, ui_theme == 0 ? 1 : 0);
 ui_btn(744, 8, 72, 26, slider14 >= 0.5 ? "JSFX" : "GUI", slider14 >= 0.5, c_grn_r, c_grn_g, c_grn_b,
   "Mostra o nasconde gli slider nativi di REAPER e le letture [Read] per OSARA.", 0) ? set_param(14, slider14 >= 0.5 ? 0 : 1);
 btn_click = click;
@@ -1380,11 +1487,11 @@ zp_setfont(1, "Arial", 12, 'b'); gfx_set(ui_at_hold > 0.3 ? c_cyan_r : sub_r, ui
 (gfx_measurestr(#g2s, tw, th); tw /= zp_sc; th /= zp_sc);
 zp_gx = 836 - tw; zp_gy = 104; zp_drawstr(#g2s);
 
-ui_knob(7,  540, 166, 19, 0,    100,  40,   0, "Soften",   c_cyan_r, c_cyan_g, c_cyan_b,
+ui_knob(7,  540, 166, 19, 0,    100,  25,   0, "Soften",   c_cyan_r, c_cyan_g, c_cyan_b,
   "Quanto smussa i primi millisecondi dell'attacco esaltato.", 2);
 ui_knob(8,  616, 166, 19, 3,    25,   10,   2, "Finestra", c_cyan_r, c_cyan_g, c_cyan_b,
   "Durata dell'ammorbidimento dell'attacco (ms).", 2);
-ui_knob(9,  692, 166, 19, 600,  3500, 1200, 3, "Taglio",   c_cyan_r, c_cyan_g, c_cyan_b,
+ui_knob(9,  692, 166, 19, 180,  3500, 1200, 3, "Taglio",   c_cyan_r, c_cyan_g, c_cyan_b,
   "Frequenza sopra la quale agisce l'Attack Softener (corpo sotto intatto).", 2);
 gfx_set(line_r, line_g, line_b, 0.7); zp_line(742, 134, 742, 220);
 ui_knob(10, 794, 166, 19, 0,    100,  100,  0, "Mix",      c_grn_r,  c_grn_g,  c_grn_b,

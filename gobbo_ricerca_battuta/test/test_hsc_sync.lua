@@ -65,7 +65,7 @@ for i = 70, 1, -1 do many[#many + 1] = { num = i, pos = i * 1.0 } end
 local list = HSC.positions(many)
 check("posizioni: 64 e ordinate", #list == 64 and list[1] == 1.0 and list[64] == 64.0)
 
--- ===== tracce voce dal routing sidechain (progetto come "I Guardiani dell'Abbazia") =====
+-- ===== tracce voce dal routing sidechain (come in un progetto reale di Paolo) =====
 do
   local tracks, byname = {}, {}
   local function T(name, parent, opt)

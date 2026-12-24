@@ -1,6 +1,6 @@
 // @description ZP Voiceover Unified Chain
-// @version 4.1.10
-// @author Paolo Balestri
+// @version 4.2.0
+// @author ZP Suite by Paolo Balestri
 // @license GPL-3.0-or-later
 // @about
 //   ### ZP Voiceover Unified Chain
@@ -13,6 +13,9 @@
 //   Sviluppata su un'idea di Paolo Balestri · Lato Cardioide (latocardioide.it)
 //   Guida completa: ZP Studio Suite/help/index.html#plugin-unified-chain
 // @changelog
+//   4.2.0: Testata riordinata in stile ZP BUS Chain (rimossa la fila ridondante View, aggiunti SOLO ATTIVI / MOSTRA TUTTI, TUTTI OFF, tasto destro = SOLO modulo, ordine blocchi ORD: CLS/SMTH/TONE/DNS/BRN, mandata parallela » LIM su 1175/LA2/MT/BRN con PAR RT nel Limiter e selettore ATT SYNC OFF/FAST/SOFT in testata). Output: stato visivo congelato tra MAN e AUTO, fix sovrapposizione dBFS/MODE, avviso CHAIN CHANGE al cambio catena dopo LOCK e pulsante DEL accanto a NEW. Retrocompatibilita' totale su slider 1..67 e telemetria Shared Bus.
+//   4.1.12: Aggiunto selettore in testata ATT SYNC (OFF / FAST / SOFT, slider67) attivo con >= 2 compressori accesi (1175 / LA2 / MT), indipendente dal Limiter, per allineare gli attacchi ed eliminare gli scalini sulle consonanti.
+//   4.1.11: Sviluppatore dichiarato: ZP Suite by Paolo Balestri (riga author: letta da REAPER). DSP e grafica invariati.
 //   4.1.10: Rilevamento cambio samplerate in @block (ext_noinit=1) con aggiornamento finestre meter e compute_dsp_params().
 //   4.1.9: telemetria ZP Shared Bus v3 multi-istanza verso Master Pro e commit atomico del frame legacy.
 //   Grafica zoomabile: allargando la finestra del plugin tutta l'interfaccia scala in proporzione (ZP Proportional Zoom Engine). Solo grafica: audio, parametri e preset invariati.
@@ -20,6 +23,7 @@
 //     altrimenti dice dove trovarla). Testi di aiuto in italiano o inglese secondo la lingua della Suite.
 //   Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.
 desc:ZP Voiceover Unified Chain - Voice Leveler · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
 options:gmem=ZPVoiceoverSharedBus
 tags: voiceover voice leveler compressor limiter gate expander brown guard lufs rms paolo balestri lato cardioide
 //autror: Paolo Balestri · Lato Cardioide
@@ -470,6 +474,13 @@ slider64:capture_seconds=30<20,90,1>-Legacy Capture Time (unused)
 slider56:out_enable=1<0,1,1{Off,On}>Out Module Enable
 slider65:out_in_gain=0<-12,12,0.1>-Out Input Gain [dB]
 slider66:out_auto_apply=0<0,1,1{MAN,AUTO}>-Output Auto Apply
+slider67:par_att_sync=0<0,2,1{Off,Fast,Soft}>-Compressor Attack Sync
+slider68:route_order=0<0,4,1{CLASSIC,SMOOTH,TONE FIRST,DENSE,BROWN FIRST}>-Routing Order
+slider69:c1175_par_send=0<0,1,1{OFF,ON}>-1175 To LIM
+slider70:par_return_db=-6<-18,6,0.5>-Parallel Return
+slider71:la2_par_send=0<0,1,1{OFF,ON}>-LA2 To LIM
+slider72:mt_par_send=0<0,1,1{OFF,ON}>-MT To LIM
+slider73:brn_par_send=0<0,1,1{OFF,ON}>-Brown To LIM
 
 @init
 // ---- ZP Proportional Zoom Engine (GUI-only, zero DSP impact) ----
@@ -645,6 +656,8 @@ ui_scroll_dragging = 0;
 ui_scroll_drag_start_y = 0;
 ui_scroll_drag_start_scroll = 0;
 ui_prev_mouse_down = 0;
+ui_prev_rmouse_down = 0;
+ui_work_preset = 1; // Default 1 = SOLO ATTIVI (stile ZP BUS Chain)
 ui_hover_id = 0;
 ui_content_pass = 0;
 ui_host_visibility_state = -1;
@@ -708,6 +721,22 @@ function out_capture_target_db() local(m, lufs_tgt) (
   m == 3 ? (((out_lr_lufs_target() - mono_lufs_comp()) + out_lr_rms_target()) * 0.5) :
   lufs_tgt;
 );
+function calc_out_chain_sig() local(h) (
+  h = floor(slider(2)+0.5)*1 + floor(slider(6)+0.5)*2 + floor(slider(13)+0.5)*4
+    + floor(slider(20)+0.5)*8 + floor(slider(25)+0.5)*16 + floor(slider(57)+0.5)*32
+    + floor(slider(34)+0.5)*64 + floor(slider(68)+0.5)*128
+    + floor(slider(69)+0.5)*1024 + floor(slider(71)+0.5)*2048
+    + floor(slider(72)+0.5)*4096 + floor(slider(73)+0.5)*8192
+    + floor(slider(67)+0.5)*16384;
+  h += floor(slider(50)*10+0.5)*0.013 + floor(slider(65)*10+0.5)*0.017;
+  floor(slider(13)+0.5) ? h += (floor(slider(14)*10+0.5)*0.023 + floor(slider(15)*10+0.5)*0.029 + floor(slider(16)*10+0.5)*0.031 + floor(slider(19)+0.5)*0.037);
+  floor(slider(20)+0.5) ? h += (floor(slider(21)*10+0.5)*0.041 + floor(slider(23)*10+0.5)*0.043 + floor(slider(24)+0.5)*0.047);
+  floor(slider(25)+0.5) ? h += (floor(slider(26)*10+0.5)*0.053 + floor(slider(27)*10+0.5)*0.059 + floor(slider(32)*10+0.5)*0.061 + floor(slider(33)+0.5)*0.067);
+  floor(slider(57)+0.5) ? h += (floor(slider(60)*10+0.5)*0.071 + floor(slider(61)*10+0.5)*0.073);
+  floor(slider(34)+0.5) ? h += (floor(slider(35)*10+0.5)*0.079 + floor(slider(38)*10+0.5)*0.083);
+  (floor(slider(69)+0.5) || floor(slider(71)+0.5) || floor(slider(72)+0.5) || floor(slider(73)+0.5)) ? h += floor(slider(70)*10+0.5)*0.089;
+  h;
+);
 function refresh_out_smart_capture_trim() (
   out_smart_capture_ready >= 0.5 ? (
     out_smart_capture_trim_db = clamp(out_capture_target_db() - out_smart_capture_rms_db, -out_trim_cap, out_trim_cap);
@@ -717,17 +746,21 @@ function reset_out_smart_capture() (
   out_smart_capture_sum = 0; out_smart_capture_count = 0; out_smart_capture_progress = 0;
   out_smart_capture_ready = 0; out_smart_capture_state = 0; out_smart_capture_rms_db = -100;
   out_smart_capture_trim_db = 0; out_smart_capture_smooth_trim = 0;
+  out_smart_capture_sig_valid = 0; out_smart_capture_chain_sig = 0;
 );
 function prime_out_smart_capture() (
   out_smart_capture_sum = 0; out_smart_capture_count = 0; out_smart_capture_progress = 0;
   out_smart_capture_ready = 0; out_smart_capture_state = 1; out_smart_capture_rms_db = -100;
   out_smart_capture_trim_db = 0; out_smart_capture_smooth_trim = 0;
+  out_smart_capture_sig_valid = 0; out_smart_capture_chain_sig = 0;
 );
 function commit_out_smart_capture() local(avg_pow) (
   out_smart_capture_count > 0 ? (
     avg_pow = out_smart_capture_sum / max(1, out_smart_capture_count);
     out_smart_capture_rms_db = gain2db(sqrt(max(avg_pow, 0.000000000001)));
     out_smart_capture_ready = 1; out_smart_capture_state = 2; out_smart_capture_progress = 100;
+    out_smart_capture_chain_sig = calc_out_chain_sig();
+    out_smart_capture_sig_valid = 1;
     refresh_out_smart_capture_trim();
   );
 );
@@ -762,6 +795,13 @@ local(i, page)
     );
     slider_show(slider65, 0);
     slider_show(slider66, 0);
+    slider_show(slider67, 0);
+    slider_show(slider68, 0);
+    slider_show(slider69, 0);
+    slider_show(slider70, 0);
+    slider_show(slider71, 0);
+    slider_show(slider72, 0);
+    slider_show(slider73, 0);
 
     show_host ? (
       page == 0 ? (
@@ -771,6 +811,9 @@ local(i, page)
         slider_show(slider_mask(13), 1); // 1175 On
         slider_show(slider_mask(20), 1); // LA2 On
         slider_show(slider_mask(25), 1); // MajorTom On
+        slider_show(slider67, 1);        // Compressor Attack Sync
+        slider_show(slider68, 1);        // Routing Order
+        slider_show(slider70, 1);        // Parallel Return
         slider_show(slider_mask(46), 1); // 1175 SC HPF
         slider_show(slider_mask(48), 1); // LA2 SC HPF
         slider_show(slider_mask(51), 1); // MajorTom SC HPF
@@ -1036,6 +1079,14 @@ function compute_dsp_params()
   mt_rms_c = mt_detect ? exp(-1000/(10*srate)) : exp(-1000/(0.25*srate));
   mt_mix_w = mt_mix*0.01;
   mt_rel_lin_step = 18/srate;
+  // Compressor Attack Sync (slider67: 0=Off, 1=Fast, 2=Soft): attivo con >= 2 compressori accesi (1175/LA2/MT), indipendente dal Limiter
+  par_comp_cnt = (c1175_on ? 1 : 0) + (la2_on ? 1 : 0) + (mt_on ? 1 : 0);
+  par_att_sync_i = floor(par_att_sync + 0.5);
+  att_sync_active = (par_att_sync_i >= 1 && par_comp_cnt >= 2) ? 1 : 0;
+  par_sync_fast_ms = c1175_on ? max(0.05, c1175_att_us * 0.001) : 0.5;
+  par_sync_ms = par_att_sync_i == 1 ? par_sync_fast_ms : 5.0;
+  par_sync_att_c = exp(-1000.0 / (max(0.05, par_sync_ms) * srate));
+  par_sync_det_c = par_att_sync_i == 1 ? exp(-1000.0 / (0.35 * srate)) : exp(-1000.0 / (1.5 * srate));
   // Shared sidechain highpass controls for compressor detectors (1175/LA2/MT).
   c1175_sc_hpf_hz = min(max(c1175_sc_hpf, 20), srate*0.45);
   la2_sc_hpf_hz = min(max(la2_sc_hpf, 20), srate*0.45);
@@ -1334,6 +1385,8 @@ out_smart_capture_rms_db = -100;
 out_smart_capture_trim_db = 0;
 out_smart_capture_smooth_trim = 0;
 out_smart_capture_confirm_time = 0;
+out_smart_capture_sig_valid = 0;
+out_smart_capture_chain_sig = 0;
 in_smart_trim_db = 0;
 in_smart_rms_env = 0.000000001;
 in_smart_active = 0;
@@ -1628,6 +1681,8 @@ file_var(0, brn_xmove3);
 file_var(0, brn_xmove4);
 file_var(0, mt_attack_ms);
 file_var(0, brn_points_dyn);
+file_var(0, out_smart_capture_sig_valid);
+file_var(0, out_smart_capture_chain_sig);
 brn_amu_on = brn_amu_on >= 0.5 ? 1 : 0;
 brn_points_dyn = brn_points_dyn >= 0.5 ? 1 : 0;
 brn_user1 = clamp(brn_user1, -6, 6);
@@ -1895,329 +1950,445 @@ gate_sig = 0.5*(s1L*s1L + s1R*s1R);
 dbg_gate_env = gate_sig + dbg_meter_c*(dbg_gate_env - gate_sig);
 dbg_gate_db = gain2db(sqrt(max(dbg_gate_env,0.000000000001)));
 
-// 2) 1175
-s2L = s1L; s2R = s1R;
-c1175_on ? (
-  detL2 = s2L; detR2 = s2R;
-  c1175_sc_hpf_on ? (
-    c1175_sc_lpL = (1-c1175_sc_hpf_c)*detL2 + c1175_sc_hpf_c*c1175_sc_lpL;
-    c1175_sc_lpR = (1-c1175_sc_hpf_c)*detR2 + c1175_sc_hpf_c*c1175_sc_lpR;
-    detL2 -= c1175_sc_lpL;
-    detR2 -= c1175_sc_lpR;
-    c1175_sc_lp2L = (1-c1175_sc_hpf_c)*detL2 + c1175_sc_hpf_c*c1175_sc_lp2L;
-    c1175_sc_lp2R = (1-c1175_sc_hpf_c)*detR2 + c1175_sc_hpf_c*c1175_sc_lp2R;
-    detL2 -= c1175_sc_lp2L;
-    detR2 -= c1175_sc_lp2R;
-  );
-  det2 = max(abs(detL2), abs(detR2));
-  det2 = det2*det2;
-  c1175_env = det2 + c1175_det_c*(c1175_env-det2);
-  det2 = sqrt(max(c1175_env,0.000000000001));
-
-  over2 = max(0, gain2db(det2) - c1175_thr);
-  tgt_gr2 = -over2*(c1175_ratio_eff-1)/c1175_ratio_eff;
-  tgt_gr2 < c1175_gr_db ? (
-    c1175_gr_db = tgt_gr2 + c1175_att_c*(c1175_gr_db - tgt_gr2);
-  ) : (
-    rel_exp2 = tgt_gr2 + c1175_rel_c*(c1175_gr_db - tgt_gr2);
-    dense_mode && lim_on ? (
-      rel_lin2 = min(0, c1175_gr_db + c1175_rel_lin_step);
-      c1175_gr_db = max(rel_exp2, rel_lin2);
-    ) : (
-      c1175_gr_db = rel_exp2;
+// 2) 1175, 3) LA2, 4) MajorTom, 5) Brown Guard — blocchi mobili con ordine configurabile (ORD) e mandata parallela (» LIM)
+function process_1175()
+local(detL2, detR2, det2, over2, tgt_gr2, rel_exp2, rel_lin2, wetL, wetR, comp1_sig)
+(
+  pk_1175_in_env = peak_meter_tick(max(abs(route_in_l), abs(route_in_r)), pk_1175_in_env);
+  pk_1175_in_db = gain2db(pk_1175_in_env);
+  route_out_l = route_in_l; route_out_r = route_in_r;
+  c1175_on ? (
+    detL2 = route_in_l; detR2 = route_in_r;
+    c1175_sc_hpf_on ? (
+      c1175_sc_lpL = (1-c1175_sc_hpf_c)*detL2 + c1175_sc_hpf_c*c1175_sc_lpL;
+      c1175_sc_lpR = (1-c1175_sc_hpf_c)*detR2 + c1175_sc_hpf_c*c1175_sc_lpR;
+      detL2 -= c1175_sc_lpL; detR2 -= c1175_sc_lpR;
+      c1175_sc_lp2L = (1-c1175_sc_hpf_c)*detL2 + c1175_sc_hpf_c*c1175_sc_lp2L;
+      c1175_sc_lp2R = (1-c1175_sc_hpf_c)*detR2 + c1175_sc_hpf_c*c1175_sc_lp2R;
+      detL2 -= c1175_sc_lp2L; detR2 -= c1175_sc_lp2R;
     );
-  );
+    det2 = max(abs(detL2), abs(detR2));
+    det2 = det2*det2;
+    c1175_env = det2 + (att_sync_active ? par_sync_det_c : c1175_det_c)*(c1175_env-det2);
+    det2 = sqrt(max(c1175_env,0.000000000001));
 
-  c1175_g = db2gain(c1175_gr_db) * c1175_makeup_g;
-  wetL = s2L * c1175_g;
-  wetR = s2R * c1175_g;
-  s2L = wetL*c1175_mix_w + s2L*(1-c1175_mix_w);
-  s2R = wetR*c1175_mix_w + s2R*(1-c1175_mix_w);
+    over2 = max(0, gain2db(det2) - c1175_thr);
+    tgt_gr2 = -over2*(c1175_ratio_eff-1)/c1175_ratio_eff;
+    tgt_gr2 < c1175_gr_db ? (
+      c1175_gr_db = tgt_gr2 + (att_sync_active ? par_sync_att_c : c1175_att_c)*(c1175_gr_db - tgt_gr2);
+    ) : (
+      rel_exp2 = tgt_gr2 + c1175_rel_c*(c1175_gr_db - tgt_gr2);
+      dense_mode && lim_on ? (
+        rel_lin2 = min(0, c1175_gr_db + c1175_rel_lin_step);
+        c1175_gr_db = max(rel_exp2, rel_lin2);
+      ) : (
+        c1175_gr_db = rel_exp2;
+      );
+    );
+
+    c1175_g = db2gain(c1175_gr_db) * c1175_makeup_g;
+    wetL = route_in_l * c1175_g;
+    wetR = route_in_r * c1175_g;
+    route_out_l = wetL*c1175_mix_w + route_in_l*(1-c1175_mix_w);
+    route_out_r = wetR*c1175_mix_w + route_in_r*(1-c1175_mix_w);
+  );
+  pk_1175_env = peak_meter_tick(max(abs(route_out_l), abs(route_out_r)), pk_1175_env);
+  pk_1175_db = gain2db(pk_1175_env);
+  comp1_sig = 0.5*(route_out_l*route_out_l + route_out_r*route_out_r);
+  dbg_1175_env = comp1_sig + dbg_meter_c*(dbg_1175_env - comp1_sig);
+  dbg_1175_db = gain2db(sqrt(max(dbg_1175_env,0.000000000001)));
 );
-pk_1175_env = peak_meter_tick(max(abs(s2L), abs(s2R)), pk_1175_env);
-pk_1175_db = gain2db(pk_1175_env);
-comp1_sig = 0.5*(s2L*s2L + s2R*s2R);
-dbg_1175_env = comp1_sig + dbg_meter_c*(dbg_1175_env - comp1_sig);
-dbg_1175_db = gain2db(sqrt(max(dbg_1175_env,0.000000000001)));
 
-// 3) LA2-style
-aL = s2L; aR = s2R;
-la2_on ? (
-  detL3 = aL; detR3 = aR;
-  la2_sc_hpf_on ? (
-    la2_sc_lpL = (1-la2_sc_hpf_c)*detL3 + la2_sc_hpf_c*la2_sc_lpL;
-    la2_sc_lpR = (1-la2_sc_hpf_c)*detR3 + la2_sc_hpf_c*la2_sc_lpR;
-    detL3 -= la2_sc_lpL;
-    detR3 -= la2_sc_lpR;
-    la2_sc_lp2L = (1-la2_sc_hpf_c)*detL3 + la2_sc_hpf_c*la2_sc_lp2L;
-    la2_sc_lp2R = (1-la2_sc_hpf_c)*detR3 + la2_sc_hpf_c*la2_sc_lp2R;
-    detL3 -= la2_sc_lp2L;
-    detR3 -= la2_sc_lp2R;
+function run_1175_stage()
+local(dry_l, dry_r)
+(
+  c1175_par_send ? (
+    dry_l = route_in_l; dry_r = route_in_r;
+    process_1175();
+    c1175_on ? (
+      par_bus_l += route_out_l * par_gain;
+      par_bus_r += route_out_r * par_gain;
+    );
+    route_out_l = dry_l; route_out_r = dry_r;
+  ) : (
+    process_1175();
   );
-  det3 = 0.5*(detL3*detL3 + detR3*detR3);
-  la2_env = det3 + la2_det_c*(la2_env-det3);
-  det3 = sqrt(max(la2_env,0.000000000001));
-
-  over3 = max(0, gain2db(det3) - la2_thr);
-  tgt_gr3 = -over3*(la2_ratio_eff-1)/la2_ratio_eff;
-  ccoef3 = tgt_gr3 < la2_gr_db ? la2_att_c : la2_rel_c;
-  la2_gr_db = tgt_gr3 + ccoef3*(la2_gr_db-tgt_gr3);
-
-  la2_g = db2gain(la2_gr_db)*la2_makeup_g;
-  wetL = aL * la2_g;
-  wetR = aR * la2_g;
-  aL = wetL*la2_mix_w + aL*(1-la2_mix_w);
-  aR = wetR*la2_mix_w + aR*(1-la2_mix_w);
 );
-pk_la2_env = peak_meter_tick(max(abs(aL), abs(aR)), pk_la2_env);
-pk_la2_db = gain2db(pk_la2_env);
-la2_sig = 0.5*(aL*aL + aR*aR);
-dbg_la2_env = la2_sig + dbg_meter_c*(dbg_la2_env - la2_sig);
-dbg_la2_db = gain2db(sqrt(max(dbg_la2_env,0.000000000001)));
 
-// 4) MajorTom-style
-bL = aL; bR = aR;
-mt_on ? (
-  srcL = mt_source ? (bL*0.7 + mt_fb_det*0.3) : bL;
-  srcR = mt_source ? (bR*0.7 + mt_fb_det*0.3) : bR;
-  mt_sc_hpf_on ? (
-    mt_sc_lpL = (1-mt_sc_hpf_c)*srcL + mt_sc_hpf_c*mt_sc_lpL;
-    mt_sc_lpR = (1-mt_sc_hpf_c)*srcR + mt_sc_hpf_c*mt_sc_lpR;
-    srcL -= mt_sc_lpL;
-    srcR -= mt_sc_lpR;
-    mt_sc_lp2L = (1-mt_sc_hpf_c)*srcL + mt_sc_hpf_c*mt_sc_lp2L;
-    mt_sc_lp2R = (1-mt_sc_hpf_c)*srcR + mt_sc_hpf_c*mt_sc_lp2R;
-    srcL -= mt_sc_lp2L;
-    srcR -= mt_sc_lp2R;
+function process_la2()
+local(detL3, detR3, det3, over3, tgt_gr3, ccoef3, wetL, wetR, la2_sig)
+(
+  pk_la2_in_env = peak_meter_tick(max(abs(route_in_l), abs(route_in_r)), pk_la2_in_env);
+  pk_la2_in_db = gain2db(pk_la2_in_env);
+  route_out_l = route_in_l; route_out_r = route_in_r;
+  la2_on ? (
+    detL3 = route_in_l; detR3 = route_in_r;
+    la2_sc_hpf_on ? (
+      la2_sc_lpL = (1-la2_sc_hpf_c)*detL3 + la2_sc_hpf_c*la2_sc_lpL;
+      la2_sc_lpR = (1-la2_sc_hpf_c)*detR3 + la2_sc_hpf_c*la2_sc_lpR;
+      detL3 -= la2_sc_lpL; detR3 -= la2_sc_lpR;
+      la2_sc_lp2L = (1-la2_sc_hpf_c)*detL3 + la2_sc_hpf_c*la2_sc_lp2L;
+      la2_sc_lp2R = (1-la2_sc_hpf_c)*detR3 + la2_sc_hpf_c*la2_sc_lp2R;
+      detL3 -= la2_sc_lp2L; detR3 -= la2_sc_lp2R;
+    );
+    det3 = 0.5*(detL3*detL3 + detR3*detR3);
+    la2_env = det3 + (att_sync_active ? par_sync_det_c : la2_det_c)*(la2_env-det3);
+    det3 = sqrt(max(la2_env,0.000000000001));
+
+    over3 = max(0, gain2db(det3) - la2_thr);
+    tgt_gr3 = -over3*(la2_ratio_eff-1)/la2_ratio_eff;
+    ccoef3 = tgt_gr3 < la2_gr_db ? (att_sync_active ? par_sync_att_c : la2_att_c) : la2_rel_c;
+    la2_gr_db = tgt_gr3 + ccoef3*(la2_gr_db-tgt_gr3);
+
+    la2_g = db2gain(la2_gr_db)*la2_makeup_g;
+    wetL = route_in_l * la2_g;
+    wetR = route_in_r * la2_g;
+    route_out_l = wetL*la2_mix_w + route_in_l*(1-la2_mix_w);
+    route_out_r = wetR*la2_mix_w + route_in_r*(1-la2_mix_w);
   );
-  pk4 = max(abs(srcL),abs(srcR));
-  det4 = mt_detect ? (0.5*(srcL*srcL + srcR*srcR)) : (pk4*pk4);
-  mt_env = det4 + mt_rms_c*(mt_env - det4);
-  det4 = sqrt(max(mt_env,0.000000000001));
-  mt_det_active_db = gain2db(det4);
+  pk_la2_env = peak_meter_tick(max(abs(route_out_l), abs(route_out_r)), pk_la2_env);
+  pk_la2_db = gain2db(pk_la2_env);
+  la2_sig = 0.5*(route_out_l*route_out_l + route_out_r*route_out_r);
+  dbg_la2_env = la2_sig + dbg_meter_c*(dbg_la2_env - la2_sig);
+  dbg_la2_db = gain2db(sqrt(max(dbg_la2_env,0.000000000001)));
+);
 
-  over4 = max(0, gain2db(det4) - mt_thr);
-  dyn_att = exp(-1/(max(0.0002, mt_attack_base_s/(1+over4))*srate));
-  dyn_rel = exp(-1/(max(0.03, over4/125 + 0.05)*srate));
-
-  ratio4 = mt_knee ? (1 + (mt_ratio_eff-1)*min(over4,6)/6) : mt_ratio_eff;
-  tgt_gr4 = -over4*(ratio4-1)/ratio4;
-  tgt_gr4 < mt_gr_db ? (
-    mt_gr_db = tgt_gr4 + dyn_att*(mt_gr_db - tgt_gr4);
+function run_la2_stage()
+local(dry_l, dry_r)
+(
+  la2_par_send ? (
+    dry_l = route_in_l; dry_r = route_in_r;
+    process_la2();
+    la2_on ? (
+      par_bus_l += route_out_l * par_gain;
+      par_bus_r += route_out_r * par_gain;
+    );
+    route_out_l = dry_l; route_out_r = dry_r;
   ) : (
-    rel_exp4 = tgt_gr4 + dyn_rel*(mt_gr_db - tgt_gr4);
-    dense_mode && lim_on ? (
-      rel_lin4 = min(0, mt_gr_db + mt_rel_lin_step);
-      mt_gr_db = max(rel_exp4, rel_lin4);
-    ) : (
-      mt_gr_db = rel_exp4;
-    );
+    process_la2();
   );
+);
 
-  mt_g = db2gain(mt_gr_db)*mt_makeup_g;
-  wetL = bL*mt_g;
-  wetR = bR*mt_g;
-  bL = wetL*mt_mix_w + bL*(1-mt_mix_w);
-  bR = wetR*mt_mix_w + bR*(1-mt_mix_w);
+function process_mt()
+local(srcL, srcR, pk4, det4, over4, dyn_att, dyn_rel, ratio4, tgt_gr4, rel_exp4, rel_lin4, wetL, wetR, mt_sig)
+(
+  pk_mt_in_env = peak_meter_tick(max(abs(route_in_l), abs(route_in_r)), pk_mt_in_env);
+  pk_mt_in_db = gain2db(pk_mt_in_env);
+  route_out_l = route_in_l; route_out_r = route_in_r;
+  mt_on ? (
+    srcL = mt_source ? (route_in_l*0.7 + mt_fb_det*0.3) : route_in_l;
+    srcR = mt_source ? (route_in_r*0.7 + mt_fb_det*0.3) : route_in_r;
+    mt_sc_hpf_on ? (
+      mt_sc_lpL = (1-mt_sc_hpf_c)*srcL + mt_sc_hpf_c*mt_sc_lpL;
+      mt_sc_lpR = (1-mt_sc_hpf_c)*srcR + mt_sc_hpf_c*mt_sc_lpR;
+      srcL -= mt_sc_lpL; srcR -= mt_sc_lpR;
+      mt_sc_lp2L = (1-mt_sc_hpf_c)*srcL + mt_sc_hpf_c*mt_sc_lp2L;
+      mt_sc_lp2R = (1-mt_sc_hpf_c)*srcR + mt_sc_hpf_c*mt_sc_lp2R;
+      srcL -= mt_sc_lp2L; srcR -= mt_sc_lp2R;
+    );
+    pk4 = max(abs(srcL),abs(srcR));
+    det4 = mt_detect ? (0.5*(srcL*srcL + srcR*srcR)) : (pk4*pk4);
+    mt_env = det4 + (att_sync_active ? par_sync_det_c : mt_rms_c)*(mt_env - det4);
+    det4 = sqrt(max(mt_env,0.000000000001));
+    mt_det_active_db = gain2db(det4);
 
-  mt_fb_det = 0.5*(abs(bL)+abs(bR));
-	);
-	!mt_on ? mt_det_active_db = pk_la2_db;
-	pk_mt_env = peak_meter_tick(max(abs(bL), abs(bR)), pk_mt_env);
-	pk_mt_db = gain2db(pk_mt_env);
-mt_sig = 0.5*(bL*bL + bR*bR);
-dbg_mt_env = mt_sig + dbg_meter_c*(dbg_mt_env - mt_sig);
-dbg_mt_db = gain2db(sqrt(max(dbg_mt_env,0.000000000001)));
+    over4 = max(0, gain2db(det4) - mt_thr);
+    dyn_att = att_sync_active ? par_sync_att_c : exp(-1/(max(0.0002, mt_attack_base_s/(1+over4))*srate));
+    dyn_rel = exp(-1/(max(0.03, over4/125 + 0.05)*srate));
 
-// 5) BrownSlope Dynamic Guard: 4-band tonal guard before peak control.
-pk_brown_in_env = peak_meter_tick(max(abs(bL), abs(bR)), pk_brown_in_env);
-pk_brown_in_db = gain2db(pk_brown_in_env);
-brn_in_sig = 0.5*(bL*bL + bR*bR);
-dbg_brown_in_env = brn_in_sig + dbg_meter_c*(dbg_brown_in_env - brn_in_sig);
-dbg_brown_in_db = gain2db(sqrt(max(dbg_brown_in_env,0.000000000001)));
+    ratio4 = mt_knee ? (1 + (mt_ratio_eff-1)*min(over4,6)/6) : mt_ratio_eff;
+    tgt_gr4 = -over4*(ratio4-1)/ratio4;
+    tgt_gr4 < mt_gr_db ? (
+      mt_gr_db = tgt_gr4 + dyn_att*(mt_gr_db - tgt_gr4);
+    ) : (
+      rel_exp4 = tgt_gr4 + dyn_rel*(mt_gr_db - tgt_gr4);
+      dense_mode && lim_on ? (
+        rel_lin4 = min(0, mt_gr_db + mt_rel_lin_step);
+        mt_gr_db = max(rel_exp4, rel_lin4);
+      ) : (
+        mt_gr_db = rel_exp4;
+      );
+    );
 
-brn_on ? (
-  brn_dry_l = bL;
-  brn_dry_r = bR;
-  brn_in_l = brn_dry_l * brn_in_g;
-  brn_in_r = brn_dry_r * brn_in_g;
+    mt_g = db2gain(mt_gr_db)*mt_makeup_g;
+    wetL = route_in_l*mt_g;
+    wetR = route_in_r*mt_g;
+    route_out_l = wetL*mt_mix_w + route_in_l*(1-mt_mix_w);
+    route_out_r = wetR*mt_mix_w + route_in_r*(1-mt_mix_w);
 
-  // Mic-bus guard: HPF before detection so pops do not steer the brown map.
-  brn_hpf_slope_i >= 1 ? ( brn_hp1_l += brn_hp_c*(brn_in_l-brn_hp1_l); brn_in_l -= brn_hp1_l; brn_hp1_r += brn_hp_c*(brn_in_r-brn_hp1_r); brn_in_r -= brn_hp1_r; );
-  brn_hpf_slope_i >= 2 ? ( brn_hp2_l += brn_hp_c*(brn_in_l-brn_hp2_l); brn_in_l -= brn_hp2_l; brn_hp2_r += brn_hp_c*(brn_in_r-brn_hp2_r); brn_in_r -= brn_hp2_r; );
-  brn_hpf_slope_i >= 3 ? ( brn_hp3_l += brn_hp_c*(brn_in_l-brn_hp3_l); brn_in_l -= brn_hp3_l; brn_hp3_r += brn_hp_c*(brn_in_r-brn_hp3_r); brn_in_r -= brn_hp3_r; );
-  brn_hpf_slope_i >= 4 ? ( brn_hp4_l += brn_hp_c*(brn_in_l-brn_hp4_l); brn_in_l -= brn_hp4_l; brn_hp4_r += brn_hp_c*(brn_in_r-brn_hp4_r); brn_in_r -= brn_hp4_r; );
-
-  brn_lp1_l += brn_c1 * (brn_in_l - brn_lp1_l);
-  brn_lp1_r += brn_c1 * (brn_in_r - brn_lp1_r);
-  brn_b1_l = brn_lp1_l;
-  brn_b1_r = brn_lp1_r;
-  brn_rem1_l = brn_in_l - brn_b1_l;
-  brn_rem1_r = brn_in_r - brn_b1_r;
-
-  brn_lp2_l += brn_c2 * (brn_rem1_l - brn_lp2_l);
-  brn_lp2_r += brn_c2 * (brn_rem1_r - brn_lp2_r);
-  brn_b2_l = brn_lp2_l;
-  brn_b2_r = brn_lp2_r;
-  brn_rem2_l = brn_rem1_l - brn_b2_l;
-  brn_rem2_r = brn_rem1_r - brn_b2_r;
-
-  brn_lp3_l += brn_c3 * (brn_rem2_l - brn_lp3_l);
-  brn_lp3_r += brn_c3 * (brn_rem2_r - brn_lp3_r);
-  brn_b3_l = brn_lp3_l;
-  brn_b3_r = brn_lp3_r;
-  brn_b4_l = brn_rem2_l - brn_b3_l;
-  brn_b4_r = brn_rem2_r - brn_b3_r;
-
-  brn_p1 = 0.5*(brn_b1_l*brn_b1_l + brn_b1_r*brn_b1_r);
-  brn_p2 = 0.5*(brn_b2_l*brn_b2_l + brn_b2_r*brn_b2_r);
-  brn_p3 = 0.5*(brn_b3_l*brn_b3_l + brn_b3_r*brn_b3_r);
-  brn_p4 = 0.5*(brn_b4_l*brn_b4_l + brn_b4_r*brn_b4_r);
-
-  brn_prime_pending && (brn_p1 + brn_p2 + brn_p3 + brn_p4 > 0.00000001) ? (
-    brn_e1 = brn_p1;
-    brn_e2 = brn_p2;
-    brn_e3 = brn_p3;
-    brn_e4 = brn_p4;
-    brn_prime_pending = 0;
-    brn_just_primed = 1;
-    brn_detect_count = brn_detect_div;
+    mt_fb_det = 0.5*(abs(route_out_l)+abs(route_out_r));
   ) : (
-    brn_e1 = brn_p1 > brn_e1 ? brn_env_attack*brn_e1 + (1-brn_env_attack)*brn_p1 : brn_env_release*brn_e1 + (1-brn_env_release)*brn_p1;
-    brn_e2 = brn_p2 > brn_e2 ? brn_env_attack*brn_e2 + (1-brn_env_attack)*brn_p2 : brn_env_release*brn_e2 + (1-brn_env_release)*brn_p2;
-    brn_e3 = brn_p3 > brn_e3 ? brn_env_attack*brn_e3 + (1-brn_env_attack)*brn_p3 : brn_env_release*brn_e3 + (1-brn_env_release)*brn_p3;
-    brn_e4 = brn_p4 > brn_e4 ? brn_env_attack*brn_e4 + (1-brn_env_attack)*brn_p4 : brn_env_release*brn_e4 + (1-brn_env_release)*brn_p4;
+    mt_det_active_db = pk_mt_in_db;
   );
+  pk_mt_env = peak_meter_tick(max(abs(route_out_l), abs(route_out_r)), pk_mt_env);
+  pk_mt_db = gain2db(pk_mt_env);
+  mt_sig = 0.5*(route_out_l*route_out_l + route_out_r*route_out_r);
+  dbg_mt_env = mt_sig + dbg_meter_c*(dbg_mt_env - mt_sig);
+  dbg_mt_db = gain2db(sqrt(max(dbg_mt_env,0.000000000001)));
+);
 
-  brn_detect_count += 1;
-  brn_detect_count >= brn_detect_div ? (
-    brn_detect_count = 0;
-    brn_a1 = gain2db(sqrt(max(brn_e1, brn_eps)));
-    brn_a2 = gain2db(sqrt(max(brn_e2, brn_eps)));
-    brn_a3 = gain2db(sqrt(max(brn_e3, brn_eps)));
-    brn_a4 = gain2db(sqrt(max(brn_e4, brn_eps)));
-
-    brn_offset = ((brn_a1 - brn_t1) + (brn_a2 - brn_t2) + (brn_a3 - brn_t3) + (brn_a4 - brn_t4)) * 0.25;
-    brn_r1 = brn_a1 - brn_offset;
-    brn_r2 = brn_a2 - brn_offset;
-    brn_r3 = brn_a3 - brn_offset;
-    brn_r4 = brn_a4 - brn_offset;
-
-    brn_err1 = brn_r1 - brn_t1;
-    brn_err2 = brn_r2 - brn_t2;
-    brn_err3 = brn_r3 - brn_t3;
-    brn_err4 = brn_r4 - brn_t4;
-
-    brn_cut_cap1 = min(brn_max_cut, brn_cut1) * brn_amount_cap_w;
-    brn_cut_cap2 = min(brn_max_cut, brn_cut2) * brn_amount_cap_w;
-    brn_cut_cap3 = min(brn_max_cut, brn_cut3) * brn_amount_cap_w;
-    brn_cut_cap4 = min(brn_max_cut, brn_cut4) * brn_amount_cap_w;
-    brn_boost_cap1 = min(brn_max_boost, brn_boost1) * brn_amount_cap_w;
-    brn_boost_cap2 = min(brn_max_boost, brn_boost2) * brn_amount_cap_w;
-    brn_boost_cap3 = min(brn_max_boost, brn_boost3) * brn_amount_cap_w;
-    brn_boost_cap4 = min(brn_max_boost, brn_boost4) * brn_amount_cap_w;
-
-    brn_gd1 = clamp(-brn_err1 * brn_amount_w, -brn_cut_cap1 * (1 - brn_low_protect_w), brn_boost_cap1);
-    brn_gd2 = clamp(-brn_err2 * brn_amount_w, -brn_cut_cap2, brn_boost_cap2);
-    brn_gd3 = clamp(-brn_err3 * brn_amount_w, -brn_cut_cap3, brn_boost_cap3);
-    brn_gd4 = clamp(-brn_err4 * brn_amount_w, -brn_cut_cap4, brn_boost_cap4);
-
-    brn_tg1 = db2gain(brn_gd1);
-    brn_tg2 = db2gain(brn_gd2);
-    brn_tg3 = db2gain(brn_gd3);
-    brn_tg4 = db2gain(brn_gd4);
-
-    brn_just_primed ? (
-      brn_g1 = brn_tg1;
-      brn_g2 = brn_tg2;
-      brn_g3 = brn_tg3;
-      brn_g4 = brn_tg4;
-      brn_just_primed = 0;
+function run_mt_stage()
+local(dry_l, dry_r)
+(
+  mt_par_send ? (
+    dry_l = route_in_l; dry_r = route_in_r;
+    process_mt();
+    mt_on ? (
+      par_bus_l += route_out_l * par_gain;
+      par_bus_r += route_out_r * par_gain;
     );
+    route_out_l = dry_l; route_out_r = dry_r;
+  ) : (
+    process_mt();
+  );
+);
 
-    brn_silent = brn_p1 + brn_p2 + brn_p3 + brn_p4 < 0.000000000001;
-    brn_silent ? (
-      brn_actual1 = brn_actual1 * brn_graph_release_coef + brn_t1 * (1 - brn_graph_release_coef);
-      brn_actual2 = brn_actual2 * brn_graph_release_coef + brn_t2 * (1 - brn_graph_release_coef);
-      brn_actual3 = brn_actual3 * brn_graph_release_coef + brn_t3 * (1 - brn_graph_release_coef);
-      brn_actual4 = brn_actual4 * brn_graph_release_coef + brn_t4 * (1 - brn_graph_release_coef);
-      brn_corr1 = brn_corr1 * brn_graph_release_coef;
-      brn_corr2 = brn_corr2 * brn_graph_release_coef;
-      brn_corr3 = brn_corr3 * brn_graph_release_coef;
-      brn_corr4 = brn_corr4 * brn_graph_release_coef;
+function process_brown()
+local(brn_in_sig, brn_sig, b_l, b_r)
+(
+  b_l = route_in_l; b_r = route_in_r;
+  pk_brown_in_env = peak_meter_tick(max(abs(b_l), abs(b_r)), pk_brown_in_env);
+  pk_brown_in_db = gain2db(pk_brown_in_env);
+  brn_in_sig = 0.5*(b_l*b_l + b_r*b_r);
+  dbg_brown_in_env = brn_in_sig + dbg_meter_c*(dbg_brown_in_env - brn_in_sig);
+  dbg_brown_in_db = gain2db(sqrt(max(dbg_brown_in_env,0.000000000001)));
+
+  brn_on ? (
+    brn_dry_l = b_l;
+    brn_dry_r = b_r;
+    brn_in_l = brn_dry_l * brn_in_g;
+    brn_in_r = brn_dry_r * brn_in_g;
+
+    // Mic-bus guard: HPF before detection so pops do not steer the brown map.
+    brn_hpf_slope_i >= 1 ? ( brn_hp1_l += brn_hp_c*(brn_in_l-brn_hp1_l); brn_in_l -= brn_hp1_l; brn_hp1_r += brn_hp_c*(brn_in_r-brn_hp1_r); brn_in_r -= brn_hp1_r; );
+    brn_hpf_slope_i >= 2 ? ( brn_hp2_l += brn_hp_c*(brn_in_l-brn_hp2_l); brn_in_l -= brn_hp2_l; brn_hp2_r += brn_hp_c*(brn_in_r-brn_hp2_r); brn_in_r -= brn_hp2_r; );
+    brn_hpf_slope_i >= 3 ? ( brn_hp3_l += brn_hp_c*(brn_in_l-brn_hp3_l); brn_in_l -= brn_hp3_l; brn_hp3_r += brn_hp_c*(brn_in_r-brn_hp3_r); brn_in_r -= brn_hp3_r; );
+    brn_hpf_slope_i >= 4 ? ( brn_hp4_l += brn_hp_c*(brn_in_l-brn_hp4_l); brn_in_l -= brn_hp4_l; brn_hp4_r += brn_hp_c*(brn_in_r-brn_hp4_r); brn_in_r -= brn_hp4_r; );
+
+    brn_lp1_l += brn_c1 * (brn_in_l - brn_lp1_l);
+    brn_lp1_r += brn_c1 * (brn_in_r - brn_lp1_r);
+    brn_b1_l = brn_lp1_l;
+    brn_b1_r = brn_lp1_r;
+    brn_rem1_l = brn_in_l - brn_b1_l;
+    brn_rem1_r = brn_in_r - brn_b1_r;
+
+    brn_lp2_l += brn_c2 * (brn_rem1_l - brn_lp2_l);
+    brn_lp2_r += brn_c2 * (brn_rem1_r - brn_lp2_r);
+    brn_b2_l = brn_lp2_l;
+    brn_b2_r = brn_lp2_r;
+    brn_rem2_l = brn_rem1_l - brn_b2_l;
+    brn_rem2_r = brn_rem1_r - brn_b2_r;
+
+    brn_lp3_l += brn_c3 * (brn_rem2_l - brn_lp3_l);
+    brn_lp3_r += brn_c3 * (brn_rem2_r - brn_lp3_r);
+    brn_b3_l = brn_lp3_l;
+    brn_b3_r = brn_lp3_r;
+    brn_b4_l = brn_rem2_l - brn_b3_l;
+    brn_b4_r = brn_rem2_r - brn_b3_r;
+
+    brn_p1 = 0.5*(brn_b1_l*brn_b1_l + brn_b1_r*brn_b1_r);
+    brn_p2 = 0.5*(brn_b2_l*brn_b2_l + brn_b2_r*brn_b2_r);
+    brn_p3 = 0.5*(brn_b3_l*brn_b3_l + brn_b3_r*brn_b3_r);
+    brn_p4 = 0.5*(brn_b4_l*brn_b4_l + brn_b4_r*brn_b4_r);
+
+    brn_prime_pending && (brn_p1 + brn_p2 + brn_p3 + brn_p4 > 0.00000001) ? (
+      brn_e1 = brn_p1;
+      brn_e2 = brn_p2;
+      brn_e3 = brn_p3;
+      brn_e4 = brn_p4;
+      brn_prime_pending = 0;
+      brn_just_primed = 1;
+      brn_detect_count = brn_detect_div;
     ) : (
-      brn_gc = brn_r1 > brn_actual1 ? brn_graph_attack_coef : brn_graph_release_coef;
-      brn_actual1 = brn_actual1 * brn_gc + brn_r1 * (1 - brn_gc);
-      brn_gc = brn_r2 > brn_actual2 ? brn_graph_attack_coef : brn_graph_release_coef;
-      brn_actual2 = brn_actual2 * brn_gc + brn_r2 * (1 - brn_gc);
-      brn_gc = brn_r3 > brn_actual3 ? brn_graph_attack_coef : brn_graph_release_coef;
-      brn_actual3 = brn_actual3 * brn_gc + brn_r3 * (1 - brn_gc);
-      brn_gc = brn_r4 > brn_actual4 ? brn_graph_attack_coef : brn_graph_release_coef;
-      brn_actual4 = brn_actual4 * brn_gc + brn_r4 * (1 - brn_gc);
-      brn_gc = abs(brn_gd1) > abs(brn_corr1) ? brn_graph_attack_coef : brn_graph_release_coef;
-      brn_corr1 = brn_corr1 * brn_gc + brn_gd1 * (1 - brn_gc);
-      brn_gc = abs(brn_gd2) > abs(brn_corr2) ? brn_graph_attack_coef : brn_graph_release_coef;
-      brn_corr2 = brn_corr2 * brn_gc + brn_gd2 * (1 - brn_gc);
-      brn_gc = abs(brn_gd3) > abs(brn_corr3) ? brn_graph_attack_coef : brn_graph_release_coef;
-      brn_corr3 = brn_corr3 * brn_gc + brn_gd3 * (1 - brn_gc);
-      brn_gc = abs(brn_gd4) > abs(brn_corr4) ? brn_graph_attack_coef : brn_graph_release_coef;
-      brn_corr4 = brn_corr4 * brn_gc + brn_gd4 * (1 - brn_gc);
+      brn_e1 = brn_p1 > brn_e1 ? brn_env_attack*brn_e1 + (1-brn_env_attack)*brn_p1 : brn_env_release*brn_e1 + (1-brn_env_release)*brn_p1;
+      brn_e2 = brn_p2 > brn_e2 ? brn_env_attack*brn_e2 + (1-brn_env_attack)*brn_p2 : brn_env_release*brn_e2 + (1-brn_env_release)*brn_p2;
+      brn_e3 = brn_p3 > brn_e3 ? brn_env_attack*brn_e3 + (1-brn_env_attack)*brn_p3 : brn_env_release*brn_e3 + (1-brn_env_release)*brn_p3;
+      brn_e4 = brn_p4 > brn_e4 ? brn_env_attack*brn_e4 + (1-brn_env_attack)*brn_p4 : brn_env_release*brn_e4 + (1-brn_env_release)*brn_p4;
     );
+
+    brn_detect_count += 1;
+    brn_detect_count >= brn_detect_div ? (
+      brn_detect_count = 0;
+      brn_a1 = gain2db(sqrt(max(brn_e1, brn_eps)));
+      brn_a2 = gain2db(sqrt(max(brn_e2, brn_eps)));
+      brn_a3 = gain2db(sqrt(max(brn_e3, brn_eps)));
+      brn_a4 = gain2db(sqrt(max(brn_e4, brn_eps)));
+
+      brn_offset = ((brn_a1 - brn_t1) + (brn_a2 - brn_t2) + (brn_a3 - brn_t3) + (brn_a4 - brn_t4)) * 0.25;
+      brn_r1 = brn_a1 - brn_offset;
+      brn_r2 = brn_a2 - brn_offset;
+      brn_r3 = brn_a3 - brn_offset;
+      brn_r4 = brn_a4 - brn_offset;
+
+      brn_err1 = brn_r1 - brn_t1;
+      brn_err2 = brn_r2 - brn_t2;
+      brn_err3 = brn_r3 - brn_t3;
+      brn_err4 = brn_r4 - brn_t4;
+
+      brn_cut_cap1 = min(brn_max_cut, brn_cut1) * brn_amount_cap_w;
+      brn_cut_cap2 = min(brn_max_cut, brn_cut2) * brn_amount_cap_w;
+      brn_cut_cap3 = min(brn_max_cut, brn_cut3) * brn_amount_cap_w;
+      brn_cut_cap4 = min(brn_max_cut, brn_cut4) * brn_amount_cap_w;
+      brn_boost_cap1 = min(brn_max_boost, brn_boost1) * brn_amount_cap_w;
+      brn_boost_cap2 = min(brn_max_boost, brn_boost2) * brn_amount_cap_w;
+      brn_boost_cap3 = min(brn_max_boost, brn_boost3) * brn_amount_cap_w;
+      brn_boost_cap4 = min(brn_max_boost, brn_boost4) * brn_amount_cap_w;
+
+      brn_gd1 = clamp(-brn_err1 * brn_amount_w, -brn_cut_cap1 * (1 - brn_low_protect_w), brn_boost_cap1);
+      brn_gd2 = clamp(-brn_err2 * brn_amount_w, -brn_cut_cap2, brn_boost_cap2);
+      brn_gd3 = clamp(-brn_err3 * brn_amount_w, -brn_cut_cap3, brn_boost_cap3);
+      brn_gd4 = clamp(-brn_err4 * brn_amount_w, -brn_cut_cap4, brn_boost_cap4);
+
+      brn_tg1 = db2gain(brn_gd1);
+      brn_tg2 = db2gain(brn_gd2);
+      brn_tg3 = db2gain(brn_gd3);
+      brn_tg4 = db2gain(brn_gd4);
+
+      brn_just_primed ? (
+        brn_g1 = brn_tg1;
+        brn_g2 = brn_tg2;
+        brn_g3 = brn_tg3;
+        brn_g4 = brn_tg4;
+        brn_just_primed = 0;
+      );
+
+      brn_silent = brn_p1 + brn_p2 + brn_p3 + brn_p4 < 0.000000000001;
+      brn_silent ? (
+        brn_actual1 = brn_actual1 * brn_graph_release_coef + brn_t1 * (1 - brn_graph_release_coef);
+        brn_actual2 = brn_actual2 * brn_graph_release_coef + brn_t2 * (1 - brn_graph_release_coef);
+        brn_actual3 = brn_actual3 * brn_graph_release_coef + brn_t3 * (1 - brn_graph_release_coef);
+        brn_actual4 = brn_actual4 * brn_graph_release_coef + brn_t4 * (1 - brn_graph_release_coef);
+        brn_corr1 = brn_corr1 * brn_graph_release_coef;
+        brn_corr2 = brn_corr2 * brn_graph_release_coef;
+        brn_corr3 = brn_corr3 * brn_graph_release_coef;
+        brn_corr4 = brn_corr4 * brn_graph_release_coef;
+      ) : (
+        brn_gc = brn_r1 > brn_actual1 ? brn_graph_attack_coef : brn_graph_release_coef;
+        brn_actual1 = brn_actual1 * brn_gc + brn_r1 * (1 - brn_gc);
+        brn_gc = brn_r2 > brn_actual2 ? brn_graph_attack_coef : brn_graph_release_coef;
+        brn_actual2 = brn_actual2 * brn_gc + brn_r2 * (1 - brn_gc);
+        brn_gc = brn_r3 > brn_actual3 ? brn_graph_attack_coef : brn_graph_release_coef;
+        brn_actual3 = brn_actual3 * brn_gc + brn_r3 * (1 - brn_gc);
+        brn_gc = brn_r4 > brn_actual4 ? brn_graph_attack_coef : brn_graph_release_coef;
+        brn_actual4 = brn_actual4 * brn_gc + brn_r4 * (1 - brn_gc);
+        brn_gc = abs(brn_gd1) > abs(brn_corr1) ? brn_graph_attack_coef : brn_graph_release_coef;
+        brn_corr1 = brn_corr1 * brn_gc + brn_gd1 * (1 - brn_gc);
+        brn_gc = abs(brn_gd2) > abs(brn_corr2) ? brn_graph_attack_coef : brn_graph_release_coef;
+        brn_corr2 = brn_corr2 * brn_gc + brn_gd2 * (1 - brn_gc);
+        brn_gc = abs(brn_gd3) > abs(brn_corr3) ? brn_graph_attack_coef : brn_graph_release_coef;
+        brn_corr3 = brn_corr3 * brn_gc + brn_gd3 * (1 - brn_gc);
+        brn_gc = abs(brn_gd4) > abs(brn_corr4) ? brn_graph_attack_coef : brn_graph_release_coef;
+        brn_corr4 = brn_corr4 * brn_gc + brn_gd4 * (1 - brn_gc);
+      );
+    );
+
+    brn_g1 = (brn_tg1 < brn_g1 ? brn_attack_coef : brn_release_coef) * brn_g1 + (1 - (brn_tg1 < brn_g1 ? brn_attack_coef : brn_release_coef)) * brn_tg1;
+    brn_g2 = (brn_tg2 < brn_g2 ? brn_attack_coef : brn_release_coef) * brn_g2 + (1 - (brn_tg2 < brn_g2 ? brn_attack_coef : brn_release_coef)) * brn_tg2;
+    brn_g3 = (brn_tg3 < brn_g3 ? brn_attack_coef : brn_release_coef) * brn_g3 + (1 - (brn_tg3 < brn_g3 ? brn_attack_coef : brn_release_coef)) * brn_tg3;
+    brn_g4 = (brn_tg4 < brn_g4 ? brn_attack_coef : brn_release_coef) * brn_g4 + (1 - (brn_tg4 < brn_g4 ? brn_attack_coef : brn_release_coef)) * brn_tg4;
+
+    brn_out_l = brn_b1_l*brn_g1 + brn_b2_l*brn_g2 + brn_b3_l*brn_g3 + brn_b4_l*brn_g4;
+    brn_out_r = brn_b1_r*brn_g1 + brn_b2_r*brn_g2 + brn_b3_r*brn_g3 + brn_b4_r*brn_g4;
+
+    brn_lpf_slope_i >= 1 ? ( brn_lpo1_l += brn_lp_c*(brn_out_l-brn_lpo1_l); brn_out_l = brn_lpo1_l; brn_lpo1_r += brn_lp_c*(brn_out_r-brn_lpo1_r); brn_out_r = brn_lpo1_r; );
+    brn_lpf_slope_i >= 2 ? ( brn_lpo2_l += brn_lp_c*(brn_out_l-brn_lpo2_l); brn_out_l = brn_lpo2_l; brn_lpo2_r += brn_lp_c*(brn_out_r-brn_lpo2_r); brn_out_r = brn_lpo2_r; );
+    brn_lpf_slope_i >= 3 ? ( brn_lpo3_l += brn_lp_c*(brn_out_l-brn_lpo3_l); brn_out_l = brn_lpo3_l; brn_lpo3_r += brn_lp_c*(brn_out_r-brn_lpo3_r); brn_out_r = brn_lpo3_r; );
+    brn_lpf_slope_i >= 4 ? ( brn_lpo4_l += brn_lp_c*(brn_out_l-brn_lpo4_l); brn_out_l = brn_lpo4_l; brn_lpo4_r += brn_lp_c*(brn_out_r-brn_lpo4_r); brn_out_r = brn_lpo4_r; );
+
+    brn_out_l *= brn_out_g;
+    brn_out_r *= brn_out_g;
+    b_l = brn_dry_l * brn_dry_w + brn_out_l * brn_wet_w;
+    b_r = brn_dry_r * brn_dry_w + brn_out_r * brn_wet_w;
+
+    // Manual Slope Map focus: four broad bell filters controlled by the points.
+    b_l = brn_pk1L.biquad_tick(b_l); b_r = brn_pk1R.biquad_tick(b_r);
+    b_l = brn_pk2L.biquad_tick(b_l); b_r = brn_pk2R.biquad_tick(b_r);
+    b_l = brn_pk3L.biquad_tick(b_l); b_r = brn_pk3R.biquad_tick(b_r);
+    b_l = brn_pk4L.biquad_tick(b_l); b_r = brn_pk4R.biquad_tick(b_r);
+
+    // Optional level-match after Brown: compensates perceived loss without
+    // changing the tonal correction itself.
+    brn_amu_pre_p = 0.5*(brn_dry_l*brn_dry_l + brn_dry_r*brn_dry_r);
+    brn_amu_post_p = 0.5*(b_l*b_l + b_r*b_r);
+    brn_amu_in_env = brn_amu_pre_p + brn_amu_env_c*(brn_amu_in_env - brn_amu_pre_p);
+    brn_amu_out_env = brn_amu_post_p + brn_amu_env_c*(brn_amu_out_env - brn_amu_post_p);
+    brn_amu_in_db = gain2db(sqrt(max(brn_amu_in_env, brn_eps)));
+    brn_amu_out_db = gain2db(sqrt(max(brn_amu_out_env, brn_eps)));
+    brn_amu_target_db = 0;
+    brn_amu_on >= 0.5 && brn_amu_in_db > brn_amu_floor_db && brn_amu_out_db > -80 ? (
+      brn_amu_target_db = clamp(brn_amu_in_db - brn_amu_out_db, 0, brn_amu_max_db);
+    );
+    brn_amu_gain_db = brn_amu_target_db + (brn_amu_target_db < brn_amu_gain_db ? brn_amu_fall_c : brn_amu_rise_c) * (brn_amu_gain_db - brn_amu_target_db);
+    brn_amu_g = db2gain(brn_amu_gain_db);
+    b_l *= brn_amu_g;
+    b_r *= brn_amu_g;
+  ) : (
+    brn_g1 = brn_g2 = brn_g3 = brn_g4 = 1;
+    brn_tg1 = brn_tg2 = brn_tg3 = brn_tg4 = 1;
+    brn_gd1 = brn_gd2 = brn_gd3 = brn_gd4 = 0;
+    brn_amu_gain_db = 0;
+    brn_amu_target_db = 0;
   );
 
-  brn_g1 = (brn_tg1 < brn_g1 ? brn_attack_coef : brn_release_coef) * brn_g1 + (1 - (brn_tg1 < brn_g1 ? brn_attack_coef : brn_release_coef)) * brn_tg1;
-  brn_g2 = (brn_tg2 < brn_g2 ? brn_attack_coef : brn_release_coef) * brn_g2 + (1 - (brn_tg2 < brn_g2 ? brn_attack_coef : brn_release_coef)) * brn_tg2;
-  brn_g3 = (brn_tg3 < brn_g3 ? brn_attack_coef : brn_release_coef) * brn_g3 + (1 - (brn_tg3 < brn_g3 ? brn_attack_coef : brn_release_coef)) * brn_tg3;
-  brn_g4 = (brn_tg4 < brn_g4 ? brn_attack_coef : brn_release_coef) * brn_g4 + (1 - (brn_tg4 < brn_g4 ? brn_attack_coef : brn_release_coef)) * brn_tg4;
+  route_out_l = b_l; route_out_r = b_r;
+  brn_sig = 0.5*(b_l*b_l + b_r*b_r);
+  dbg_brown_env = brn_sig + dbg_meter_c*(dbg_brown_env - brn_sig);
+  dbg_brown_db = gain2db(sqrt(max(dbg_brown_env,0.000000000001)));
+  pk_brown_env = peak_meter_tick(max(abs(b_l), abs(b_r)), pk_brown_env);
+  pk_brown_db = gain2db(pk_brown_env);
+);
 
-  brn_out_l = brn_b1_l*brn_g1 + brn_b2_l*brn_g2 + brn_b3_l*brn_g3 + brn_b4_l*brn_g4;
-  brn_out_r = brn_b1_r*brn_g1 + brn_b2_r*brn_g2 + brn_b3_r*brn_g3 + brn_b4_r*brn_g4;
-
-  brn_lpf_slope_i >= 1 ? ( brn_lpo1_l += brn_lp_c*(brn_out_l-brn_lpo1_l); brn_out_l = brn_lpo1_l; brn_lpo1_r += brn_lp_c*(brn_out_r-brn_lpo1_r); brn_out_r = brn_lpo1_r; );
-  brn_lpf_slope_i >= 2 ? ( brn_lpo2_l += brn_lp_c*(brn_out_l-brn_lpo2_l); brn_out_l = brn_lpo2_l; brn_lpo2_r += brn_lp_c*(brn_out_r-brn_lpo2_r); brn_out_r = brn_lpo2_r; );
-  brn_lpf_slope_i >= 3 ? ( brn_lpo3_l += brn_lp_c*(brn_out_l-brn_lpo3_l); brn_out_l = brn_lpo3_l; brn_lpo3_r += brn_lp_c*(brn_out_r-brn_lpo3_r); brn_out_r = brn_lpo3_r; );
-  brn_lpf_slope_i >= 4 ? ( brn_lpo4_l += brn_lp_c*(brn_out_l-brn_lpo4_l); brn_out_l = brn_lpo4_l; brn_lpo4_r += brn_lp_c*(brn_out_r-brn_lpo4_r); brn_out_r = brn_lpo4_r; );
-
-  brn_out_l *= brn_out_g;
-  brn_out_r *= brn_out_g;
-  bL = brn_dry_l * brn_dry_w + brn_out_l * brn_wet_w;
-  bR = brn_dry_r * brn_dry_w + brn_out_r * brn_wet_w;
-
-  // Manual Slope Map focus: four broad bell filters controlled by the points.
-  bL = brn_pk1L.biquad_tick(bL); bR = brn_pk1R.biquad_tick(bR);
-  bL = brn_pk2L.biquad_tick(bL); bR = brn_pk2R.biquad_tick(bR);
-  bL = brn_pk3L.biquad_tick(bL); bR = brn_pk3R.biquad_tick(bR);
-  bL = brn_pk4L.biquad_tick(bL); bR = brn_pk4R.biquad_tick(bR);
-
-  // Optional level-match after Brown: compensates perceived loss without
-  // changing the tonal correction itself.
-  brn_amu_pre_p = 0.5*(brn_dry_l*brn_dry_l + brn_dry_r*brn_dry_r);
-  brn_amu_post_p = 0.5*(bL*bL + bR*bR);
-  brn_amu_in_env = brn_amu_pre_p + brn_amu_env_c*(brn_amu_in_env - brn_amu_pre_p);
-  brn_amu_out_env = brn_amu_post_p + brn_amu_env_c*(brn_amu_out_env - brn_amu_post_p);
-  brn_amu_in_db = gain2db(sqrt(max(brn_amu_in_env, brn_eps)));
-  brn_amu_out_db = gain2db(sqrt(max(brn_amu_out_env, brn_eps)));
-  brn_amu_target_db = 0;
-  brn_amu_on >= 0.5 && brn_amu_in_db > brn_amu_floor_db && brn_amu_out_db > -80 ? (
-    brn_amu_target_db = clamp(brn_amu_in_db - brn_amu_out_db, 0, brn_amu_max_db);
+function run_brown_stage()
+local(dry_l, dry_r)
+(
+  brn_par_send ? (
+    dry_l = route_in_l; dry_r = route_in_r;
+    process_brown();
+    brn_on ? (
+      par_bus_l += route_out_l * par_gain;
+      par_bus_r += route_out_r * par_gain;
+    );
+    route_out_l = dry_l; route_out_r = dry_r;
+  ) : (
+    process_brown();
   );
-  brn_amu_gain_db = brn_amu_target_db + (brn_amu_target_db < brn_amu_gain_db ? brn_amu_fall_c : brn_amu_rise_c) * (brn_amu_gain_db - brn_amu_target_db);
-  brn_amu_g = db2gain(brn_amu_gain_db);
-  bL *= brn_amu_g;
-  bR *= brn_amu_g;
+);
+
+par_bus_l = 0; par_bus_r = 0;
+par_gain = 10^(par_return_db * 0.05);
+route_in_l = s1L; route_in_r = s1R;
+route_order == 0 ? (
+  // CLASSIC: 1175 -> LA2 -> MT -> BRN
+  run_1175_stage(); route_in_l = route_out_l; route_in_r = route_out_r;
+  run_la2_stage();  route_in_l = route_out_l; route_in_r = route_out_r;
+  run_mt_stage();   route_in_l = route_out_l; route_in_r = route_out_r;
+  run_brown_stage();
+) : route_order == 1 ? (
+  // SMOOTH: LA2 -> 1175 -> MT -> BRN
+  run_la2_stage();  route_in_l = route_out_l; route_in_r = route_out_r;
+  run_1175_stage(); route_in_l = route_out_l; route_in_r = route_out_r;
+  run_mt_stage();   route_in_l = route_out_l; route_in_r = route_out_r;
+  run_brown_stage();
+) : route_order == 2 ? (
+  // TONE FIRST: MT -> BRN -> 1175 -> LA2
+  run_mt_stage();   route_in_l = route_out_l; route_in_r = route_out_r;
+  run_brown_stage();route_in_l = route_out_l; route_in_r = route_out_r;
+  run_1175_stage(); route_in_l = route_out_l; route_in_r = route_out_r;
+  run_la2_stage();
+) : route_order == 3 ? (
+  // DENSE: 1175 -> MT -> LA2 -> BRN
+  run_1175_stage(); route_in_l = route_out_l; route_in_r = route_out_r;
+  run_mt_stage();   route_in_l = route_out_l; route_in_r = route_out_r;
+  run_la2_stage();  route_in_l = route_out_l; route_in_r = route_out_r;
+  run_brown_stage();
 ) : (
-  brn_g1 = brn_g2 = brn_g3 = brn_g4 = 1;
-  brn_tg1 = brn_tg2 = brn_tg3 = brn_tg4 = 1;
-  brn_gd1 = brn_gd2 = brn_gd3 = brn_gd4 = 0;
-  brn_amu_gain_db = 0;
-  brn_amu_target_db = 0;
+  // BROWN FIRST: BRN -> 1175 -> LA2 -> MT
+  run_brown_stage();route_in_l = route_out_l; route_in_r = route_out_r;
+  run_1175_stage(); route_in_l = route_out_l; route_in_r = route_out_r;
+  run_la2_stage();  route_in_l = route_out_l; route_in_r = route_out_r;
+  run_mt_stage();
 );
-
-brn_sig = 0.5*(bL*bL + bR*bR);
-dbg_brown_env = brn_sig + dbg_meter_c*(dbg_brown_env - brn_sig);
-dbg_brown_db = gain2db(sqrt(max(dbg_brown_env,0.000000000001)));
-pk_brown_env = peak_meter_tick(max(abs(bL), abs(bR)), pk_brown_env);
-pk_brown_db = gain2db(pk_brown_env);
+bL = route_out_l; bR = route_out_r;
 
 // v4.1 BUS beta: post-Brown tone trim for voice bus, before density/limiting.
 // Static points add broad taste; the air guard only pulls excess upper energy.
@@ -2265,10 +2436,11 @@ dense_mode && lim_on ? (
   );
 );
 
-// 7) Zero-latency voice limiter/clipper. This is a tone and density stage,
-// not a mastering limiter; final delivery protection lives in OUT.
-cL = bL;
-cR = bR;
+// 7) Zero-latency voice limiter/clipper. Somma anche il ritorno parallelo (» LIM) in fase al campione.
+cL = bL + par_bus_l;
+cR = bR + par_bus_r;
+pk_lim_in_env = peak_meter_tick(max(abs(cL), abs(cR)), pk_lim_in_env);
+pk_lim_in_db = gain2db(pk_lim_in_env);
 lim_on ? (
   cL *= lim_pre_g;
   cR *= lim_pre_g;
@@ -2629,11 +2801,11 @@ ui_gate_in_db = pk_in_post_db;
 ui_gate_act_db = max(0, -gain2db(max(gate_gain, 0.000000000001)));
 ui_gate_out_db = pk_gate_db;
 
-ui_1175_in_db = pk_gate_db;
+ui_1175_in_db = pk_1175_in_db;
 ui_1175_act_db = max(0, -c1175_gr_db);
 ui_1175_out_db = pk_1175_db;
 
-ui_la2_in_db = pk_1175_db;
+ui_la2_in_db = pk_la2_in_db;
 ui_la2_act_db = max(0, -la2_gr_db);
 ui_la2_out_db = pk_la2_db;
 
@@ -2645,7 +2817,7 @@ ui_brown_in_db = pk_brown_in_db;
 ui_brown_act_db = max(max(max(abs(brn_gd1), abs(brn_gd2)), max(abs(brn_gd3), abs(brn_gd4))), max(max(abs(brn_user1_eff), abs(brn_user2_eff)), max(abs(brn_user3_eff), abs(brn_user4_eff)))); // Max dynamic/focus correction in dB
 ui_brown_out_db = pk_brown_db;
 
-ui_lim_in_db = pk_brown_db;
+ui_lim_in_db = pk_lim_in_db;
 ui_lim_act_db = max(0, -gain2db(max(lim_gain, 0.000000000001)));
 ui_lim_out_db = pk_lim_db;
 
@@ -2753,6 +2925,27 @@ function set_ui_slider(sl_idx, new_val) local(mask)(
   ) : sl_idx == 66 ? (
     sliderchange(slider66);
     slider_automate(slider66);
+  ) : sl_idx == 67 ? (
+    sliderchange(slider67);
+    slider_automate(slider67);
+  ) : sl_idx == 68 ? (
+    sliderchange(slider68);
+    slider_automate(slider68);
+  ) : sl_idx == 69 ? (
+    sliderchange(slider69);
+    slider_automate(slider69);
+  ) : sl_idx == 70 ? (
+    sliderchange(slider70);
+    slider_automate(slider70);
+  ) : sl_idx == 71 ? (
+    sliderchange(slider71);
+    slider_automate(slider71);
+  ) : sl_idx == 72 ? (
+    sliderchange(slider72);
+    slider_automate(slider72);
+  ) : sl_idx == 73 ? (
+    sliderchange(slider73);
+    slider_automate(slider73);
   );
   dsp_needs_update = 1;  // forza compute_dsp_params() al prossimo @sample
 );
@@ -3008,13 +3201,164 @@ local(hover, state, _tw, _th)
 );
 
 // cr/cg/cb = colore modulo (acceso); grigio se spento
+function clear_all_modules() (
+  set_ui_slider(6, 0);
+  set_ui_slider(13, 0);
+  set_ui_slider(20, 0);
+  set_ui_slider(25, 0);
+  set_ui_slider(57, 0);
+  set_ui_slider(34, 0);
+  ui_work_preset = 1;
+  ui_scroll_y = 0;
+);
+
+function solo_module_slider(target_sl) (
+  set_ui_slider(6,  target_sl == 6  ? 1 : 0);
+  set_ui_slider(13, target_sl == 13 ? 1 : 0);
+  set_ui_slider(20, target_sl == 20 ? 1 : 0);
+  set_ui_slider(25, target_sl == 25 ? 1 : 0);
+  set_ui_slider(57, target_sl == 57 ? 1 : 0);
+  set_ui_slider(34, target_sl == 34 ? 1 : 0);
+  ui_work_preset = 1;
+  ui_scroll_y = 0;
+);
+
+function ui_tab_button_route_order(x, y, w, h, label, hover_id)
+local(hover, _tw, _th, next_ord)
+(
+  hover = hit(x,y,w,h);
+  hover ? ui_set_hover(hover_id);
+  !ui_render_only && hover && mouse_click ? (
+    next_ord = floor(slider(68) + 0.5) + 1;
+    next_ord > 4 ? next_ord = 0;
+    set_ui_slider(68, next_ord);
+  );
+  gfx_set(0.24,0.32,0.38,1);
+  zp_rect(x,y,w,h);
+  gfx_set(0.92,0.92,0.92,1); zp_setfont(1,"Arial",10,'b');
+  (gfx_measurestr(label, _tw, _th); _tw /= zp_sc; _th /= zp_sc);
+  zp_gx=x+floor((w-_tw)*0.5); zp_gy=y+floor((h-_th)*0.5); zp_drawstr(label);
+);
+
+function draw_work_buttons(x, y, w, h)
+local(g, act_w, clr_w, ord_w, hv_act, hv_clr, is_act, _tw, _th)
+(
+  g = 4;
+  act_w = 126;
+  clr_w = 78;
+  ord_w = max(70, w - act_w - clr_w - g*2);
+
+  is_act = (ui_work_preset != 0);
+  hv_act = hit(x, y, act_w, h);
+  hv_act ? ui_set_hover(132);
+  !ui_render_only && hv_act && mouse_click ? (
+    ui_work_preset = is_act ? 0 : 1;
+    ui_scroll_y = 0;
+    is_act = (ui_work_preset != 0);
+  );
+  is_act ? gfx_set(0.16, 0.44, 0.64, 1) : gfx_set(0.24, 0.24, 0.28, 1);
+  zp_rect(x, y, act_w, h);
+  gfx_set(0.94, 0.96, 0.98, 1); zp_setfont(1, "Arial", 10, 'b');
+  strcpy(#_actlbl, is_act ? (ui_lang == 1 ? "ACTIVE ONLY" : "SOLO ATTIVI") : (ui_lang == 1 ? "SHOW ALL" : "MOSTRA TUTTI"));
+  (gfx_measurestr(#_actlbl, _tw, _th); _tw /= zp_sc; _th /= zp_sc);
+  zp_gx = x + floor((act_w - _tw)*0.5); zp_gy = y + floor((h - _th)*0.5); zp_drawstr(#_actlbl);
+
+  hv_clr = hit(x + act_w + g, y, clr_w, h);
+  hv_clr ? ui_set_hover(131);
+  !ui_render_only && hv_clr && mouse_click ? clear_all_modules();
+  hv_clr ? gfx_set(0.36, 0.18, 0.18, 1) : gfx_set(0.18, 0.16, 0.18, 1);
+  zp_rect(x + act_w + g, y, clr_w, h);
+  gfx_set(0.90, 0.84, 0.84, 1); zp_setfont(1, "Arial", 10, 'b');
+  strcpy(#_clrlbl, ui_lang == 1 ? "ALL OFF" : "TUTTI OFF");
+  (gfx_measurestr(#_clrlbl, _tw, _th); _tw /= zp_sc; _th /= zp_sc);
+  zp_gx = x + act_w + g + floor((clr_w - _tw)*0.5); zp_gy = y + floor((h - _th)*0.5); zp_drawstr(#_clrlbl);
+
+  route_order == 0 ? strcpy(#_ord, "ORD: CLS") :
+  route_order == 1 ? strcpy(#_ord, "ORD: SMTH") :
+  route_order == 2 ? strcpy(#_ord, "ORD: TONE") :
+  route_order == 3 ? strcpy(#_ord, "ORD: DNS") :
+                     strcpy(#_ord, "ORD: BRN");
+  ui_tab_button_route_order(x + act_w + clr_w + g*2, y, ord_w, h, #_ord, 135);
+);
+
+function ui_par_btn(x, y, w, h, state, sl_idx, label, hover_id)
+local(hover, _tw, _th)
+(
+  hover = hit(x,y,w,h);
+  hover ? ui_set_hover(hover_id);
+  !ui_render_only && hover && mouse_click ? (
+    set_ui_slider(sl_idx, state ? 0 : 1);
+  );
+  state ? gfx_set(0.72,0.56,0.18,1) : gfx_set(0.18,0.18,0.20,1);
+  zp_rect(x,y,w,h);
+  state ? gfx_set(0.12,0.12,0.12,1) : gfx_set(0.6,0.6,0.6,1);
+  zp_setfont(1,"Arial",10,'b');
+  (gfx_measurestr(label, _tw, _th); _tw /= zp_sc; _th /= zp_sc);
+  zp_gx=x+floor((w-_tw)*0.5); zp_gy=y+floor((h-_th)*0.5); zp_drawstr(label);
+);
+
+function draw_flow_mobile_item(mid) (
+  mid == 0 ? (
+    floor(slider(13)+0.5) ? gfx_set(0.76,0.26,0.86,1) : gfx_set(0.34,0.48,0.62,1);
+    zp_drawstr(c1175_par_send ? "1175» " : "1175 ");
+  ) : mid == 1 ? (
+    floor(slider(20)+0.5) ? gfx_set(0.90,0.22,0.64,1) : gfx_set(0.34,0.48,0.62,1);
+    zp_drawstr(la2_par_send ? "LA2» " : "LA2 ");
+  ) : mid == 2 ? (
+    floor(slider(25)+0.5) ? gfx_set(0.92,0.24,0.28,1) : gfx_set(0.34,0.48,0.62,1);
+    zp_drawstr(mt_par_send ? "MT» " : "MT ");
+  ) : (
+    floor(slider(57)+0.5) ? gfx_set(0.18,0.78,0.68,1) : gfx_set(0.34,0.48,0.62,1);
+    zp_drawstr(brn_par_send ? "BRN» " : "BRN ");
+  );
+);
+
+function draw_flow_mobile_chain() (
+  route_order == 0 ? (
+    draw_flow_mobile_item(0); gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
+    draw_flow_mobile_item(1); gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
+    draw_flow_mobile_item(2); gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
+    draw_flow_mobile_item(3);
+  ) : route_order == 1 ? (
+    draw_flow_mobile_item(1); gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
+    draw_flow_mobile_item(0); gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
+    draw_flow_mobile_item(2); gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
+    draw_flow_mobile_item(3);
+  ) : route_order == 2 ? (
+    draw_flow_mobile_item(2); gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
+    draw_flow_mobile_item(3); gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
+    draw_flow_mobile_item(0); gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
+    draw_flow_mobile_item(1);
+  ) : route_order == 3 ? (
+    draw_flow_mobile_item(0); gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
+    draw_flow_mobile_item(2); gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
+    draw_flow_mobile_item(1); gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
+    draw_flow_mobile_item(3);
+  ) : (
+    draw_flow_mobile_item(3); gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
+    draw_flow_mobile_item(0); gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
+    draw_flow_mobile_item(1); gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
+    draw_flow_mobile_item(2);
+  );
+);
+
 function ui_mod_on(sl_idx, x, y, w, h, label, hover_id, cr, cg, cb)
-local(hover, state, _tw, _th)
+local(hover, state, _tw, _th, can_solo)
 (
   state = floor(slider(sl_idx)+0.5);
   hover = hit(x,y,w,h);
   hover ? ui_set_hover(hover_id);
-  !ui_render_only && hover && mouse_click ? ( set_ui_slider(sl_idx, 1-state); state=1-state; );
+  can_solo = (sl_idx != 2 && sl_idx != 56);
+  !ui_render_only && hover ? (
+    can_solo && (mouse_rclick || (mouse_click && (mouse_cap & 16))) ? (
+      solo_module_slider(sl_idx);
+      state = 1;
+    ) : mouse_click ? (
+      set_ui_slider(sl_idx, 1-state);
+      state = 1-state;
+      ui_scroll_y = 0;
+    );
+  );
   state ? gfx_set(cr*0.45, cg*0.45, cb*0.45, 1) : gfx_set(0.14,0.14,0.16,1);
   zp_rect(x,y,w,h);
   state ? gfx_set(cr, cg, cb, 1) : gfx_set(0.38,0.38,0.42,1);
@@ -3375,6 +3719,74 @@ local(hover, sel, _tw, _th)
   gfx_set(0.88,0.92,0.96,1); zp_setfont(1,"Arial",10);
   (gfx_measurestr(label, _tw, _th); _tw /= zp_sc; _th /= zp_sc);
   zp_gx=x+floor((w-_tw)*0.5); zp_gy=y+floor((h-_th)*0.5); zp_drawstr(label);
+);
+
+function draw_att_sync_bar(x, y, w, h, sl_idx)
+local(comp_cnt, en, cur, bw, bg, bx, i, hv, sel, _tw, _th, st_x, st_w)
+(
+  comp_cnt = (floor(slider(13)+0.5) > 0 ? 1 : 0) + (floor(slider(20)+0.5) > 0 ? 1 : 0) + (floor(slider(25)+0.5) > 0 ? 1 : 0);
+  en = comp_cnt >= 2;
+  cur = floor(slider(sl_idx)+0.5);
+  bw = 58; bg = 4;
+  i = 0;
+  loop(3,
+    bx = x + i * (bw + bg);
+    hv = hit(bx, y, bw, h);
+    hv ? ui_set_hover(8010 + i);
+    !ui_render_only && hv && mouse_click && (en || i == 0) ? (
+      set_ui_slider(sl_idx, i);
+      cur = i;
+    );
+    sel = (cur == i);
+    en ? (
+      sel ? (
+        i == 0 ? gfx_set(0.24, 0.29, 0.36, 1) :
+        i == 1 ? gfx_set(0.14, 0.50, 0.74, 1) :
+                 gfx_set(0.16, 0.54, 0.46, 1);
+      ) : (
+        hv ? gfx_set(0.20, 0.25, 0.33, 1) : gfx_set(0.12, 0.15, 0.20, 1);
+      );
+      zp_rect(bx, y, bw, h);
+      sel ? gfx_set(0.96, 0.98, 1.00, 1) : gfx_set(0.76, 0.82, 0.88, 1);
+    ) : (
+      gfx_set(0.09, 0.10, 0.13, 1);
+      zp_rect(bx, y, bw, h);
+      gfx_set(0.18, 0.20, 0.24, 0.75);
+      zp_rect(bx, y, bw, 1); zp_rect(bx, y+h-1, bw, 1);
+      zp_rect(bx, y, 1, h); zp_rect(bx+bw-1, y, 1, h);
+      gfx_set(0.36, 0.40, 0.46, 0.85);
+    );
+    sel && en ? zp_setfont(1, "Arial", 10, 'b') : zp_setfont(1, "Arial", 10);
+    i == 0 ? strcpy(#_asb, "OFF") : i == 1 ? strcpy(#_asb, "FAST") : strcpy(#_asb, "SOFT");
+    (gfx_measurestr(#_asb, _tw, _th); _tw /= zp_sc; _th /= zp_sc);
+    zp_gx = bx + floor((bw - _tw) * 0.5);
+    zp_gy = y + floor((h - _th) * 0.5);
+    zp_drawstr(#_asb);
+    i += 1;
+  );
+
+  st_x = x + 3 * bw + 2 * bg + 10;
+  st_w = max(0, x + w - st_x);
+  st_w >= 54 ? (
+    en && cur > 0 ? zp_setfont(1, "Arial", 9, 'b') : zp_setfont(1, "Arial", 9);
+    !en ? (
+      gfx_set(0.42, 0.46, 0.52, 0.9);
+      strcpy(#_ast, "ATTIVO CON 2+ COMP");
+    ) : cur == 0 ? (
+      gfx_set(0.56, 0.64, 0.74, 0.95);
+      sprintf(#_ast, "%d COMP · NATIVO", comp_cnt);
+    ) : cur == 1 ? (
+      gfx_set(0.36, 0.82, 0.98, 1);
+      par_sync_fast_ms < 1.0 ? sprintf(#_ast, "SYNC %.2f ms", par_sync_fast_ms) : sprintf(#_ast, "SYNC %.1f ms", par_sync_fast_ms);
+    ) : (
+      gfx_set(0.34, 0.86, 0.72, 1);
+      strcpy(#_ast, "SYNC 5.0 ms");
+    );
+    (gfx_measurestr(#_ast, _tw, _th); _tw /= zp_sc; _th /= zp_sc);
+    zp_gx = st_x + floor((st_w - _tw) * 0.5);
+    zp_gy = y + floor((h - _th) * 0.5);
+    zp_drawstr(#_ast);
+  );
 );
 
 function draw_output_row_band(x, y, w, h, label, rr, gg, bb)
@@ -3998,6 +4410,7 @@ function draw_panel_1175(px,py,pw)  local(ky,ks,ki,m)
   mod_active = floor(slider(13)+0.5);
   set_mod_color(3);
   draw_shell(px,py,pw,PH,"3  1175");
+  ui_par_btn(px + pw - 46, py + 4, 40, 16, c1175_par_send, 69, "» LIM", 5011);
   m=mx(px,pw); ky=py+62; ks=50; ki=px+40;
   ui_knob(14,ki,      ky,KR,-40, 0,  -24,"THRS", 5001);
   ui_knob(15,ki+ks,   ky,KR, 1,  20, 4.0,"RATIO",5002);
@@ -4009,7 +4422,7 @@ function draw_panel_1175(px,py,pw)  local(ky,ks,ki,m)
   mod_active ? (
     draw_hsegs(   m,py+MBY0,MW,MBH,ui_1175_in_db, 5,"IN");
     draw_hsegs_gr(m,py+MBY1,MW,MBH,ui_1175_act_db,6,"GR");
-    draw_hsegs(   m,py+MBY2,MW,MBH,ui_1175_out_db,7,"OUT");
+    draw_hsegs(   m,py+MBY2,MW,MBH,ui_1175_out_db,7, c1175_par_send ? "SEND" : "OUT");
   ) : (
     draw_hsegs_byp(m,py+MBY0,MW,MBH,"IN");
     draw_hsegs_byp(m,py+MBY1,MW,MBH,"GR");
@@ -4022,6 +4435,7 @@ function draw_panel_la2(px,py,pw)  local(ky,ks,ki,m,bx,by,ratio_eff,_tw,_th)
   mod_active = floor(slider(20)+0.5);
   set_mod_color(4);
   draw_shell(px,py,pw,PH,"4  LA2");
+  ui_par_btn(px + pw - 46, py + 4, 40, 16, la2_par_send, 71, "» LIM", 6011);
   m=mx(px,pw); ky=py+62; ks=56; ki=px+44;
   ui_knob(21,ki,      ky,KR, 0,100, 38,"P-RED",6001);
   ui_knob(23,ki+ks,   ky,KR, 0,15,   0,"GAIN", 6002);
@@ -4038,7 +4452,7 @@ function draw_panel_la2(px,py,pw)  local(ky,ks,ki,m,bx,by,ratio_eff,_tw,_th)
   mod_active ? (
     draw_hsegs(   m,py+MBY0,MW,MBH,ui_la2_in_db, 8,"IN");
     draw_hsegs_gr(m,py+MBY1,MW,MBH,ui_la2_act_db,9,"GR");
-    draw_hsegs(   m,py+MBY2,MW,MBH,ui_la2_out_db,10,"OUT");
+    draw_hsegs(   m,py+MBY2,MW,MBH,ui_la2_out_db,10, la2_par_send ? "SEND" : "OUT");
   ) : (
     draw_hsegs_byp(m,py+MBY0,MW,MBH,"IN");
     draw_hsegs_byp(m,py+MBY1,MW,MBH,"GR");
@@ -4051,6 +4465,7 @@ function draw_panel_mt(px,py,pw)  local(ky,ks,ki,m,bx,by,bw,bh)
   mod_active = floor(slider(25)+0.5);
   set_mod_color(5);
   draw_shell(px,py,pw,PH,"5  Major Tom");
+  ui_par_btn(px + pw - 46, py + 4, 40, 16, mt_par_send, 72, "» LIM", 7021);
   m=mx(px,pw); ky=py+62; ks=56; ki=px+44;
   ui_knob(26,ki,      ky,KR,-40, 0,  -14,"THRS", 7001);
   ui_knob(27,ki+ks,   ky,KR, 1,  20, 2.6,"RATIO",7002);
@@ -4071,7 +4486,7 @@ function draw_panel_mt(px,py,pw)  local(ky,ks,ki,m,bx,by,bw,bh)
     mt_detect ? draw_hsegs(m,py+MBY0,MW,MBH,ui_mt_in_db, 11,"RMS")
               : draw_hsegs(m,py+MBY0,MW,MBH,ui_mt_in_db, 11,"PK");
     draw_hsegs_gr(m,py+MBY1,MW,MBH,ui_mt_act_db,12,"GR");
-    draw_hsegs(   m,py+MBY2,MW,MBH,ui_mt_out_db,13,"OUT");
+    draw_hsegs(   m,py+MBY2,MW,MBH,ui_mt_out_db,13, mt_par_send ? "SEND" : "OUT");
   ) : (
     mt_detect ? draw_hsegs_byp(m,py+MBY0,MW,MBH,"RMS")
               : draw_hsegs_byp(m,py+MBY0,MW,MBH,"PK");
@@ -4085,6 +4500,7 @@ function draw_panel_brown(px,py,pw)  local(ky1,ky2,ks,ki,m,bx,by,bw,bh,stripx,st
   mod_active = floor(slider(57)+0.5);
   set_mod_color(7);
   draw_shell(px,py,pw,BROWN_H,"6  Brown Guard");
+  ui_par_btn(px + pw - 46, py + 4, 40, 16, brn_par_send, 73, "» LIM", 8117);
   m=mx(px,pw); ky1=py+63; ky2=py+140; ks=72; ki=px+46;
   ui_knob(60,ki,    ky1,KR, -3,  8, 1.0,"SLOPE", 8101);
   ui_knob(61,ki+ks, ky1,KR, 0,150,  60,"AMT",   8102);
@@ -4105,7 +4521,7 @@ function draw_panel_brown(px,py,pw)  local(ky1,ky2,ks,ki,m,bx,by,bw,bh,stripx,st
   mod_active ? (
     draw_hsegs(   m+8,py+52, MW-8,MBH,ui_brown_in_db, 17,"IN");
     draw_hsegs_gr(m+8,py+95, MW-8,MBH,ui_brown_act_db,18,"TONE");
-    draw_hsegs(   m+8,py+138,MW-8,MBH,ui_brown_out_db,19,"OUT");
+    draw_hsegs(   m+8,py+138,MW-8,MBH,ui_brown_out_db,19, brn_par_send ? "SEND" : "OUT");
   ) : (
     draw_hsegs_byp(m+8,py+52, MW-8,MBH,"IN");
     draw_hsegs_byp(m+8,py+95, MW-8,MBH,"TONE");
@@ -4113,7 +4529,7 @@ function draw_panel_brown(px,py,pw)  local(ky1,ky2,ks,ki,m,bx,by,bw,bh,stripx,st
   );
 );
 
-function draw_panel_lim(px,py,pw)  local(ky,ks,ki,m,sat_x,sat_l,sat_w)
+function draw_panel_lim(px,py,pw)  local(ky,ks,ki,m,sat_x,sat_l,sat_w,par_any_active)
 (
   mod_active = floor(slider(34)+0.5);
   set_mod_color(6);
@@ -4129,6 +4545,10 @@ function draw_panel_lim(px,py,pw)  local(ky,ks,ki,m,sat_x,sat_l,sat_w)
   sat_l = ki+ks*4+KR;
   sat_x = sat_l + floor((m - sat_l - sat_w)*0.5);
   draw_sat_indicator(sat_x, py+24, sat_w, 76, slider(39)*0.01);
+  par_any_active = (c1175_par_send && floor(slider(13)+0.5)) || (la2_par_send && floor(slider(20)+0.5)) || (mt_par_send && floor(slider(25)+0.5)) || (brn_par_send && floor(slider(57)+0.5));
+  par_any_active ? (
+    ui_knob(70, ki+ks*5, ky, KR, -18, 6, -6, "PAR RT", 5007);
+  );
   mod_active ? (
     draw_hsegs(   m,py+MBY0,MW,MBH,ui_lim_in_db, 14,"IN");
     draw_hsegs_gr(m,py+MBY1,MW,MBH,ui_lim_act_db,15,"GR");
@@ -4137,6 +4557,22 @@ function draw_panel_lim(px,py,pw)  local(ky,ks,ki,m,sat_x,sat_l,sat_w)
     draw_hsegs_byp(m,py+MBY0,MW,MBH,"IN");
     draw_hsegs_byp(m,py+MBY1,MW,MBH,"GR");
     draw_hsegs_byp(m,py+MBY2,MW,MBH,"OUT");
+  );
+);
+
+function draw_mobile_panel(mid)
+(
+  mid == 0 ? (
+    (current_mask & 4)  ? ( CY>=in_y0 && CY<=in_y1 ? draw_panel_1175(PX,CY,PW);  CY+=PH+PGAP; ) : 0;
+  ) :
+  mid == 1 ? (
+    (current_mask & 8)  ? ( CY>=in_y0 && CY<=in_y1 ? draw_panel_la2(PX,CY,PW);   CY+=PH+PGAP; ) : 0;
+  ) :
+  mid == 2 ? (
+    (current_mask & 16) ? ( CY>=in_y0 && CY<=in_y1 ? draw_panel_mt(PX,CY,PW);    CY+=PH+PGAP; ) : 0;
+  ) :
+  mid == 3 ? (
+    (current_mask & 64) ? ( CY>=in_y0 && CY<=in_y1 ? draw_panel_brown(PX,CY,PW); CY+=BROWN_H+PGAP; ) : 0;
   );
 );
 
@@ -4186,12 +4622,15 @@ function draw_panel_output(px,py,pw)
 local(ky1,ky2,ks,ki,_tw,_th,oh,tx2,vx,vy,vh,bx,bw,mi,mg,sp,live_w,bbw,bbg,bby,pbw,krr,kyref,
       calc_tgt,ref_active,hover_apply,out_en,bx_y,bx_h,rstx,auto_tm,
       ax,aw,trim_db,trim_norm,trim_mid,trim_fill,trim_y,pre_db,post_db,live_tp_disp,cap_sec,
-      cap_kx,cap_ky,cap_kr,old_r,old_g,old_b,auto_apply,mode_y,mode_btn_w,mode_btn_h,man_x,auto_x)
+      cap_kx,cap_ky,cap_kr,old_r,old_g,old_b,auto_apply,auto_working,chain_changed,
+      mode_y,mode_btn_w,mode_btn_h,man_x,auto_x,del_x,del_y,del_w,del_h)
 (
   oh = PH + 210;   // scaled fixed output area
   out_en  = floor(out_enable+0.5);
   auto_tm = floor(slider(40)+0.5);   // 0=Off, 1=LUFS, 2=RMS, 3=L+R
   auto_apply = floor(slider(66)+0.5); // 0=MAN, 1=AUTO
+  auto_working = out_en && auto_tm > 0 && auto_apply == 1;
+  chain_changed = out_en && out_smart_capture_ready >= 0.5 && out_smart_capture_sig_valid >= 0.5 && abs(calc_out_chain_sig() - out_smart_capture_chain_sig) > 0.0001;
   cap_sec = floor(clamp(out_capture_seconds, 20, 90) + 0.5);
 
   // ── Shell ────────────────────────────────────────────────────────────────
@@ -4258,9 +4697,17 @@ local(ky1,ky2,ks,ki,_tw,_th,oh,tx2,vx,vy,vh,bx,bw,mi,mg,sp,live_w,bbw,bbg,bby,pb
 
   // ── Knobs Riga 1: manual Output — IN pre-auto · OUT finale · MaxTrm
   ui_knob_value_font=12; ui_knob_label_font=12;
-  out_en ? (mod_r=0.20; mod_g=0.54; mod_b=0.92) : (mod_r=0.34; mod_g=0.34; mod_b=0.36);
-  draw_output_row_band(px+5, ky1-38, tx2-px-10, 66, "MAN", 0.20,0.54,0.92);
+  out_en ? (auto_working ? (mod_r=0.22; mod_g=0.38; mod_b=0.58) : (mod_r=0.20; mod_g=0.54; mod_b=0.92)) : (mod_r=0.34; mod_g=0.34; mod_b=0.36);
+  draw_output_row_band(px+5, ky1-38, tx2-px-10, 66, "MAN", auto_working ? 0.24 : 0.20, auto_working ? 0.34 : 0.54, auto_working ? 0.46 : 0.92);
   out_en ? (
+    zp_setfont(1,"Arial",8,'b');
+    auto_working ? (
+      gfx_set(0.46,0.56,0.68,0.88);
+      zp_gx=px+8; zp_gy=ky1-18; zp_drawstr("TRIM");
+    ) : (
+      gfx_set(0.92,0.74,0.34,0.98);
+      zp_gx=px+8; zp_gy=ky1-18; zp_drawstr("ATTIVO");
+    );
     ui_knob(65, ki,      ky1, KR, -12,  12,   0, "IN",     9065);
     ui_knob(45, ki+ks,   ky1, KR, -12,  12,   0, "OUT",    9003);
     ui_knob(43, ki+ks*2, ky1, KR,   0,  12,   6, "MAXTRM", 9002);
@@ -4423,39 +4870,51 @@ local(ky1,ky2,ks,ki,_tw,_th,oh,tx2,vx,vy,vh,bx,bw,mi,mg,sp,live_w,bbw,bbg,bby,pb
 
   // ── Auto Trim A/B indicator ─────────────────────────────────────────────
   aw > 44 ? (
-    gfx_set(0.12,0.105,0.060,1); zp_rect(ax, bx_y, aw, bx_h);
-    gfx_set(0.70,0.58,0.32,0.42); zp_rect(ax, bx_y, aw, 1);
-    zp_setfont(1,"Arial",11,'b'); gfx_set(0.88,0.76,0.42,0.98);
+    auto_working ? gfx_set(0.12,0.105,0.060,1) : gfx_set(0.085,0.090,0.102,1);
+    zp_rect(ax, bx_y, aw, bx_h);
+    auto_working ? gfx_set(0.70,0.58,0.32,0.48) : gfx_set(0.32,0.36,0.42,0.40);
+    zp_rect(ax, bx_y, aw, 1);
+    zp_setfont(1,"Arial",11,'b');
+    auto_working ? gfx_set(0.88,0.76,0.42,0.98) : gfx_set(0.52,0.56,0.62,0.92);
     zp_gx=ax+6; zp_gy=bx_y+5; zp_drawstr("AUTO dB");
     trim_db = out_en ? ui_out_trim_db : 0;
     trim_norm = clamp(trim_db / max(0.1, out_trim_cap), -1, 1);
     trim_mid = ax + floor(aw*0.5);
-    trim_y = bx_y + 45;
+    trim_y = bx_y + 42;
     gfx_set(0.09,0.10,0.12,1); zp_rect(ax+6, trim_y, aw-12, 11);
-    gfx_set(0.50,0.42,0.26,1); zp_rect(trim_mid, trim_y-2, 1, 15);
+    auto_working ? gfx_set(0.50,0.42,0.26,1) : gfx_set(0.30,0.33,0.38,0.9);
+    zp_rect(trim_mid, trim_y-2, 1, 15);
     trim_fill = floor(abs(trim_norm) * (aw*0.5 - 8));
-    trim_db >= 0 ? gfx_set(0.20,0.72,0.34,0.90) : gfx_set(0.90,0.32,0.26,0.90);
+    auto_working ? (
+      trim_db >= 0 ? gfx_set(0.20,0.72,0.34,0.90) : gfx_set(0.90,0.32,0.26,0.90);
+    ) : (
+      gfx_set(0.34,0.38,0.44,0.55);
+    );
     trim_db >= 0 ? zp_rect(trim_mid, trim_y+2, trim_fill, 7)
                  : zp_rect(trim_mid-trim_fill, trim_y+2, trim_fill, 7);
     zp_setfont(1,"Arial",16,'b');
-    !out_en ? gfx_set(0.42,0.44,0.48,0.95) : trim_db >= 0 ? gfx_set(0.58,0.96,0.66,1) : gfx_set(1.0,0.58,0.50,1);
+    !out_en ? gfx_set(0.42,0.44,0.48,0.95) :
+    !auto_working ? gfx_set(0.54,0.58,0.64,0.92) :
+    trim_db >= 0 ? gfx_set(0.58,0.96,0.66,1) : gfx_set(1.0,0.58,0.50,1);
     !out_en ? strcpy(#_ot,"BYP") : auto_tm == 0 ? strcpy(#_ot,"MAN") : sprintf(#_ot,"%+.1f",trim_db);
     (gfx_measurestr(#_ot, _tw, _th); _tw /= zp_sc; _th /= zp_sc); zp_gx=ax+floor((aw-_tw)*0.5); zp_gy=bx_y+21; zp_drawstr(#_ot);
-    zp_setfont(1,"Arial",11); gfx_set(0.56,0.68,0.78,0.98);
+
+    // Letture picco dBFS ben spaziate sopra MODE (zero sovrapposizioni)
+    zp_setfont(1,"Arial",11); gfx_set(0.56,0.68,0.78,0.96);
     pre_db = out_en ? ui_out_pre_auto_dbfs : -100;
     post_db = out_en ? ui_out_peak_dbfs : -100;
-    zp_gx=ax+6; zp_gy=bx_y+68; auto_tm == 0 ? zp_drawstr("PRE") : zp_drawstr("NO A");
+    zp_gx=ax+6; zp_gy=bx_y+59; auto_tm == 0 ? zp_drawstr("PRE") : zp_drawstr("NO A");
     zp_setfont(1,"Arial",12,'b'); gfx_set(0.78,0.84,0.88,0.98);
-    sprintf(#_op,"%.1f",pre_db); (gfx_measurestr(#_op, _tw, _th); _tw /= zp_sc; _th /= zp_sc); zp_gx=ax+aw-_tw-8; zp_gy=bx_y+67; zp_drawstr(#_op);
-    zp_setfont(1,"Arial",11); gfx_set(0.56,0.68,0.78,0.98);
-    zp_gx=ax+6; zp_gy=bx_y+92; auto_tm == 0 ? zp_drawstr("OUT") : zp_drawstr("AUTO");
+    sprintf(#_op,"%.1f",pre_db); (gfx_measurestr(#_op, _tw, _th); _tw /= zp_sc; _th /= zp_sc); zp_gx=ax+aw-_tw-8; zp_gy=bx_y+58; zp_drawstr(#_op);
+    zp_setfont(1,"Arial",11); gfx_set(0.56,0.68,0.78,0.96);
+    zp_gx=ax+6; zp_gy=bx_y+77; auto_tm == 0 ? zp_drawstr("OUT") : zp_drawstr("AUTO");
     zp_setfont(1,"Arial",12,'b'); gfx_set(0.78,0.84,0.88,0.98);
-    sprintf(#_oa,"%.1f",post_db); (gfx_measurestr(#_oa, _tw, _th); _tw /= zp_sc; _th /= zp_sc); zp_gx=ax+aw-_tw-8; zp_gy=bx_y+91; zp_drawstr(#_oa);
-    zp_setfont(1,"Arial",10); gfx_set(0.46,0.58,0.68,0.92);
-    zp_gx=ax+6; zp_gy=bx_y+116; zp_drawstr("dBFS peak");
+    sprintf(#_oa,"%.1f",post_db); (gfx_measurestr(#_oa, _tw, _th); _tw /= zp_sc; _th /= zp_sc); zp_gx=ax+aw-_tw-8; zp_gy=bx_y+76; zp_drawstr(#_oa);
+    zp_setfont(1,"Arial",9); gfx_set(0.46,0.58,0.68,0.92);
+    zp_gx=ax+6; zp_gy=bx_y+95; zp_drawstr("dBFS peak");
 
-    // MAN/AUTO apply switch: target is selected above, this only applies or measures.
-    mode_y = bx_y + 134;
+    // MAN/AUTO apply switch: chiaramente distanziato da dBFS peak + stato esplicito sotto
+    mode_y = bx_y + 124;
     mode_btn_h = 16;
     mode_btn_w = max(34, floor((aw - 20) * 0.5));
     man_x = ax + 6;
@@ -4477,6 +4936,21 @@ local(ky1,ky2,ks,ki,_tw,_th,oh,tx2,vx,vy,vh,bx,bw,mi,mg,sp,live_w,bbw,bbg,bby,pb
     (gfx_measurestr("MAN", _tw, _th); _tw /= zp_sc; _th /= zp_sc); zp_gx=man_x+floor((mode_btn_w-_tw)*0.5); zp_gy=mode_y+floor((mode_btn_h-_th)*0.5); zp_drawstr("MAN");
     gfx_set(auto_apply == 1 && out_en ? 1 : 0.62, auto_apply == 1 && out_en ? 1 : 0.64, auto_apply == 1 && out_en ? 1 : 0.66, 1);
     (gfx_measurestr("AUTO", _tw, _th); _tw /= zp_sc; _th /= zp_sc); zp_gx=auto_x+floor((mode_btn_w-_tw)*0.5); zp_gy=mode_y+floor((mode_btn_h-_th)*0.5); zp_drawstr("AUTO");
+
+    // Riga di stato esplicita: dice chiaramente quale sistema sta lavorando
+    zp_setfont(1,"Arial",9,'b');
+    !out_en ? (
+      gfx_set(0.44,0.46,0.50,0.9); strcpy(#_amst, "OUT BYPASS");
+    ) : auto_tm == 0 ? (
+      gfx_set(0.78,0.68,0.40,0.95); strcpy(#_amst, "TARGET OFF (MAN)");
+    ) : auto_apply == 0 ? (
+      gfx_set(0.84,0.68,0.34,0.95); strcpy(#_amst, "AUTO FERMO (MAN)");
+    ) : (
+      gfx_set(0.38,0.88,0.96,0.98); strcpy(#_amst, "AUTO ATTIVO");
+    );
+    (gfx_measurestr(#_amst, _tw, _th); _tw /= zp_sc; _th /= zp_sc);
+    zp_gx = ax + floor((aw - _tw) * 0.5); zp_gy = mode_y + mode_btn_h + 6;
+    zp_drawstr(#_amst);
   );
 
   // ── Output Smart Capture / LOCK ──────────────────────────────────────────
@@ -4504,23 +4978,32 @@ local(ky1,ky2,ks,ki,_tw,_th,oh,tx2,vx,vy,vh,bx,bw,mi,mg,sp,live_w,bbw,bbg,bby,pb
       zp_setfont(1,"Arial",10); gfx_set(0.54,0.66,0.76,0.95);
       zp_gx=_scap_x+6; zp_gy=_scap_y+_scap_h-16; zp_drawstr("No Auto/Capture");
     ) : out_smart_capture_state < 1 ? (
-      gfx_set(0.12,0.105,0.060,1); zp_rect(_scap_x,_scap_y,_scap_w,_scap_h);
-      gfx_set(0.70,0.58,0.32,0.42); zp_rect(_scap_x,_scap_y,_scap_w,1); zp_rect(_scap_x,_scap_y+_scap_h-1,_scap_w,1);
+      auto_working ? gfx_set(0.12,0.105,0.060,1) : gfx_set(0.085,0.090,0.102,1);
+      zp_rect(_scap_x,_scap_y,_scap_w,_scap_h);
+      auto_working ? gfx_set(0.70,0.58,0.32,0.42) : gfx_set(0.32,0.36,0.42,0.38);
+      zp_rect(_scap_x,_scap_y,_scap_w,1); zp_rect(_scap_x,_scap_y+_scap_h-1,_scap_w,1);
       cap_kx=_scap_x+12; cap_ky=_scap_y+22; cap_kr=8;
       old_r=mod_r; old_g=mod_g; old_b=mod_b;
       mod_r=0.18; mod_g=0.56; mod_b=0.98;
       ui_capture_time_knob(1, cap_kx, cap_ky, cap_kr, 9016);
       mod_r=old_r; mod_g=old_g; mod_b=old_b;
-      zp_setfont(1,"Arial",11,'b'); gfx_set(0.88,0.76,0.42,0.98); zp_gx=_scap_x+25; zp_gy=_scap_y+4; zp_drawstr("CAPTURE");
-      zp_setfont(1,"Arial",19,'b'); gfx_set(0.58,0.96,0.66,1);
+      zp_setfont(1,"Arial",11,'b');
+      auto_working ? gfx_set(0.88,0.76,0.42,0.98) : gfx_set(0.56,0.60,0.66,0.95);
+      zp_gx=_scap_x+25; zp_gy=_scap_y+4; zp_drawstr("CAPTURE");
+      zp_setfont(1,"Arial",19,'b');
+      auto_working ? gfx_set(0.58,0.96,0.66,1) : gfx_set(0.52,0.58,0.64,0.9);
       sprintf(#_scap_val,"%+.1f",0.0); (gfx_measurestr(#_scap_val, _tw, _th); _tw /= zp_sc; _th /= zp_sc);
-      zp_gx=_scap_x+floor(_scap_w*0.28); zp_gy=_scap_y+22; zp_drawstr(#_scap_val);
+      zp_gx=_scap_x+floor(_scap_w*0.26); zp_gy=_scap_y+22; zp_drawstr(#_scap_val);
+      !auto_working ? (
+        zp_setfont(1,"Arial",9); gfx_set(0.66,0.60,0.42,0.92);
+        zp_gx=_scap_x+6; zp_gy=_scap_y+54; zp_drawstr("In pausa (modo MAN)");
+      );
       zp_setfont(1,"Arial",10); gfx_set(0.54,0.66,0.76,0.95);
       sprintf(#_capdur,"%ds pre-auto",cap_sec);
       zp_gx=_scap_x+6; zp_gy=_scap_y+_scap_h-16; zp_drawstr(#_capdur);
-      _cap_btn_w=min(50,max(34,_scap_w*0.28)); _cap_btn_h=18;
+      _cap_btn_w=min(46,max(34,_scap_w*0.26)); _cap_btn_h=18;
       _cap_btn_x=_scap_x+_scap_w-_cap_btn_w-6;
-      _cap_btn_y=_scap_y+floor(_scap_h*0.5)-floor(_cap_btn_h*0.5);
+      _cap_btn_y=_scap_y+24;
       out_en && hit(_cap_btn_x,_cap_btn_y,_cap_btn_w,_cap_btn_h) ? (ui_set_hover(9050); gfx_set(0.22,0.52,0.92,1); !ui_render_only && mouse_click ? prime_out_smart_capture();) : out_en ? gfx_set(0.16,0.36,0.72,1) : gfx_set(0.10,0.11,0.13,1);
       zp_rect(_cap_btn_x,_cap_btn_y,_cap_btn_w,_cap_btn_h);
       zp_setfont(1,"Arial",9,'b'); gfx_set(1,1,1,0.95); (gfx_measurestr("CAP", _tw, _th); _tw /= zp_sc; _th /= zp_sc);
@@ -4533,36 +5016,73 @@ local(ky1,ky2,ks,ki,_tw,_th,oh,tx2,vx,vy,vh,bx,bw,mi,mg,sp,live_w,bbw,bbg,bby,pb
       mod_r=0.18; mod_g=0.56; mod_b=0.98;
       ui_capture_time_knob(1, cap_kx, cap_ky, cap_kr, 9016);
       mod_r=old_r; mod_g=old_g; mod_b=old_b;
-      zp_setfont(1,"Arial",11,'b'); gfx_set(0.92,0.76,0.28,0.95); zp_gx=_scap_x+25; zp_gy=_scap_y+4; zp_drawstr("CAPTURING...");
+      zp_setfont(1,"Arial",10,'b'); gfx_set(0.92,0.76,0.28,0.95); zp_gx=_scap_x+25; zp_gy=_scap_y+5; zp_drawstr("CAPTURING...");
+      del_w=34; del_h=16; del_x=_scap_x+_scap_w-del_w-6; del_y=_scap_y+4;
+      out_en && hit(del_x,del_y,del_w,del_h) ? (ui_set_hover(9052); gfx_set(0.62,0.20,0.20,1); !ui_render_only && mouse_click ? reset_out_smart_capture();) : gfx_set(0.34,0.14,0.14,1);
+      zp_rect(del_x,del_y,del_w,del_h);
+      zp_setfont(1,"Arial",8,'b'); gfx_set(0.96,0.82,0.82,1); (gfx_measurestr("DEL", _tw, _th); _tw /= zp_sc; _th /= zp_sc);
+      zp_gx=del_x+floor((del_w-_tw)*0.5); zp_gy=del_y+floor((del_h-_th)*0.5); zp_drawstr("DEL");
       zp_setfont(1,"Arial",17,'b'); gfx_set(0.92,0.76,0.28,1);
       sprintf(#_scap_val,"%.0f%%",out_smart_capture_progress); (gfx_measurestr(#_scap_val, _tw, _th); _tw /= zp_sc; _th /= zp_sc);
-      zp_gx=_scap_x+floor((_scap_w-_tw)*0.5); zp_gy=_scap_y+24; zp_drawstr(#_scap_val);
+      zp_gx=_scap_x+floor((_scap_w-_tw)*0.5); zp_gy=_scap_y+30; zp_drawstr(#_scap_val);
       _prog_w=floor((_scap_w-12)*out_smart_capture_progress*0.01);
-      gfx_set(0.10,0.14,0.20,1); zp_rect(_scap_x+6,_scap_y+_scap_h-14,_scap_w-12,6);
-      gfx_set(0.92,0.76,0.28,1); zp_rect(_scap_x+6,_scap_y+_scap_h-14,_prog_w,6);
+      gfx_set(0.10,0.14,0.20,1); zp_rect(_scap_x+6,_scap_y+_scap_h-16,_scap_w-12,6);
+      gfx_set(0.92,0.76,0.28,1); zp_rect(_scap_x+6,_scap_y+_scap_h-16,_prog_w,6);
     ) : (
-      gfx_set(0.09,0.13,0.075,1); zp_rect(_scap_x,_scap_y,_scap_w,_scap_h);
-      gfx_set(0.70,0.58,0.32,0.35); zp_rect(_scap_x,_scap_y,_scap_w,1); zp_rect(_scap_x,_scap_y+_scap_h-1,_scap_w,1);
+      // LOCK pronto: congelato visivamente in MAN (mantiene campione in memoria), avviso CHAIN CHANGE se cambia la catena
+      chain_changed ? gfx_set(0.16,0.10,0.045,1) : auto_working ? gfx_set(0.09,0.13,0.075,1) : gfx_set(0.085,0.092,0.105,1);
+      zp_rect(_scap_x,_scap_y,_scap_w,_scap_h);
+      chain_changed ? gfx_set(0.96,0.58,0.16,0.85) : auto_working ? gfx_set(0.34,0.82,0.46,0.55) : gfx_set(0.38,0.42,0.48,0.50);
+      zp_rect(_scap_x,_scap_y,_scap_w,1); zp_rect(_scap_x,_scap_y+_scap_h-1,_scap_w,1);
       cap_kx=_scap_x+12; cap_ky=_scap_y+22; cap_kr=8;
       old_r=mod_r; old_g=mod_g; old_b=mod_b;
       mod_r=0.18; mod_g=0.56; mod_b=0.98;
       ui_capture_time_knob(1, cap_kx, cap_ky, cap_kr, 9016);
       mod_r=old_r; mod_g=old_g; mod_b=old_b;
-      zp_setfont(1,"Arial",11,'b'); gfx_set(0.34,0.90,0.48,0.95); zp_gx=_scap_x+25; zp_gy=_scap_y+4; zp_drawstr("LOCK");
-      zp_setfont(1,"Arial",19,'b'); out_smart_capture_trim_db>=0?gfx_set(0.58,0.96,0.66,1):gfx_set(1.0,0.58,0.50,1);
+      zp_setfont(1,"Arial",10,'b');
+      auto_working ? (
+        gfx_set(0.34,0.90,0.48,0.98); zp_gx=_scap_x+25; zp_gy=_scap_y+5; zp_drawstr("LOCK · ATTIVO");
+      ) : (
+        gfx_set(0.76,0.68,0.44,0.95); zp_gx=_scap_x+25; zp_gy=_scap_y+5; zp_drawstr("LOCK · FERMO");
+      );
+      zp_setfont(1,"Arial",19,'b');
+      !auto_working ? gfx_set(0.58,0.64,0.70,0.92) :
+      out_smart_capture_trim_db>=0 ? gfx_set(0.58,0.96,0.66,1) : gfx_set(1.0,0.58,0.50,1);
       sprintf(#_scap_val,"%+.1f",out_smart_capture_trim_db); (gfx_measurestr(#_scap_val, _tw, _th); _tw /= zp_sc; _th /= zp_sc);
-      zp_gx=_scap_x+floor(_scap_w*0.25); zp_gy=_scap_y+22; zp_drawstr(#_scap_val);
-      zp_setfont(1,"Arial",10); gfx_set(0.54,0.66,0.76,0.95); sprintf(#_scap_src,"src %.1f",out_smart_capture_rms_db);
-      zp_gx=_scap_x+6; zp_gy=_scap_y+_scap_h-16; zp_drawstr(#_scap_src);
-      _new_btn_w=38; _new_btn_h=16;
+      zp_gx=_scap_x+26; zp_gy=_scap_y+24; zp_drawstr(#_scap_val);
+
+      // Pulsanti NEW (ricattura subito) e DEL (cancella il campione catturato)
+      _new_btn_w=38; _new_btn_h=17;
       _new_btn_x=_scap_x+_scap_w-_new_btn_w-6;
-      _new_btn_y=_scap_y+floor(_scap_h*0.5)-floor(_new_btn_h*0.5);
-      out_en && hit(_new_btn_x,_new_btn_y,_new_btn_w,_new_btn_h) ? (ui_set_hover(9051); gfx_set(0.28,0.82,0.48,1); mouse_click ? out_smart_capture_confirm_time=time_precise();) : out_en ? gfx_set(0.18,0.62,0.38,1) : gfx_set(0.10,0.11,0.13,1);
-      out_en && mouse_cap&1 && hit(_new_btn_x,_new_btn_y,_new_btn_w,_new_btn_h) && out_smart_capture_confirm_time>0 && (time_precise()-out_smart_capture_confirm_time)>0.8 ? (reset_out_smart_capture(); out_smart_capture_confirm_time=0;);
-      !(mouse_cap&1) ? out_smart_capture_confirm_time=0;
+      _new_btn_y=_scap_y+22;
+      out_en && hit(_new_btn_x,_new_btn_y,_new_btn_w,_new_btn_h) ? (ui_set_hover(9051); gfx_set(0.24,0.68,0.46,1); !ui_render_only && mouse_click ? prime_out_smart_capture();) : out_en ? gfx_set(0.16,0.46,0.34,1) : gfx_set(0.10,0.11,0.13,1);
       zp_rect(_new_btn_x,_new_btn_y,_new_btn_w,_new_btn_h);
       zp_setfont(1,"Arial",8,'b'); gfx_set(1,1,1,0.95); (gfx_measurestr("NEW", _tw, _th); _tw /= zp_sc; _th /= zp_sc);
       zp_gx=_new_btn_x+floor((_new_btn_w-_tw)*0.5); zp_gy=_new_btn_y+floor((_new_btn_h-_th)*0.5); zp_drawstr("NEW");
+
+      del_w=38; del_h=17;
+      del_x=_new_btn_x;
+      del_y=_new_btn_y+_new_btn_h+4;
+      out_en && hit(del_x,del_y,del_w,del_h) ? (ui_set_hover(9052); gfx_set(0.68,0.22,0.22,1); !ui_render_only && mouse_click ? reset_out_smart_capture();) : out_en ? gfx_set(0.38,0.15,0.15,1) : gfx_set(0.10,0.11,0.13,1);
+      zp_rect(del_x,del_y,del_w,del_h);
+      zp_setfont(1,"Arial",8,'b'); gfx_set(0.98,0.84,0.84,0.96); (gfx_measurestr("DEL", _tw, _th); _tw /= zp_sc; _th /= zp_sc);
+      zp_gx=del_x+floor((del_w-_tw)*0.5); zp_gy=del_y+floor((del_h-_th)*0.5); zp_drawstr("DEL");
+
+      // Avviso CHAIN CHANGE oppure stato pausa MAN
+      chain_changed ? (
+        hit(_scap_x+6, _scap_y+66, _scap_w-12, 18) ? ui_set_hover(9053);
+        gfx_set(0.42,0.22,0.05,0.96); zp_rect(_scap_x+6, _scap_y+66, _scap_w-12, 18);
+        gfx_set(0.98,0.62,0.18,0.95); zp_rect(_scap_x+6, _scap_y+66, _scap_w-12, 1); zp_rect(_scap_x+6, _scap_y+83, _scap_w-12, 1);
+        zp_setfont(1,"Arial",9,'b'); gfx_set(1.0,0.84,0.44,1);
+        (gfx_measurestr("CHAIN CHANGE", _tw, _th); _tw /= zp_sc; _th /= zp_sc);
+        zp_gx=_scap_x+floor((_scap_w-_tw)*0.5); zp_gy=_scap_y+66+floor((18-_th)*0.5); zp_drawstr("CHAIN CHANGE");
+      ) : !auto_working ? (
+        zp_setfont(1,"Arial",9); gfx_set(0.72,0.66,0.46,0.92);
+        zp_gx=_scap_x+6; zp_gy=_scap_y+68; zp_drawstr("In pausa (modo MAN)");
+      );
+
+      zp_setfont(1,"Arial",10); gfx_set(0.54,0.66,0.76,0.95); sprintf(#_scap_src,"src %.1f dB",out_smart_capture_rms_db);
+      zp_gx=_scap_x+6; zp_gy=_scap_y+_scap_h-16; zp_drawstr(#_scap_src);
     );
   );
 
@@ -4660,6 +5180,14 @@ local(tip_y)
   ui_hover_id==101 ? strcpy(#_tip_msg,"GUI: vista grafica pannelli modulo con knob interattivi e meter") :
   ui_hover_id==102 ? strcpy(#_tip_msg,"JSFX: vista host Reaper - pannello Output sempre visibile in fondo") :
   ui_hover_id==103 ? strcpy(#_tip_msg,"DBG: overlay diagnostica DSP - valori interni della catena") :
+  ui_hover_id==131 ? strcpy(#_tip_msg,"TUTTI OFF: spegne EXP/1175/LA2/MT/BRN/LIM in un clic lasciando IN e OUT intatti") :
+  ui_hover_id==132 ? strcpy(#_tip_msg,"SOLO ATTIVI / MOSTRA TUTTI: mostra solo i pannelli dei moduli accesi (stile ZP BUS Chain) oppure tutti gli 8 pannelli") :
+  ui_hover_id==135 ? strcpy(#_tip_msg,"ORD: cambia l'ordine in linea di 1175/LA2/MT/BRN (CLS: 1175-LA2-MT-BRN | SMTH: LA2-1175-MT-BRN | TONE: MT-BRN-1175-LA2 | DNS: 1175-MT-LA2-BRN | BRN: BRN-1175-LA2-MT)") :
+  ui_hover_id==5007 ? strcpy(#_tip_msg,"PAR RT: livello del bus di ritorno parallelo (» LIM) sommato prima del Limiter (-18..+6 dB)") :
+  ui_hover_id==5011 ? strcpy(#_tip_msg,"» LIM (1175): acceso = 1175 in parallelo verso il bus pre-Limiter (PAR RT); spento = in linea (serie)") :
+  ui_hover_id==6011 ? strcpy(#_tip_msg,"» LIM (LA2): acceso = LA2 in parallelo verso il bus pre-Limiter (PAR RT); spento = in linea (serie)") :
+  ui_hover_id==7021 ? strcpy(#_tip_msg,"» LIM (Major Tom): acceso = Major Tom in parallelo verso il bus pre-Limiter (PAR RT); spento = in linea (serie)") :
+  ui_hover_id==8117 ? strcpy(#_tip_msg,"» LIM (Brown): acceso = Brown Guard in parallelo verso il bus pre-Limiter (PAR RT); spento = in linea (serie)") :
   ui_hover_id==271 ? strcpy(#_tip_msg,"NAT Natural: preset voiceover naturale bilanciato, compressione moderata") :
   ui_hover_id==272 ? strcpy(#_tip_msg,"BRD Broadcast: preset broadcast, compressione piu' aggressiva e uniforme") :
   ui_hover_id==273 ? strcpy(#_tip_msg,"DNS Dense: preset denso ad alta compressione, adatto per podcast intenso") :
@@ -4725,6 +5253,9 @@ local(tip_y)
   ui_hover_id==8003 ? strcpy(#_tip_msg,"Rel: rilascio limiter in millisecondi") :
   ui_hover_id==8004 ? strcpy(#_tip_msg,"PreG: pre-gain prima del limiter, utile per saturare dolcemente") :
   ui_hover_id==8005 ? strcpy(#_tip_msg,"SAT: saturazione soft, aggiunge armoniche calde al controllo picchi della voce") :
+  ui_hover_id==8010 ? strcpy(#_tip_msg,"ATT SYNC OFF (attivo con >= 2 compressori accesi, indipendente dal Limiter): ogni compressore mantiene il proprio tempo di attacco nativo") :
+  ui_hover_id==8011 ? strcpy(#_tip_msg,"ATT SYNC FAST (attivo con >= 2 compressori accesi, indipendente dal Limiter): allinea l'attacco di 1175/LA2/MT al piu' veloce (attacco 1175 o 0.5 ms) eliminando gli scalini sulle consonanti") :
+  ui_hover_id==8012 ? strcpy(#_tip_msg,"ATT SYNC SOFT (attivo con >= 2 compressori accesi, indipendente dal Limiter): allinea l'attacco di 1175/LA2/MT a 5 ms comuni; lascia un tocco di consonante e comprime all'unisono senza scalini") :
   ui_hover_id==8101 ? strcpy(#_tip_msg,"Slope: bilanciere tonale -3..8 dB/oct; sotto zero bright estremo, sopra 1 scurisce con medie protette") :
   ui_hover_id==8102 ? strcpy(#_tip_msg,"AMT: scala il Brown dinamico; con DIN acceso scala anche i punti Slope Map") :
   ui_hover_id==8103 ? strcpy(#_tip_msg,"Atk: attacco/reazione del Brown Guard in millisecondi") :
@@ -4742,11 +5273,13 @@ local(tip_y)
   ui_hover_id==8123 ? strcpy(#_tip_msg,"HIGH: numero=freq+EQ punto; barra DYN=correzione dinamica (+ verde / - rosso); DIN ON scala il punto con AMT") :
   ui_hover_id==9001 ? strcpy(#_tip_msg,"LUFS: target LUFS integrati; attivo solo se Auto Trim = LUFS, click sul knob grigio seleziona LUFS") :
   ui_hover_id==9050 ? strcpy(#_tip_msg,"Output Smart Capture: cattura pre-auto con durata 20-90s e blocca il trim finale; i preset ricalcolano senza nuova cattura") :
-  ui_hover_id==9051 ? strcpy(#_tip_msg,"NEW: tieni premuto 0.8s per cancellare il Lock e fare una nuova cattura") :
+  ui_hover_id==9051 ? strcpy(#_tip_msg,"NEW: avvia subito una nuova cattura pre-auto aggiornando il LOCK") :
+  ui_hover_id==9052 ? strcpy(#_tip_msg,"DEL: cancella il campione catturato in LOCK (o annulla la cattura in corso) senza toccare gli altri parametri") :
+  ui_hover_id==9053 ? strcpy(#_tip_msg,"CHAIN CHANGE: la catena a monte e' cambiata dopo la cattura; il campione in LOCK potrebbe non corrispondere piu'. Premi NEW per ricatturare o DEL per cancellare.") :
   ui_hover_id==9002 ? strcpy(#_tip_msg,"MaxTrm: tetto della correzione automatica in dB; attivo solo con OUT acceso") :
   ui_hover_id==9003 ? strcpy(#_tip_msg,"Gain Out: make-up finale dopo Auto dB/Capture e prima del Final Limiter; attivo solo con OUT acceso") :
   ui_hover_id==9065 ? strcpy(#_tip_msg,"Gain In Output: trim manuale pre Auto dB/Capture, bypassato quando OUT e' spento") :
-  ui_hover_id==9066 ? strcpy(#_tip_msg,"MAN: mostra la correzione richiesta senza applicarla. AUTO: applica automaticamente la correzione verso il target.") :
+  ui_hover_id==9066 ? strcpy(#_tip_msg,"MAN: AUTO e LOCK restano congelati/in pausa (il campione resta in memoria ma non viene applicato). AUTO: applica automaticamente la correzione verso il target.") :
   ui_hover_id==9016 ? strcpy(#_tip_msg,"CapSec: durata della cattura di questo box, 20-90 secondi; Input e Output sono indipendenti") :
   ui_hover_id==9004 ? strcpy(#_tip_msg,"RMS: target RMS per l'auto-trim; attivo solo se Auto Trim = RMS, click sul knob grigio seleziona RMS") :
   ui_hover_id==9005 ? strcpy(#_tip_msg,"Speed: velocita' dell'auto-trim in secondi; ora lavora piu' lentamente, piu' basso = piu' rapido") :
@@ -4883,6 +5416,8 @@ gfx_set(0.07,0.07,0.08,1); zp_rect(0,0,zp_vw,zp_vh);
 
 btn_down    = mouse_cap & 1;
 mouse_click = btn_down && !ui_prev_mouse_down;
+rbtn_down    = mouse_cap & 2;
+mouse_rclick = rbtn_down && !ui_prev_rmouse_down;
 fine_tune   = (mouse_cap & 8) ? 0.08 : 1.0;
 !btn_down ? knob_active_sl = 0;
 ui_hover_id = 0;
@@ -4892,7 +5427,7 @@ gfx_view_i = floor(gfx_view+0.5);
 apply_host_slider_visibility(gfx_view_i);
 refresh_auto_mono_state();
 
-out_vis = (floor(slider(53)+0.5) & 128) ? 1 : 0;
+out_vis = (ui_work_preset == 0) ? 1 : (floor(slider(56)+0.5) > 0 ? 1 : 0);
 OUT_H = out_vis ? (PH + 210) : 0;
 PW = 770;
 max_scroll_x = max(0, PW + 20 - zp_vw);
@@ -4928,21 +5463,15 @@ zp_bus_read();
 zp_bus_master_conn==2 && zp_bus_probe_conn==2 ? gfx_set(0.30,0.92,0.58,1) : zp_bus_master_conn>0 && zp_bus_probe_conn>0 ? gfx_set(1.0,0.72,0.20,1) : gfx_set(1.0,0.34,0.28,1);
 zp_circle(286,HDR_Y+20,5,1); zp_setfont(1,"Arial",9,'b'); zp_gx=296; zp_gy=HDR_Y+14; zp_drawstr("ZP");
 zp_setfont(1,"Arial",12); gfx_set(0.46,0.60,0.76,1);
-zp_gx=16; zp_gy=HDR_Y+38; zp_drawstr("Voice Leveler | v4.1.5 · latocardioide.it · dubbertools.com");
-// Module status indicators (colored by active/inactive state)
+zp_gx=16; zp_gy=HDR_Y+38; zp_drawstr("Voice Leveler | v4.2.0 · latocardioide.it · dubbertools.com");
+// Module status indicators (colored by active/inactive state, in ordine di routing ORD)
 zp_setfont(1,"Arial",13);
 zp_gx=16; zp_gy=HDR_Y+58;
 floor(slider(2) +0.5) ? gfx_set(0.30,0.62,0.92,1) : gfx_set(0.34,0.48,0.62,1); zp_drawstr("IN ");
 gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
 floor(slider(6) +0.5) ? gfx_set(0.52,0.36,0.90,1) : gfx_set(0.34,0.48,0.62,1); zp_drawstr("EXP ");
 gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
-floor(slider(13)+0.5) ? gfx_set(0.76,0.26,0.86,1) : gfx_set(0.34,0.48,0.62,1); zp_drawstr("1175 ");
-gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
-floor(slider(20)+0.5) ? gfx_set(0.90,0.22,0.64,1) : gfx_set(0.34,0.48,0.62,1); zp_drawstr("LA2 ");
-gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
-floor(slider(25)+0.5) ? gfx_set(0.92,0.24,0.28,1) : gfx_set(0.34,0.48,0.62,1); zp_drawstr("MT ");
-gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
-floor(slider(57)+0.5) ? gfx_set(0.18,0.78,0.68,1) : gfx_set(0.34,0.48,0.62,1); zp_drawstr("BRN ");
+draw_flow_mobile_chain();
 gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
 floor(slider(34)+0.5) ? gfx_set(0.88,0.16,0.22,1) : gfx_set(0.34,0.48,0.62,1); zp_drawstr("LIM");
 // Preset recall buttons: kept away from module ON/OFF buttons.
@@ -4957,18 +5486,21 @@ ui_profile_button(4,HPROF_X+(HPROF_W+HPROF_G)*3,HPROF_Y,HPROF_W,20,"WRM",274);
 ui_profile_button(5,HPROF_X+(HPROF_W+HPROF_G)*4,HPROF_Y,HPROF_W,20,"MCH",275);
 ui_profile_button(6,HPROF_X+(HPROF_W+HPROF_G)*5,HPROF_Y,HPROF_W,20,"FLT",276);
 
-// ── Operational buttons right (8 columns, right-anchored) ───
+// ── Operational buttons right (8 columns, right-anchored, stile BUS Chain) ───
 HBTN_W=39; HBTN_G=4;
-HBTN_X = PX + PW - (HBTN_W*8 + HBTN_G*7);  // ancorato al bordo destro fisso del panel
+HBTN_BLOCK_W = HBTN_W*8 + HBTN_G*7;
+HBTN_X = PX + PW - HBTN_BLOCK_W;  // ancorato al bordo destro fisso del panel
 RY1=HDR_Y+7;
 RY2=HDR_Y+33;
 RY3=HDR_Y+61;
+RY4=HDR_Y+89;
 // Row labels (left of button columns)
 zp_setfont(1,"Arial",12); gfx_set(0.46,0.60,0.76,1);
 zp_gx=HBTN_X-54; zp_gy=RY1+3; zp_drawstr("ON/OFF");
-zp_gx=HBTN_X-54; zp_gy=RY2+1; zp_drawstr("View");
-zp_gx=HBTN_X-54; zp_gy=RY3+3; zp_drawstr("Mode");
-// Row 1: Module ON/OFF  (colore = colore del modulo)
+zp_gx=HBTN_X-54; zp_gy=RY2+3; zp_drawstr("Vista");
+zp_gx=HBTN_X-54; zp_gy=RY3+3; zp_drawstr("AttSync");
+zp_gx=HBTN_X-54; zp_gy=RY4+3; zp_drawstr("Mode");
+// Row 1: Module ON/OFF (click = on/off + mostra/nascondi in SOLO ATTIVI; tasto destro = SOLO modulo)
 ui_mod_on(2,  HBTN_X+(HBTN_W+HBTN_G)*0,RY1,HBTN_W,20,"IN",  211, 0.26,0.55,0.94);
 ui_mod_on(6,  HBTN_X+(HBTN_W+HBTN_G)*1,RY1,HBTN_W,20,"EXP", 212, 0.52,0.34,0.90);
 ui_mod_on(13, HBTN_X+(HBTN_W+HBTN_G)*2,RY1,HBTN_W,20,"1175",213, 0.76,0.26,0.86);
@@ -4977,20 +5509,16 @@ ui_mod_on(25, HBTN_X+(HBTN_W+HBTN_G)*4,RY1,HBTN_W,20,"MT",  215, 0.92,0.24,0.28)
 ui_mod_on(57, HBTN_X+(HBTN_W+HBTN_G)*5,RY1,HBTN_W,20,"BRN", 218, 0.18,0.78,0.68);
 ui_mod_on(34, HBTN_X+(HBTN_W+HBTN_G)*6,RY1,HBTN_W,20,"LIM", 216, 0.88,0.16,0.22);
 ui_mod_on(56, HBTN_X+(HBTN_W+HBTN_G)*7,RY1,HBTN_W,20,"OUT", 217, 0.20,0.54,0.92);
-// Row 2: I/O visibility (colore = colore del modulo, tono ridotto)
-ui_io_btn(1,  HBTN_X+(HBTN_W+HBTN_G)*0,RY2,HBTN_W,16,"1-IN",  221, 0.26,0.55,0.94);
-ui_io_btn(2,  HBTN_X+(HBTN_W+HBTN_G)*1,RY2,HBTN_W,16,"2-EXP", 222, 0.52,0.34,0.90);
-ui_io_btn(4,  HBTN_X+(HBTN_W+HBTN_G)*2,RY2,HBTN_W,16,"3-1175",223, 0.76,0.26,0.86);
-ui_io_btn(8,  HBTN_X+(HBTN_W+HBTN_G)*3,RY2,HBTN_W,16,"4-LA2", 224, 0.90,0.22,0.64);
-ui_io_btn(16, HBTN_X+(HBTN_W+HBTN_G)*4,RY2,HBTN_W,16,"5-MT",  225, 0.92,0.24,0.28);
-ui_io_btn(64, HBTN_X+(HBTN_W+HBTN_G)*5,RY2,HBTN_W,16,"6-BRN", 228, 0.18,0.78,0.68);
-ui_io_btn(32, HBTN_X+(HBTN_W+HBTN_G)*6,RY2,HBTN_W,16,"7-LIM", 226, 0.88,0.16,0.22);
-ui_io_btn(128,HBTN_X+(HBTN_W+HBTN_G)*7,RY2,HBTN_W,16,"8-OUT", 227, 0.20,0.54,0.92);
-// Row 3: Nav tabs (DBG + GUI + JSFX)
-TNAV_W = floor((HBTN_W*8 + HBTN_G*7 - 48 - 6) / 2);
-ui_dbg_btn(HBTN_X, RY3, 44, 20, 103);
-ui_tab_button(52,0,HBTN_X+47,             RY3,TNAV_W,20,"GUI", 0.18,0.45,0.90,101);
-ui_tab_button(52,1,HBTN_X+47+TNAV_W+4,   RY3,TNAV_W,20,"JSFX",0.18,0.45,0.90,102);
+// Row 2: SOLO ATTIVI / TUTTI OFF / ORD (al posto degli 8 vecchi pulsanti View)
+draw_work_buttons(HBTN_X, RY2, HBTN_BLOCK_W, 20);
+// Row 3: Compressor Attack Sync (attivo con >= 2 compressori accesi, indipendente dal Limiter)
+draw_att_sync_bar(HBTN_X, RY3, HBTN_BLOCK_W, 20, 67);
+// Row 4: Nav tabs (DBG + GUI + JSFX + ?)
+TNAV_W = floor((HBTN_BLOCK_W - 44 - 22 - 12) / 2);
+ui_dbg_btn(HBTN_X,                      RY4, 44,     20, 103);
+ui_tab_button(52,0,HBTN_X+48,           RY4, TNAV_W, 20, "GUI",  0.18,0.45,0.90, 101);
+ui_tab_button(52,1,HBTN_X+48+TNAV_W+4,  RY4, TNAV_W, 20, "JSFX", 0.18,0.45,0.90, 102);
+ui_help_btn(HBTN_X+HBTN_BLOCK_W-22,     RY4, 22,     20, 100);
 
 // ──────────────────── CONTENT + PANELS ─────────────────────
 CONT_Y0 = HDR_Y + HDR_H + 4;
@@ -4998,15 +5526,19 @@ CONT_Y1 = zp_vh - OUT_H - 4 - TIP_H;
 CONT_H  = max(40, CONT_Y1 - CONT_Y0);
 PGAP = 4;
 
-mask_i = floor(slider(53)+0.5);
+par_any_ui = (c1175_par_send && floor(slider(13)+0.5)) || (la2_par_send && floor(slider(20)+0.5)) || (mt_par_send && floor(slider(25)+0.5)) || (brn_par_send && floor(slider(57)+0.5));
+current_mask = ui_work_preset == 0
+  ? (1 | 2 | 4 | 8 | 16 | 32 | 64)
+  : ((floor(slider(2)+0.5)>0?1:0) | (floor(slider(6)+0.5)>0?2:0) | (floor(slider(13)+0.5)>0?4:0) | (floor(slider(20)+0.5)>0?8:0) | (floor(slider(25)+0.5)>0?16:0) | (floor(slider(57)+0.5)>0?64:0) | ((floor(slider(34)+0.5)>0 || par_any_ui)?32:0));
+
 tot_h = 0;
-(mask_i & 1)  ? tot_h += PH + PGAP;
-(mask_i & 2)  ? tot_h += PH + PGAP;
-(mask_i & 4)  ? tot_h += PH + PGAP;
-(mask_i & 8)  ? tot_h += PH + PGAP;
-(mask_i & 16) ? tot_h += PH + PGAP;
-(mask_i & 64) ? tot_h += BROWN_H + PGAP;
-(mask_i & 32) ? tot_h += PH + PGAP;
+(current_mask & 1)  ? tot_h += PH + PGAP;
+(current_mask & 2)  ? tot_h += PH + PGAP;
+(current_mask & 4)  ? tot_h += PH + PGAP;
+(current_mask & 8)  ? tot_h += PH + PGAP;
+(current_mask & 16) ? tot_h += PH + PGAP;
+(current_mask & 64) ? tot_h += BROWN_H + PGAP;
+(current_mask & 32) ? tot_h += PH + PGAP;
 max_scroll = max(0, tot_h - CONT_H);
 
 in_cont = hit(PX, CONT_Y0, PW, CONT_H);
@@ -5016,13 +5548,28 @@ last_mouse_wheel = mouse_wheel;
 
 CY = CONT_Y0 - ui_scroll_y;
 in_y0 = CONT_Y0 - BROWN_H; in_y1 = CONT_Y1 + BROWN_H;
-(mask_i & 1)  ? ( CY>=in_y0 && CY<=in_y1 ? draw_panel_input(PX,CY,PW); CY+=PH+PGAP; ) : 0;
-(mask_i & 2)  ? ( CY>=in_y0 && CY<=in_y1 ? draw_panel_gate(PX,CY,PW);  CY+=PH+PGAP; ) : 0;
-(mask_i & 4)  ? ( CY>=in_y0 && CY<=in_y1 ? draw_panel_1175(PX,CY,PW);  CY+=PH+PGAP; ) : 0;
-(mask_i & 8)  ? ( CY>=in_y0 && CY<=in_y1 ? draw_panel_la2(PX,CY,PW);   CY+=PH+PGAP; ) : 0;
-(mask_i & 16) ? ( CY>=in_y0 && CY<=in_y1 ? draw_panel_mt(PX,CY,PW);    CY+=PH+PGAP; ) : 0;
-(mask_i & 64) ? ( CY>=in_y0 && CY<=in_y1 ? draw_panel_brown(PX,CY,PW); CY+=BROWN_H+PGAP; ) : 0;
-(mask_i & 32) ? ( CY>=in_y0 && CY<=in_y1 ? draw_panel_lim(PX,CY,PW);   CY+=PH+PGAP; ) : 0;
+(current_mask & 1)  ? ( CY>=in_y0 && CY<=in_y1 ? draw_panel_input(PX,CY,PW); CY+=PH+PGAP; ) : 0;
+(current_mask & 2)  ? ( CY>=in_y0 && CY<=in_y1 ? draw_panel_gate(PX,CY,PW);  CY+=PH+PGAP; ) : 0;
+route_order == 0 ? (
+  draw_mobile_panel(0); draw_mobile_panel(1); draw_mobile_panel(2); draw_mobile_panel(3);
+) : route_order == 1 ? (
+  draw_mobile_panel(1); draw_mobile_panel(0); draw_mobile_panel(2); draw_mobile_panel(3);
+) : route_order == 2 ? (
+  draw_mobile_panel(2); draw_mobile_panel(3); draw_mobile_panel(0); draw_mobile_panel(1);
+) : route_order == 3 ? (
+  draw_mobile_panel(0); draw_mobile_panel(2); draw_mobile_panel(1); draw_mobile_panel(3);
+) : (
+  draw_mobile_panel(3); draw_mobile_panel(0); draw_mobile_panel(1); draw_mobile_panel(2);
+);
+(current_mask & 32) ? ( CY>=in_y0 && CY<=in_y1 ? draw_panel_lim(PX,CY,PW);   CY+=PH+PGAP; ) : 0;
+
+tot_h == 0 ? (
+  gfx_set(0.10,0.11,0.14,1); zp_rect(PX, CONT_Y0, PW, 38);
+  gfx_set(0.22,0.28,0.36,1); zp_rect(PX, CONT_Y0, PW, 1); zp_rect(PX, CONT_Y0+37, PW, 1);
+  zp_setfont(1,"Arial",12); gfx_set(0.66,0.74,0.84,1);
+  strcpy(#_empt, ui_lang == 1 ? "No active modules — click a module above to enable it  |  Right-click = SOLO" : "Nessun modulo attivo — clicca un modulo sopra per accenderlo  |  Tasto destro = SOLO");
+  zp_gx = PX + 16; zp_gy = CONT_Y0 + 12; zp_drawstr(#_empt);
+);
 
 max_scroll > 0 ? (
   SBX=zp_vw-6; SBY=CONT_Y0; SBH=CONT_H;
@@ -5044,21 +5591,17 @@ gfx_set(0.18,0.20,0.24,1); zp_rect(0,HDR_H+HDR_Y+2,zp_vw,1);
 
 zp_setfont(1,"Arial",19,'b'); gfx_set(0.94,0.96,0.98,1);
 zp_gx=16; zp_gy=HDR_Y+10; zp_drawstr("VOICEOVER UNIFIED CHAIN ZP");
+zp_bus_master_conn==2 && zp_bus_probe_conn==2 ? gfx_set(0.30,0.92,0.58,1) : zp_bus_master_conn>0 && zp_bus_probe_conn>0 ? gfx_set(1.0,0.72,0.20,1) : gfx_set(1.0,0.34,0.28,1);
+zp_circle(286,HDR_Y+20,5,1); zp_setfont(1,"Arial",9,'b'); zp_gx=296; zp_gy=HDR_Y+14; zp_drawstr("ZP");
 zp_setfont(1,"Arial",12); gfx_set(0.46,0.60,0.76,1);
-zp_gx=16; zp_gy=HDR_Y+38; zp_drawstr("Voice Leveler | v4.1.5 · latocardioide.it · dubbertools.com");
+zp_gx=16; zp_gy=HDR_Y+38; zp_drawstr("Voice Leveler | v4.2.0 · latocardioide.it · dubbertools.com");
 zp_setfont(1,"Arial",13);
 zp_gx=16; zp_gy=HDR_Y+58;
 floor(slider(2) +0.5) ? gfx_set(0.30,0.62,0.92,1) : gfx_set(0.34,0.48,0.62,1); zp_drawstr("IN ");
 gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
 floor(slider(6) +0.5) ? gfx_set(0.52,0.36,0.90,1) : gfx_set(0.34,0.48,0.62,1); zp_drawstr("EXP ");
 gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
-floor(slider(13)+0.5) ? gfx_set(0.76,0.26,0.86,1) : gfx_set(0.34,0.48,0.62,1); zp_drawstr("1175 ");
-gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
-floor(slider(20)+0.5) ? gfx_set(0.90,0.22,0.64,1) : gfx_set(0.34,0.48,0.62,1); zp_drawstr("LA2 ");
-gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
-floor(slider(25)+0.5) ? gfx_set(0.92,0.24,0.28,1) : gfx_set(0.34,0.48,0.62,1); zp_drawstr("MT ");
-gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
-floor(slider(57)+0.5) ? gfx_set(0.18,0.78,0.68,1) : gfx_set(0.34,0.48,0.62,1); zp_drawstr("BRN ");
+draw_flow_mobile_chain();
 gfx_set(0.30,0.42,0.56,1); zp_drawstr("• ");
 floor(slider(34)+0.5) ? gfx_set(0.88,0.16,0.22,1) : gfx_set(0.34,0.48,0.62,1); zp_drawstr("LIM");
 zp_setfont(1,"Arial",13); gfx_set(0.42,0.72,0.34,0.95);
@@ -5073,8 +5616,9 @@ ui_profile_button(6,HPROF_X+(HPROF_W+HPROF_G)*5,HPROF_Y,HPROF_W,20,"FLT",276);
 
 zp_setfont(1,"Arial",12); gfx_set(0.46,0.60,0.76,1);
 zp_gx=HBTN_X-54; zp_gy=RY1+3; zp_drawstr("ON/OFF");
-zp_gx=HBTN_X-54; zp_gy=RY2+1; zp_drawstr("View");
-zp_gx=HBTN_X-54; zp_gy=RY3+3; zp_drawstr("Mode");
+zp_gx=HBTN_X-54; zp_gy=RY2+3; zp_drawstr("Vista");
+zp_gx=HBTN_X-54; zp_gy=RY3+3; zp_drawstr("AttSync");
+zp_gx=HBTN_X-54; zp_gy=RY4+3; zp_drawstr("Mode");
 ui_mod_on(2,  HBTN_X+(HBTN_W+HBTN_G)*0,RY1,HBTN_W,20,"IN",  211, 0.26,0.55,0.94);
 ui_mod_on(6,  HBTN_X+(HBTN_W+HBTN_G)*1,RY1,HBTN_W,20,"EXP", 212, 0.52,0.34,0.90);
 ui_mod_on(13, HBTN_X+(HBTN_W+HBTN_G)*2,RY1,HBTN_W,20,"1175",213, 0.76,0.26,0.86);
@@ -5083,18 +5627,12 @@ ui_mod_on(25, HBTN_X+(HBTN_W+HBTN_G)*4,RY1,HBTN_W,20,"MT",  215, 0.92,0.24,0.28)
 ui_mod_on(57, HBTN_X+(HBTN_W+HBTN_G)*5,RY1,HBTN_W,20,"BRN", 218, 0.18,0.78,0.68);
 ui_mod_on(34, HBTN_X+(HBTN_W+HBTN_G)*6,RY1,HBTN_W,20,"LIM", 216, 0.88,0.16,0.22);
 ui_mod_on(56, HBTN_X+(HBTN_W+HBTN_G)*7,RY1,HBTN_W,20,"OUT", 217, 0.20,0.54,0.92);
-ui_io_btn(1,  HBTN_X+(HBTN_W+HBTN_G)*0,RY2,HBTN_W,16,"1-IN",  221, 0.26,0.55,0.94);
-ui_io_btn(2,  HBTN_X+(HBTN_W+HBTN_G)*1,RY2,HBTN_W,16,"2-EXP", 222, 0.52,0.34,0.90);
-ui_io_btn(4,  HBTN_X+(HBTN_W+HBTN_G)*2,RY2,HBTN_W,16,"3-1175",223, 0.76,0.26,0.86);
-ui_io_btn(8,  HBTN_X+(HBTN_W+HBTN_G)*3,RY2,HBTN_W,16,"4-LA2", 224, 0.90,0.22,0.64);
-ui_io_btn(16, HBTN_X+(HBTN_W+HBTN_G)*4,RY2,HBTN_W,16,"5-MT",  225, 0.92,0.24,0.28);
-ui_io_btn(64, HBTN_X+(HBTN_W+HBTN_G)*5,RY2,HBTN_W,16,"6-BRN", 228, 0.18,0.78,0.68);
-ui_io_btn(32, HBTN_X+(HBTN_W+HBTN_G)*6,RY2,HBTN_W,16,"7-LIM", 226, 0.88,0.16,0.22);
-ui_io_btn(128,HBTN_X+(HBTN_W+HBTN_G)*7,RY2,HBTN_W,16,"8-OUT", 227, 0.20,0.54,0.92);
-ui_dbg_btn(HBTN_X, RY3, 44, 20, 103);
-ui_tab_button(52,0,HBTN_X+47,             RY3,TNAV_W,20,"GUI", 0.18,0.45,0.90,101);
-ui_tab_button(52,1,HBTN_X+47+TNAV_W+4,   RY3,TNAV_W,20,"JSFX",0.18,0.45,0.90,102);
-ui_help_btn(HBTN_X+47+(TNAV_W+4)*2,      RY3, 22, 20, 100);
+draw_work_buttons(HBTN_X, RY2, HBTN_BLOCK_W, 20);
+draw_att_sync_bar(HBTN_X, RY3, HBTN_BLOCK_W, 20, 67);
+ui_dbg_btn(HBTN_X,                      RY4, 44,     20, 103);
+ui_tab_button(52,0,HBTN_X+48,           RY4, TNAV_W, 20, "GUI",  0.18,0.45,0.90, 101);
+ui_tab_button(52,1,HBTN_X+48+TNAV_W+4,  RY4, TNAV_W, 20, "JSFX", 0.18,0.45,0.90, 102);
+ui_help_btn(HBTN_X+HBTN_BLOCK_W-22,     RY4, 22,     20, 100);
 ui_render_only = 0;
 
 ); // end gfx_view_i==0
@@ -5156,6 +5694,7 @@ max_scroll_x > 0 ? (
 draw_tip_bar();
 
 ui_prev_mouse_down = btn_down;
+ui_prev_rmouse_down = rbtn_down;
 
 // ZP Shared Bus status: compact footer badge, clear of header controls.
 zp_bus_read();

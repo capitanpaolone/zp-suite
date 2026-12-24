@@ -1,7 +1,8 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 --[[
-  ZP Studio Suite for REAPER v1.0.5
+  ZP Studio Suite for REAPER v1.0.6
   Script: Importa cartelle
   Autore: Paolo Balestri
   Distribuzione gratuita.
@@ -10,8 +11,8 @@
   - chiede una cartella madre;
   - legge le sottocartelle dirette in ordine alfabetico naturale;
   - importa audio/video contenuti nelle sottocartelle su una traccia dedicata;
-  - crea un marker col nome della sottocartella;
-  - crea una regione col nome del file senza estensione;
+  - crea un marker col nome della sottocartella (Marker Lane 1 su REAPER 7.62+);
+  - crea una regione col nome del file senza estensione (Region Lane 2 su REAPER 7.62+);
   - lascia al Gestore Progetto la preparazione Mixdown e i report di export.
 
   Non fa ancora render automatico.
@@ -28,7 +29,7 @@ do
   end
 end
 
-local SCRIPT_TITLE = "ZP Studio Suite v1.0.5 - Import Cartelle"
+local SCRIPT_TITLE = "ZP Studio Suite v1.0.6 - Import Cartelle"
 local EXT_SECTION = "ZP_VoiceOverStudio_FolderVideoMixdown"
 local MODE_IMPORT_AND_PREPARE = "import"
 local MODE_PREPARE_EXISTING = "prepare_existing"
@@ -37,8 +38,10 @@ local MIXDOWN_FOLDER_NAME = "Mixdown"
 local COLOR_VIDEO = 0xE74C3C
 local COLOR_REGION = reaper.ColorToNative(40, 170, 210) | 0x1000000
 local COLOR_MARKER = reaper.ColorToNative(238, 116, 46) | 0x1000000
-local DEFAULT_VIDEO_GAP = 10.0
-local DEFAULT_FOLDER_GAP = 20.0
+local DEFAULT_VIDEO_GAP = 30.0
+local DEFAULT_FOLDER_GAP = 30.0
+local MARKER_LANE_INDEX = 0 -- Ruler Lane 1 (0-based): marker di cartella
+local REGION_LANE_INDEX = 1 -- Ruler Lane 2 (0-based): regioni dei singoli file
 local PEAK_BUILD_MODE = "missing"
 -- valori possibili:
 -- "missing"  = consigliato, costruisce solo i peak mancanti
@@ -62,6 +65,14 @@ end
 local function quote(path)
   return "'" .. tostring(path or ""):gsub("'", "'\\''") .. "'"
 end
+
+-- La scelta di piu' cartelle insieme (Cmd/Shift) c'e' solo nella finestra di macOS;
+-- su Windows e Linux si aggiunge una cartella alla volta con + Aggiungi.
+local IS_MAC_OS = ((reaper.GetOS and reaper.GetOS() or ""):match("OSX") or (reaper.GetOS and reaper.GetOS() or ""):match("macOS")) and true or false
+local MULTI_HINT = IS_MAC_OS and "Cmd/Shift per piu' cartelle" or "+ Aggiungi per piu' cartelle"
+local CHOOSE_STATUS = IS_MAC_OS
+  and "Scegli una o piu' cartelle con audio/video (Cmd/Shift per selezione multipla, oppure + Aggiungi)."
+  or "Scegli una cartella con audio/video; per aggiungerne altre usa + Aggiungi."
 
 local function basename(path)
   return tostring(path or ""):match("[^/\\]+$") or tostring(path or "")
@@ -552,34 +563,135 @@ local function build_peaks_after_import(mode, imported_items)
   reaper.UpdateArrange()
 end
 
+-- REAPER 7.62+: assegna marker cartella alla Lane 1 (0) e regioni file alla Lane 2 (1).
+-- Safe fallback silenzioso su versioni di REAPER precedenti che non espongono GetRegionOrMarker.
+local function set_marker_or_region_lane(isrgn, mr_id, target_pos, lane_zero_based)
+  if not mr_id or mr_id < 0 then return end
+  if not (reaper.GetRegionOrMarker and reaper.SetRegionOrMarkerInfo_Value) then return end
+  local _, num_m, num_r = reaper.CountProjectMarkers(0)
+  local total = (num_m or 0) + (num_r or 0)
+  for i = total - 1, 0, -1 do
+    local ok, cur_isrgn, pos, _, _, idx_num = reaper.EnumProjectMarkers3(0, i)
+    if ok and cur_isrgn == isrgn and idx_num == mr_id and math.abs((pos or 0) - target_pos) < 0.005 then
+      local ok_ptr, ptr = pcall(reaper.GetRegionOrMarker, 0, i, "")
+      if not (ok_ptr and ptr) then
+        ok_ptr, ptr = pcall(reaper.GetRegionOrMarker, 0, i)
+      end
+      if ok_ptr and ptr then
+        pcall(reaper.SetRegionOrMarkerInfo_Value, 0, ptr, "I_LANENUMBER", lane_zero_based)
+      end
+      return
+    end
+  end
+end
+
 local function create_folder_marker(name, position)
-  return reaper.AddProjectMarker2(0, false, position, 0, name, -1, COLOR_MARKER)
+  local mr_id = reaper.AddProjectMarker2(0, false, position, 0, name, -1, COLOR_MARKER)
+  set_marker_or_region_lane(false, mr_id, position, MARKER_LANE_INDEX)
+  return mr_id
 end
 
 local function create_item_region(name, start_pos, end_pos)
   if end_pos <= start_pos then return nil end
-  return reaper.AddProjectMarker2(0, true, start_pos, end_pos, name, -1, COLOR_REGION)
+  local mr_id = reaper.AddProjectMarker2(0, true, start_pos, end_pos, name, -1, COLOR_REGION)
+  set_marker_or_region_lane(true, mr_id, start_pos, REGION_LANE_INDEX)
+  return mr_id
 end
 
--- La cartella scelta appartiene al PROGETTO (ProjExtState), non a REAPER: un progetto nuovo parte vuoto
--- e non ripropone la cartella dell'ultimo lavoro. La vecchia copia globale viene eliminata.
-local function project_root_get()
+local function normalize_folder_path(path)
+  local p = trim(path or "")
+  if #p > 1 then p = p:gsub("[/\\]+$", "") end
+  return p
+end
+
+local function dir_exists(path)
+  path = normalize_folder_path(path)
+  if path == "" then return false end
+  if reaper.EnumerateSubdirectories then
+    -- Su REAPER EnumerateSubdirectories/Files verifica l'esistenza senza aprire shell
+    local f = io.open(path, "r")
+    if f then f:close(); return true end
+  end
+  local p = io.popen("test -d " .. quote(path) .. " && printf 1 || printf 0", "r")
+  if not p then return true end
+  local out = p:read("*a") or ""
+  p:close()
+  return out == "1"
+end
+
+-- Le cartelle scelte appartengono al PROGETTO (ProjExtState), non a REAPER: un progetto nuovo parte vuoto
+-- e non ripropone il lavoro precedente. Supporta piu' cartelle separate da newline.
+local function project_roots_get()
   if reaper.GetExtState(EXT_SECTION, "last_root") ~= "" then reaper.DeleteExtState(EXT_SECTION, "last_root", true) end
   local ok, value = reaper.GetProjExtState(0, EXT_SECTION, "root_folder")
-  return (ok and ok > 0 and value) or ""
+  local roots = {}
+  if ok and ok > 0 and value and value ~= "" then
+    for line in (value .. "\n"):gmatch("(.-)\n") do
+      local p = normalize_folder_path(line)
+      if p ~= "" then roots[#roots + 1] = p end
+    end
+  end
+  return roots
 end
 
-local function select_root_folder()
-  local last = project_root_get()
-  if reaper.JS_Dialog_BrowseForFolder then
-    local ok, folder = reaper.JS_Dialog_BrowseForFolder("Scegli cartella con audio/video o cartella madre", last)
-    if ok and folder and trim(folder) ~= "" then return trim(folder) end
-    return nil
+local function project_roots_save(roots)
+  local lines = {}
+  for _, r in ipairs(roots or {}) do
+    local p = normalize_folder_path(r)
+    if p ~= "" then lines[#lines + 1] = p end
+  end
+  reaper.SetProjExtState(0, EXT_SECTION, "root_folder", table.concat(lines, "\n"))
+end
+
+local function select_folders_macos(last_dir)
+  local loc_clause = ""
+  if last_dir and last_dir ~= "" and dir_exists(last_dir) then
+    local esc = last_dir:gsub("\\", "\\\\"):gsub('"', '\\"')
+    loc_clause = ' default location (POSIX file "' .. esc .. '")'
+  end
+  local script = table.concat({
+    'try',
+    '  set chosen to choose folder with prompt "Scegli una o piu\' cartelle (Cmd o Shift per selezionarne piu\' di una)"' .. loc_clause .. ' with multiple selections allowed',
+    '  set out to ""',
+    '  repeat with f in chosen',
+    '    set out to out & (POSIX path of f) & linefeed',
+    '  end repeat',
+    '  return out',
+    'on error errMsg number errNum',
+    '  if errNum is -128 then return ""',
+    '  error errMsg number errNum',
+    'end try'
+  }, "\n")
+  local p = io.popen("osascript -e " .. quote(script) .. " 2>/dev/null", "r")
+  if not p then return nil end
+  local raw = p:read("*a") or ""
+  local ok_close = p:close()
+  if not ok_close and raw == "" then return nil end
+  local out = {}
+  for line in (raw .. "\n"):gmatch("(.-)\n") do
+    local f = normalize_folder_path(line)
+    if f ~= "" then out[#out + 1] = f end
+  end
+  return out
+end
+
+local function select_root_folders(last_dir)
+  local os_name = reaper.GetOS and reaper.GetOS() or ""
+  if os_name:match("OSX") or os_name:match("macOS") then
+    local chosen = select_folders_macos(last_dir)
+    if chosen ~= nil then return chosen end
   end
 
-  local ok, path = reaper.GetUserFileNameForRead(last, "Scegli un file dentro la cartella madre", "")
-  if not ok then return nil end
-  return dirname(trim(path))
+  if reaper.JS_Dialog_BrowseForFolder then
+    local ok, folder = reaper.JS_Dialog_BrowseForFolder("Scegli cartella con audio/video o cartella madre", last_dir or "")
+    if ok and folder and trim(folder) ~= "" then return { normalize_folder_path(folder) } end
+    return {}
+  end
+
+  local ok, path = reaper.GetUserFileNameForRead(last_dir or "", "Scegli un file dentro la cartella da importare", "")
+  if not ok then return {} end
+  local d = normalize_folder_path(dirname(trim(path)))
+  return d ~= "" and { d } or {}
 end
 
 local function choose_workflow()
@@ -590,7 +702,7 @@ local function get_settings()
   local ok, values = reaper.GetUserInputs(
     "Importa cartelle - ZP Studio Suite",
     3,
-    "Pausa tra file sec:,Pausa tra cartelle sec:,Copia media nel progetto? 1 si 0 no:,extrawidth=620",
+    "Pausa tra regioni/file (sec):,Pausa tra cartelle (sec):,Copia media nel progetto? 1 si 0 no:,extrawidth=620",
     tostring(DEFAULT_VIDEO_GAP) .. "," .. tostring(DEFAULT_FOLDER_GAP) .. ",0"
   )
   if not ok then return nil end
@@ -654,15 +766,27 @@ local function draw_button(rect, label, active, enabled, clicked, style)
   return clicked and hover and enabled
 end
 
-local function draw_folder_choice_box(rect, path, enabled)
-  local has_path = trim(path or "") ~= ""
+local function draw_folder_choice_box(rect, roots, enabled)
+  roots = roots or {}
+  local has_path = #roots > 0
   gfx.set(has_path and 0.08 or 0.09, has_path and 0.14 or 0.10, has_path and 0.18 or 0.14, enabled and 1 or 0.45)
   gfx.rect(rect.x, rect.y, rect.w, rect.h, true)
   gfx.set(has_path and 0.30 or 0.24, has_path and 0.58 or 0.28, has_path and 0.64 or 0.38, enabled and 1 or 0.45)
   gfx.rect(rect.x, rect.y, rect.w, rect.h, false)
 
-  local title = has_path and basename(path) or "Nessuna cartella scelta"
-  local subtitle = has_path and dirname(path) or "Premi Scegli per indicare dove cercare audio/video"
+  local title, subtitle
+  if not has_path then
+    title = "Nessuna cartella scelta"
+    subtitle = IS_MAC_OS and "Premi Scegli (Cmd/Shift per piu' cartelle) oppure + Aggiungi" or "Premi Scegli, poi + Aggiungi per altre cartelle"
+  elseif #roots == 1 then
+    title = basename(roots[1])
+    subtitle = dirname(roots[1])
+  else
+    local names = {}
+    for _, r in ipairs(roots) do names[#names + 1] = basename(r) end
+    title = string.format("%d cartelle scelte", #roots)
+    subtitle = table.concat(names, ", ")
+  end
   gfx.setfont(1, "Arial", 14, has_path and 'b' or nil)
   gfx.set(has_path and 0.90 or 0.62, has_path and 0.96 or 0.64, has_path and 0.96 or 0.72, enabled and 1 or 0.45)
   gfx.x = rect.x + 10
@@ -718,6 +842,33 @@ local function prepare_plan(root)
   return plan, ignored_count, #folders, #root_videos
 end
 
+local function prepare_plan_multi(roots)
+  local combined_plan = {}
+  local seen_folders = {}
+  local total_ignored = 0
+  local total_direct_folders = 0
+  local total_root_videos = 0
+
+  for _, root in ipairs(roots or {}) do
+    local p_root = normalize_folder_path(root)
+    if p_root ~= "" then
+      local plan, ignored, direct_folders, root_videos = prepare_plan(p_root)
+      total_ignored = total_ignored + (ignored or 0)
+      total_direct_folders = total_direct_folders + (direct_folders or 0)
+      total_root_videos = total_root_videos + (root_videos or 0)
+      for _, entry in ipairs(plan or {}) do
+        local key = normalize_folder_path(entry.folder)
+        if not seen_folders[key] then
+          seen_folders[key] = true
+          combined_plan[#combined_plan + 1] = entry
+        end
+      end
+    end
+  end
+
+  return combined_plan, total_ignored, total_direct_folders, total_root_videos
+end
+
 local function count_plan_videos(plan)
   local n = 0
   for _, entry in ipairs(plan or {}) do n = n + #(entry.videos or {}) end
@@ -734,14 +885,16 @@ local function open_import_window(on_finish)
       on_finish({ workflow = workflow })
       return true
     end
-    local root = select_root_folder()
-    if not root or trim(root) == "" then return nil end
+    local prev = project_roots_get()
+    local roots = select_root_folders(prev[#prev])
+    if not roots or #roots == 0 then return nil end
     local settings = get_settings()
     if not settings then return nil end
-    local plan, ignored_count, direct_folder_count, root_video_count = prepare_plan(root)
+    local plan, ignored_count, direct_folder_count, root_video_count = prepare_plan_multi(roots)
     on_finish({
       workflow = workflow,
-      root = root,
+      roots = roots,
+      root = roots[1] or "",
       settings = settings,
       plan = plan,
       ignored_count = ignored_count,
@@ -753,7 +906,8 @@ local function open_import_window(on_finish)
 
   local state = {
     workflow = MODE_IMPORT_AND_PREPARE,
-    root = project_root_get(),
+    proj = reaper.EnumProjects(-1),   -- progetto di cui la finestra mostra le cartelle
+    roots = project_roots_get(),
     video_gap = DEFAULT_VIDEO_GAP,
     folder_gap = DEFAULT_FOLDER_GAP,
     copy_files = true,
@@ -762,38 +916,60 @@ local function open_import_window(on_finish)
     ignored_count = 0,
     direct_folder_count = 0,
     root_video_count = 0,
-    status = "Scegli una cartella madre con sottocartelle audio/video, oppure una cartella con file direttamente.",
+    status = CHOOSE_STATUS,
     result = nil,
     last_mouse_down = false
   }
 
-  if trim(state.root) ~= "" then
-    state.plan, state.ignored_count, state.direct_folder_count, state.root_video_count = prepare_plan(state.root)
+  if #state.roots > 0 then
+    state.plan, state.ignored_count, state.direct_folder_count, state.root_video_count = prepare_plan_multi(state.roots)
     state.status = string.format("Pronto: %d cartelle/sezioni con media, %d file.", #(state.plan or {}), count_plan_videos(state.plan or {}))
   end
 
   -- toolbar: icona accesa finche' la finestra e' aperta; un altro clic sull'icona la chiude (REAPER 7.03+)
   if reaper.set_action_options then reaper.set_action_options(1 | 4); reaper.atexit(function() reaper.set_action_options(8) end) end
-  gfx.init("ZP Studio Suite v1.0.5 - Importa cartelle", 860, 620)
+  gfx.init("ZP Studio Suite v1.0.6 - Importa cartelle", 860, 620)
   gfx.setfont(1, "Arial", 15)
 
   local function refresh_plan()
-    if trim(state.root) == "" then
+    if #(state.roots or {}) == 0 then
       state.plan = nil
       state.ignored_count = 0
       state.direct_folder_count = 0
       state.root_video_count = 0
-      state.status = "Scegli una cartella madre con sottocartelle audio/video, oppure una cartella con file direttamente."
+      state.status = CHOOSE_STATUS
       return
     end
-    state.plan, state.ignored_count, state.direct_folder_count = prepare_plan(state.root)
-    state.status = string.format("Pronto: %d cartelle con media, %d file.", #(state.plan or {}), count_plan_videos(state.plan or {}))
+    state.plan, state.ignored_count, state.direct_folder_count, state.root_video_count = prepare_plan_multi(state.roots)
+    state.status = string.format("Pronto: %d cartelle/sezioni con media, %d file.", #(state.plan or {}), count_plan_videos(state.plan or {}))
   end
 
-  local function choose_folder()
-    local folder = select_root_folder()
-    if folder and trim(folder) ~= "" then
-      state.root = trim(folder)
+  local function merge_roots(existing, added)
+    local out, seen = {}, {}
+    for _, r in ipairs(existing or {}) do
+      local p = normalize_folder_path(r)
+      if p ~= "" and not seen[p] then seen[p] = true; out[#out + 1] = p end
+    end
+    for _, r in ipairs(added or {}) do
+      local p = normalize_folder_path(r)
+      if p ~= "" and not seen[p] then seen[p] = true; out[#out + 1] = p end
+    end
+    return out
+  end
+
+  local function choose_folders(append)
+    local last_dir = state.roots[#state.roots]
+    if last_dir and last_dir ~= "" then
+      local parent = dirname(last_dir)
+      if parent ~= "" then last_dir = parent end
+    end
+    local picked = select_root_folders(last_dir)
+    if picked and #picked > 0 then
+      if append then
+        state.roots = merge_roots(state.roots, picked)
+      else
+        state.roots = merge_roots({}, picked)
+      end
       refresh_plan()
     end
   end
@@ -803,18 +979,19 @@ local function open_import_window(on_finish)
       state.result = { workflow = MODE_PREPARE_EXISTING }
       return
     end
-    if trim(state.root) == "" then
-      state.status = "Scegli prima la cartella madre."
+    if #(state.roots or {}) == 0 then
+      state.status = "Scegli prima almeno una cartella da importare."
       return
     end
     if not state.plan then refresh_plan() end
     if #(state.plan or {}) == 0 then
-      state.status = "Nessun file audio/video trovato nella cartella scelta o nelle sue sottocartelle dirette."
+      state.status = "Nessun file audio/video trovato nelle cartelle scelte o nelle loro sottocartelle dirette."
       return
     end
     state.result = {
       workflow = MODE_IMPORT_AND_PREPARE,
-      root = state.root,
+      roots = state.roots,
+      root = state.roots[1] or "",
       settings = {
         video_gap = state.video_gap,
         folder_gap = state.folder_gap,
@@ -828,8 +1005,17 @@ local function open_import_window(on_finish)
     }
   end
 
-  -- Pause in secondi: si scrivono direttamente nella casella (niente finestra di REAPER).
-  -- Clic sulla casella = modifica sul posto; cifre, punto o virgola; Invio o clic fuori conferma; Esc annulla.
+  -- Pause in secondi: caselle numeriche pure (senza suffisso "s").
+  -- Al clic tutto il numero viene selezionato: basta digitare per sostituire.
+  -- Supporta Cmd/Ctrl+A, Backspace, Delete, Tab (passa all'altra casella), Invio/clic fuori conferma, Esc annulla.
+  local function format_gap_num(v)
+    v = tonumber(v) or 0
+    if math.abs(v - math.floor(v + 0.5)) < 0.001 then
+      return tostring(math.floor(v + 0.5))
+    end
+    return string.format("%.1f", v)
+  end
+
   local function commit_gap_edit()
     local e = state.gap_edit
     state.gap_edit = nil
@@ -838,27 +1024,108 @@ local function open_import_window(on_finish)
     if value then state[e.key] = math.max(0, value) end
   end
 
-  local function gap_box(rect, prefix, key, enabled, clicked)
+  local function gap_box(rect, key, enabled, clicked)
     local e = state.gap_edit
-    if e and e.key == key then
-      e.rect = rect
-      local caret = (math.floor(reaper.time_precise() * 2) % 2 == 0) and "|" or " "
-      draw_button(rect, prefix .. " " .. e.text .. caret .. "s", true, true, false, "tab")
-    elseif draw_button(rect, prefix .. " " .. tostring(state[key]) .. "s", true, enabled, clicked, "tab") then
-      state.gap_edit = { key = key, text = tostring(state[key]), fresh = true, rect = rect }
+    local active = (e and e.key == key)
+    local hover = enabled and point_in_rect(gfx.mouse_x, gfx.mouse_y, rect.x, rect.y, rect.w, rect.h)
+
+    if clicked and hover and enabled then
+      if active then
+        e.sel_all = true
+      else
+        if e then commit_gap_edit() end
+        state.gap_edit = { key = key, text = format_gap_num(state[key]), sel_all = true, rect = rect }
+        e = state.gap_edit
+        active = true
+      end
+    end
+
+    if active then e.rect = rect end
+
+    -- Sfondo e bordo casella numerica
+    if active then
+      gfx.set(0.07, 0.14, 0.21, 1)
+    elseif hover then
+      gfx.set(0.13, 0.16, 0.22, enabled and 1 or 0.45)
+    else
+      gfx.set(0.09, 0.11, 0.16, enabled and 1 or 0.45)
+    end
+    gfx.rect(rect.x, rect.y, rect.w, rect.h, true)
+    if active then
+      gfx.set(0.28, 0.72, 0.94, 1)
+    elseif hover then
+      gfx.set(0.45, 0.54, 0.68, enabled and 1 or 0.45)
+    else
+      gfx.set(0.32, 0.36, 0.48, enabled and 1 or 0.45)
+    end
+    gfx.rect(rect.x, rect.y, rect.w, rect.h, false)
+
+    local disp = active and e.text or format_gap_num(state[key])
+    gfx.setfont(1, "Arial", 15, active and 'b' or nil)
+    local tw, th = gfx.measurestr(disp)
+    local tx = rect.x + math.floor((rect.w - tw) * 0.5)
+    local ty = rect.y + math.floor((rect.h - th) * 0.5)
+
+    -- Evidenziazione blu "seleziona tutto" quando sel_all e' attivo
+    if active and e.sel_all and #disp > 0 then
+      gfx.set(0.18, 0.48, 0.82, 0.90)
+      gfx.rect(tx - 4, ty - 2, tw + 8, th + 4, true)
+    end
+
+    gfx.set(0.95, 0.96, 0.98, enabled and 1 or 0.45)
+    gfx.x = tx
+    gfx.y = ty
+    gfx.drawstr(disp)
+
+    -- Cursore lampeggiante a destra quando il testo non e' selezionato
+    if active and not e.sel_all and (math.floor(reaper.time_precise() * 2) % 2 == 0) then
+      gfx.set(0.36, 0.84, 0.98, 1)
+      gfx.rect(tx + tw + 1, ty, 2, th, true)
     end
   end
 
   local function loop()
     local ch = gfx.getchar()
     if ch < 0 then gfx.quit() return end
+    -- Cambio di scheda progetto: le cartelle mostrate e l'import devono essere quelli del progetto attivo
+    local cur_proj = reaper.EnumProjects(-1)
+    if cur_proj and cur_proj ~= state.proj then
+      state.proj = cur_proj
+      state.gap_edit = nil
+      state.roots = project_roots_get()
+      refresh_plan()
+      state.status = "Progetto cambiato: cartelle lette dal progetto attivo. " .. state.status
+    end
     local e = state.gap_edit
     if e then
-      if ch == 27 then state.gap_edit = nil; ch = 0
-      elseif ch == 13 or ch == 10 then commit_gap_edit(); ch = 0
-      elseif ch == 8 then e.text = e.fresh and "" or e.text:sub(1, -2); e.fresh = false; ch = 0
+      local mod_ctrl_cmd = ((gfx.mouse_cap & 4) ~= 0) or ((gfx.mouse_cap & 16) ~= 0)
+      if ch == 27 then
+        state.gap_edit = nil; ch = 0
+      elseif ch == 13 or ch == 10 then
+        commit_gap_edit(); ch = 0
+      elseif ch == 9 then
+        local next_key = (e.key == "video_gap") and "folder_gap" or "video_gap"
+        commit_gap_edit()
+        state.gap_edit = { key = next_key, text = format_gap_num(state[next_key]), sel_all = true }
+        ch = 0
+      elseif ch == 1 or (mod_ctrl_cmd and (ch == 97 or ch == 65)) then
+        e.sel_all = true; ch = 0
+      elseif ch == 8 or ch == 127 or ch == 6579564 then
+        e.text = e.sel_all and "" or e.text:sub(1, -2)
+        e.sel_all = false; ch = 0
+      elseif ch == 1818584692 or ch == 1919379572 then
+        e.sel_all = false; ch = 0
       elseif (ch >= 48 and ch <= 57) or ch == 46 or ch == 44 then
-        e.text = (e.fresh and "" or e.text) .. (ch == 44 and "." or string.char(ch)); e.fresh = false; ch = 0
+        local c = (ch == 44) and "." or string.char(ch)
+        if e.sel_all then
+          e.text = c
+          e.sel_all = false
+        else
+          if c ~= "." or not e.text:find("%.") then
+            e.text = e.text .. c
+          end
+        end
+        ch = 0
       end
     end
     if ch == 27 then gfx.quit() return end
@@ -897,43 +1164,70 @@ local function open_import_window(on_finish)
     local y = left.y + 42
     draw_button({ x = left.x + 12, y = y, w = 432, h = 36 }, "Importa cartelle", true, false, clicked, "tab")
 
-    y = y + 58
+    y = y + 52
     gfx.setfont(1, "Arial", 15)
     gfx.set(0.86, 0.82, 0.70, 1)
     gfx.x = left.x + 12
     gfx.y = y
-    gfx.drawstr("Cartella madre")
-    y = y + 24
-    local has_root = trim(state.root) ~= ""
-    local choose_label = has_root and "Cartella scelta" or "Scegli..."
-    if draw_button({ x = left.x + 12, y = y, w = 150, h = 46 }, choose_label, has_root, true, clicked, "tab") then
-      choose_folder()
+    gfx.drawstr("Cartelle da importare")
+    y = y + 22
+    local has_roots = #(state.roots or {}) > 0
+        if draw_button({ x = left.x + 12, y = y, w = 150, h = 46 }, "Scegli...", has_roots, true, clicked, "tab") then
+      choose_folders(false)
     end
-    draw_folder_choice_box({ x = left.x + 176, y = y, w = left.w - 188, h = 46 }, state.root, true)
+    draw_folder_choice_box({ x = left.x + 176, y = y, w = left.w - 188, h = 46 }, state.roots, true)
 
-    y = y + 78
+    y = y + 54
+    if draw_button({ x = left.x + 12, y = y, w = 150, h = 30 }, "+ Aggiungi", false, true, clicked, "tab") then
+      choose_folders(true)
+    end
+    if draw_button({ x = left.x + 176, y = y, w = 88, h = 30 }, "Svuota", false, has_roots, clicked) then
+      state.roots = {}
+      refresh_plan()
+    end
+    gfx.setfont(1, "Arial", 12)
+    gfx.set(0.62, 0.72, 0.80, 1)
+    gfx.x = left.x + 274
+    gfx.y = y + 7
+    gfx.drawstr(MULTI_HINT)
+
+    y = y + 48
+    local gap_en = state.workflow == MODE_IMPORT_AND_PREPARE
     gfx.setfont(1, "Arial", 15)
-    gfx.set(0.86, 0.82, 0.70, state.workflow == MODE_IMPORT_AND_PREPARE and 1 or 0.45)
+    gfx.set(0.86, 0.82, 0.70, gap_en and 1 or 0.45)
     gfx.x = left.x + 12
     gfx.y = y
-    gfx.drawstr("Spazi")
-    y = y + 26
-    if draw_button({ x = left.x + 12, y = y, w = 42, h = 32 }, "-", false, state.workflow == MODE_IMPORT_AND_PREPARE, clicked) then
+    gfx.drawstr("Spazi (secondi)")
+    y = y + 22
+    gfx.setfont(1, "Arial", 12)
+    gfx.set(0.66, 0.74, 0.82, gap_en and 1 or 0.45)
+    gfx.x = left.x + 12
+    gfx.y = y
+    gfx.drawstr("Tra regioni / file")
+    gfx.x = left.x + 236
+    gfx.y = y
+    gfx.drawstr("Tra cartelle")
+    y = y + 18
+    if draw_button({ x = left.x + 12, y = y, w = 42, h = 32 }, "-", false, gap_en, clicked) then
+      commit_gap_edit()
       state.video_gap = math.max(0, state.video_gap - 1)
     end
-    gap_box({ x = left.x + 58, y = y, w = 110, h = 32 }, "File", "video_gap", state.workflow == MODE_IMPORT_AND_PREPARE, clicked)
-    if draw_button({ x = left.x + 172, y = y, w = 42, h = 32 }, "+", false, state.workflow == MODE_IMPORT_AND_PREPARE, clicked) then
+    gap_box({ x = left.x + 58, y = y, w = 110, h = 32 }, "video_gap", gap_en, clicked)
+    if draw_button({ x = left.x + 172, y = y, w = 42, h = 32 }, "+", false, gap_en, clicked) then
+      commit_gap_edit()
       state.video_gap = state.video_gap + 1
     end
-    if draw_button({ x = left.x + 236, y = y, w = 42, h = 32 }, "-", false, state.workflow == MODE_IMPORT_AND_PREPARE, clicked) then
+    if draw_button({ x = left.x + 236, y = y, w = 42, h = 32 }, "-", false, gap_en, clicked) then
+      commit_gap_edit()
       state.folder_gap = math.max(0, state.folder_gap - 1)
     end
-    gap_box({ x = left.x + 282, y = y, w = 124, h = 32 }, "Cartelle", "folder_gap", state.workflow == MODE_IMPORT_AND_PREPARE, clicked)
-    if draw_button({ x = left.x + 410, y = y, w = 42, h = 32 }, "+", false, state.workflow == MODE_IMPORT_AND_PREPARE, clicked) then
+    gap_box({ x = left.x + 282, y = y, w = 124, h = 32 }, "folder_gap", gap_en, clicked)
+    if draw_button({ x = left.x + 410, y = y, w = 42, h = 32 }, "+", false, gap_en, clicked) then
+      commit_gap_edit()
       state.folder_gap = state.folder_gap + 1
     end
 
-    y = y + 58
+    y = y + 50
     if draw_button({ x = left.x + 12, y = y, w = 210, h = 36 }, "Copia media nel progetto", state.copy_files, state.workflow == MODE_IMPORT_AND_PREPARE, clicked, "tab") then
       state.copy_files = not state.copy_files
     end
@@ -1005,6 +1299,7 @@ local function open_import_window(on_finish)
     gfx.drawstr(fit_text(state.status, gfx.w - 44))
 
     if draw_button({ x = gfx.w - 338, y = footer_y, w = 150, h = 38 }, "Importa", false, true, clicked, "save") then
+      commit_gap_edit()
       finish()
     end
     if draw_button({ x = gfx.w - 174, y = footer_y, w = 150, h = 38 }, "Annulla", false, true, clicked) then
@@ -1187,41 +1482,63 @@ local function show_plan_summary(root, plan, direct_folder_count, ignored_count)
 end
 
 local function show_report(report)
+  local rows = {
+    { idx = "1", left = "Cartelle analizzate",  right = tostring(report.direct_folders or 0), right_tone = "blue" },
+    { idx = "2", left = "Cartelle importate",   right = tostring(report.folders or 0),        right_tone = "green" },
+    { idx = "3", left = "File importati",       right = tostring(report.videos or 0),         right_tone = "green" },
+    { idx = "4", left = "Marker creati",        right = tostring(report.markers or 0),        right_tone = "blue" },
+    { idx = "5", left = "Regioni create",       right = tostring(report.regions or 0),        right_tone = "green" },
+    { idx = "6", left = "File ignorati",        right = tostring(report.ignored or 0),        right_tone = (report.ignored or 0) > 0 and "amber" or "blue" },
+    { idx = "7", left = "Errori",               right = tostring(#(report.errors or {})),     right_tone = #(report.errors or {}) > 0 and "amber" or "green" },
+  }
+  for i, err_msg in ipairs(report.errors or {}) do
+    rows[#rows + 1] = { idx = "!", left = "Errore " .. tostring(i), right = tostring(err_msg), right_tone = "amber" }
+  end
+  if ZP_UI and ZP_UI.show_scrollable_dialog then
+    ZP_UI.show_scrollable_dialog({
+      title    = "ZP Studio Suite — Riepilogo Importa cartelle",
+      subtitle = "Importa cartelle completato. Per nominare, organizzare e preparare il render usa Gestore Progetto.",
+      badge    = string.format("%d file", report.videos or 0),
+      rows     = rows,
+      note     = #(report.errors or {}) > 0 and "Controlla le righe di errore in elenco." or "Tutti i file sono stati importati regolarmente.",
+      buttons  = { { id = "ok", label = "Chiudi", style = "green" } },
+    })
+    return
+  end
   local message = string.format(
     "Importa cartelle completato.\n\nCartelle analizzate: %d\nCartelle importate: %d\nFile importati: %d\nMarker creati: %d\nRegioni create: %d\nFile ignorati: %d\nErrori: %d\n\nPer nominare, organizzare e preparare il render usa Gestore Progetto.",
-    report.direct_folders or 0,
-    report.folders or 0,
-    report.videos or 0,
-    report.markers or 0,
-    report.regions or 0,
-    report.ignored or 0,
-    #report.errors
+    report.direct_folders or 0, report.folders or 0, report.videos or 0,
+    report.markers or 0, report.regions or 0, report.ignored or 0, #(report.errors or {})
   )
-  if #report.errors > 0 then
-    message = message .. "\n\nPrimi errori:\n"
-    for i = 1, math.min(8, #report.errors) do
-      message = message .. "- " .. report.errors[i] .. "\n"
-    end
-  end
   reaper.ShowMessageBox(message, "ZP Studio Suite", 0)
 end
 
 local function show_prepare_report(report)
+  local rows = {
+    { idx = "1", left = "Regioni mappate",   right = tostring(report.regions or 0),         right_tone = "green" },
+    { idx = "2", left = "Cartelle Mixdown",  right = tostring(report.mixdown_folders or 0), right_tone = "green" },
+    { idx = "3", left = "Errori",            right = tostring(#(report.errors or {})),      right_tone = #(report.errors or {}) > 0 and "amber" or "green" },
+  }
+  if report.mixdown_root and report.mixdown_root ~= "" then
+    rows[#rows + 1] = { idx = "→", left = "Cartella Mixdown", right = tostring(report.mixdown_root), right_tone = "blue" }
+  end
+  for i, err_msg in ipairs(report.errors or {}) do
+    rows[#rows + 1] = { idx = "!", left = "Errore " .. tostring(i), right = tostring(err_msg), right_tone = "amber" }
+  end
+  if ZP_UI and ZP_UI.show_scrollable_dialog then
+    ZP_UI.show_scrollable_dialog({
+      title    = "ZP Studio Suite — Preparazione Mixdown",
+      subtitle = "Preparazione Mixdown completata. Mappa mixdown aggiornata nel progetto.",
+      badge    = string.format("%d regioni", report.regions or 0),
+      rows     = rows,
+      buttons  = { { id = "ok", label = "Chiudi", style = "green" } },
+    })
+    return
+  end
   local message = string.format(
     "Preparazione Mixdown completata.\n\nRegioni mappate: %d\nCartelle Mixdown: %d\nErrori: %d\n\nMappa mixdown aggiornata nel progetto.",
-    report.regions or 0,
-    report.mixdown_folders or 0,
-    #report.errors
+    report.regions or 0, report.mixdown_folders or 0, #(report.errors or {})
   )
-  if report.mixdown_root and report.mixdown_root ~= "" then
-    message = message .. "\n\nMixdown:\n" .. report.mixdown_root
-  end
-  if #report.errors > 0 then
-    message = message .. "\n\nPrimi errori:\n"
-    for i = 1, math.min(8, #report.errors) do
-      message = message .. "- " .. report.errors[i] .. "\n"
-    end
-  end
   reaper.ShowMessageBox(message, "ZP Studio Suite", 0)
 end
 
@@ -1246,6 +1563,60 @@ local function prepare_mixdown_for_existing_project()
     return
   end
 
+  local function run_prepare_mixdown()
+    local mixdown_root = project_folder .. sep .. MIXDOWN_FOLDER_NAME
+    local report = { regions = #entries, mixdown_folders = 0, mixdown_root = mixdown_root, errors = {} }
+    if not ensure_directory(mixdown_root) then
+      table.insert(report.errors, "Non riesco a creare la cartella Mixdown: " .. mixdown_root)
+    end
+
+    local folder_paths = {}
+    local used_output_paths = {}
+    for _, entry in ipairs(entries) do
+      local folder_key = trim(entry.source_folder) ~= "" and entry.source_folder or entry.folder_name
+      local dst = folder_paths[folder_key]
+      if not dst then
+        dst = mixdown_root .. sep .. safe_filename(entry.folder_name)
+        folder_paths[folder_key] = dst
+        report.mixdown_folders = report.mixdown_folders + 1
+        if not ensure_directory(dst) then
+          table.insert(report.errors, "Non riesco a creare sottocartella Mixdown: " .. dst)
+        end
+      end
+      entry.mixdown_folder = dst
+      entry.output_file = unique_output_path(dst, entry.clean_region_name, ".wav", used_output_paths)
+    end
+
+    reaper.SetProjExtState(0, EXT_SECTION, "mixdown_root", mixdown_root)
+    reaper.SetProjExtState(0, EXT_SECTION, "region_map", encode_region_map(entries))
+    show_prepare_report(report)
+  end
+
+  if ZP_UI and ZP_UI.show_scrollable_dialog then
+    local rows = {}
+    for i, entry in ipairs(entries) do
+      rows[#rows + 1] = {
+        idx        = i,
+        left       = tostring(entry.region_name or entry.clean_region_name or ""),
+        right      = "→ Mixdown/" .. safe_filename(entry.folder_name or ""),
+        right_tone = "green",
+      }
+    end
+    ZP_UI.show_scrollable_dialog({
+      title    = "ZP Studio Suite — Prepara Mixdown",
+      subtitle = string.format("Preparo Mixdown dal progetto aperto (Fonte: %s · %d regioni). Non importo nulla e non modifico la timeline.", source, #entries),
+      badge    = string.format("%d regioni", #entries),
+      rows     = rows,
+      buttons  = {
+        { id = "cancel", label = "Annulla", style = "default" },
+        { id = "ok",     label = "Prepara Mixdown", style = "green" },
+      },
+    }, function(cid)
+      if cid == "ok" then run_prepare_mixdown() end
+    end)
+    return
+  end
+
   local choice = reaper.ShowMessageBox(
     string.format(
       "Preparo Mixdown dal progetto aperto.\n\nFonte: %s\nRegioni trovate: %d\n\nNon importo nulla e non modifico la timeline.\nProcedere?",
@@ -1256,36 +1627,10 @@ local function prepare_mixdown_for_existing_project()
     4
   )
   if choice ~= 6 then return end
-
-  local mixdown_root = project_folder .. sep .. MIXDOWN_FOLDER_NAME
-  local report = { regions = #entries, mixdown_folders = 0, mixdown_root = mixdown_root, errors = {} }
-  if not ensure_directory(mixdown_root) then
-    table.insert(report.errors, "Non riesco a creare la cartella Mixdown: " .. mixdown_root)
-  end
-
-  local folder_paths = {}
-  local used_output_paths = {}
-  for _, entry in ipairs(entries) do
-    local folder_key = trim(entry.source_folder) ~= "" and entry.source_folder or entry.folder_name
-    local dst = folder_paths[folder_key]
-    if not dst then
-      dst = mixdown_root .. sep .. safe_filename(entry.folder_name)
-      folder_paths[folder_key] = dst
-      report.mixdown_folders = report.mixdown_folders + 1
-      if not ensure_directory(dst) then
-        table.insert(report.errors, "Non riesco a creare sottocartella Mixdown: " .. dst)
-      end
-    end
-    entry.mixdown_folder = dst
-    entry.output_file = unique_output_path(dst, entry.clean_region_name, ".wav", used_output_paths)
-  end
-
-  reaper.SetProjExtState(0, EXT_SECTION, "mixdown_root", mixdown_root)
-  reaper.SetProjExtState(0, EXT_SECTION, "region_map", encode_region_map(entries))
-  show_prepare_report(report)
+  run_prepare_mixdown()
 end
 
-local function import_plan(root, plan, settings, direct_folder_count, ignored_count)
+local function import_plan(roots, plan, settings, direct_folder_count, ignored_count)
   local project_folder = nil
   if settings.copy_files then
     local _, folder, err = ensure_saved_project()
@@ -1391,7 +1736,7 @@ local function import_plan(root, plan, settings, direct_folder_count, ignored_co
     cursor = cursor + math.max(0, settings.folder_gap or 0)
   end
 
-  reaper.SetProjExtState(0, EXT_SECTION, "root_folder", root)
+  project_roots_save(type(roots) == "table" and roots or { roots })
 
   reaper.PreventUIRefresh(-1)
   reaper.UpdateArrange()
@@ -1414,7 +1759,7 @@ local function main()
     end
 
     import_plan(
-      options.root,
+      options.roots or { options.root },
       plan,
       options.settings,
       options.direct_folder_count or 0,

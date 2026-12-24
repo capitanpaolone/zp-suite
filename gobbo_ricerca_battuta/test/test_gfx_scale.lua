@@ -148,6 +148,22 @@ do
   check("setclip scalato a s=1.5", c and c[1] == "setclip" and c[2] == 15 and c[3] == 30 and c[4] == 150 and c[5] == 75)
 end
 
+-- init: prima apertura ingrandita di OPEN_SCALE; init_saved (misura salvata) senza ingrandimento,
+-- cosi' la finestra non cresce a ogni riapertura.
+do
+  local G = make_real(0, 0)
+  local got
+  G.init = function(_, w, h) got = { w, h } end
+  local M = load_mod()
+  local g = M.wrap(G)
+  g.init("t", 500, 400)
+  check("init applica OPEN_SCALE", got[1] == math.floor(500 * M.OPEN_SCALE + 0.5) and got[2] == math.floor(400 * M.OPEN_SCALE + 0.5))
+  check("init_saved disponibile anche a fattore 1", type(g.init_saved) == "function")
+  local w, h = 560, 448
+  for _ = 1, 5 do g.init_saved("t", w, h); w, h = got[1], got[2] end
+  check("init_saved: 5 riaperture, misura invariata", w == 560 and h == 448, w .. "x" .. h)
+end
+
 print(string.format("%d controlli, %d falliti", total, fails))
 if fails == 0 then print("TUTTI OK") else print("ERRORI") end
 os.exit(fails == 0 and 0 or 1)

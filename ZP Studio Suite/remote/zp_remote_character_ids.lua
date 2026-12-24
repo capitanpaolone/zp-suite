@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- Pure ID registry rules for persistent REAPER characters. No reaper.* calls.
 local M = {}

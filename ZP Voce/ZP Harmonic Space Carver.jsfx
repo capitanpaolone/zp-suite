@@ -1,8 +1,15 @@
 // @description ZP Harmonic Space Carver
-// @version 2.6.13
-// @author Paolo Balestri
+// @version 2.6.15
+// @author ZP Suite by Paolo Balestri
 // @license GPL-3.0-or-later
 // @changelog
+//   2.6.15: Switch unico tema Chiaro/Scuro con icona sole/luna in testata e tooltip dinamico (piu' spazio al banner stato).
+//   2.6.14: Tre micro-manopole trimmer indipendenti (SC1 3/4, SC2 5/6, SC3 7/8) con arco bipolare da 0 dB,
+//     selettore modalita' sidechain FULL / PRIO (gerarchia esclusiva 1>2>3 senza somma, crossfade 5 ms, hold 60 ms),
+//     meter pre-switch visibili anche da OFF, tacca soglia Voce su ciascuna barra ed evidenziazione attiva
+//     dell'ingresso che comanda il ducker/carver. Rimossa la vista Simple: il selettore in testata
+//     diventa il cambio tema CHIARO / SCURO (LIGHT / DARK) sull'interfaccia completa (stesso slider4, compatibilita' invariata).
+//     Isolamento cue nei preset REAPER: caricare un preset salvato da un altro progetto non sovrascrive i cue #HSC del progetto aperto.
 //   2.6.13: Lookahead PDC onesto (0 campioni con Anticipo=0; fisso a 20 ms quando attivo >0 con dual-tap ring buffer
 //     su musica/return e detector sidechain + crossfade 20 ms senza click o re-PDC al trascinamento slider)
 //     e memset completo del ring buffer su @init e cambio samplerate.
@@ -30,6 +37,7 @@
 //     altrimenti dice dove trovarla). Testi di aiuto in italiano o inglese secondo la lingua della Suite.
 //   Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.
 desc:ZP Harmonic Space Carver Ducker · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
 options:gmem=ZPVoiceoverSharedBus
 tags: zp dynamics sidechain multiband eq ducker voice podcast broadcast paolo balestri lato cardioide
 // Autore: Paolo Balestri · Lato Cardioide
@@ -65,7 +73,7 @@ about:
 
 slider2:0<-24,24,0.1>-Main Input Trim (dB)
 slider3:0<-24,24,0.1>-SC 1 Gain (dB)
-slider4:1<0,1,1{Simple,Advanced}>-Interface Profile
+slider4:1<0,1,1{Light,Dark}>-Interface Theme
 
 slider6:-35<-60,0,0.5>-Voice Threshold (dB)
 slider7:-30<-60,0,0.5>-Carver Threshold (dB)
@@ -114,6 +122,7 @@ slider64:6<0,12,0.1>-Carver Knee (dB)
 slider65:0<0,900,1>-HSC Slot (helper)
 slider66:0<0,3,1{Custom,Short,Medium,Long}>-Cue Hold Mode (new cue default)
 slider67:0<0,1,1{Off,On}>-Carver Timing Lock (VCA)
+slider68:0<0,1,1{Full (Mix),Priority 1-2-3}>-SC Routing Mode
 
 // -----------------------------
 // METER VITALI (Esclusivi per OSARA, prefisso [Read])
@@ -349,6 +358,12 @@ preset_tab[16]=5; preset_tab[17]=30; preset_tab[18]=10; preset_tab[19]=100; pres
 env_l = 0; env_m = 0; env_h = 0; glue_env = 0; glue_gr = 1.0; glue_smooth_gr = 1.0; glue_meter_gr = 1.0; glue_active = 0;
 sc_rms_env = 0; sc_rms_stab_amt = 0;
 meter_main_l = 0; meter_main_r = 0; meter_sc_l = 0; meter_sc_r = 0;
+meter_s1_raw = 0; meter_s2_raw = 0; meter_s3_raw = 0;
+sc_env1 = 0; sc_env2 = 0; sc_env3 = 0;
+sc1_hold = 0; sc2_hold = 0; sc3_hold = 0; sc_winner = 0;
+sc_w1 = 1; sc_w2 = 0; sc_w3 = 0;
+sc_prio_tc = exp(-1.0 / (0.005 * max(8000, srate)));
+sc_prio_hold_samp = max(1, floor(0.060 * max(8000, srate)));
 meter_out_l = 0; meter_out_r = 0; meter_delta_l= 0; meter_delta_r= 0;
 meter_s1 = 0; meter_s2 = 0; meter_s3 = 0;
 meter_gr_l = 1; meter_gr_m = 1; meter_gr_h = 1;
@@ -362,7 +377,12 @@ quick_cue_modes = 8530; quick_backup_modes = 8600;
 quick_cue_ramps = 8680; quick_cue_holds = 8750;
 quick_backup_ramps = 8820; quick_backup_holds = 8890; quick_timing_dirty = 8960;
 quick_sync_ramps = 9040; quick_sync_holds = 9110; quick_sync_dirty = 9180;
+ser_tmp_pts = 10000; ser_tmp_modes = 10080; ser_tmp_ramps = 10160; ser_tmp_holds = 10240; ser_tmp_dirty = 10320;
+hsc_inst_id <= 0 ? (
+  hsc_inst_id = floor((time_precise() - floor(time_precise() / 1000000) * 1000000) * 1000) + 1;
+);
 // 8680..9243: tempi per cue, backup undo, modifiche in attesa e copia durante la sincronizzazione.
+// 10000..10399: buffer temporaneo @serialize per proteggere i cue al caricamento di preset REAPER.
 // Selezione multipla per ELIMINA (indici dei cue): si azzera a ogni cambio dell'elenco.
 function quick_msel_clear() local(i) ( i = 0; loop(64, quick_msel[i] = 0; i += 1;); quick_msel_n = 0; quick_msel_anchor = -1; );
 function quick_msel_count() local(i) (
@@ -732,38 +752,49 @@ function preset_match(p) local(k, ok) (
   ok;
 );
 function draw_gr_bar(bx, by, bw, bh, gr_val, sc_act, lbl)
-local(gr_db_v, gh, ah, sy, txt_w, txt_h) (
-  sy = ui_sy(by);
+local(gr_db_v, gh, ah, sy, txt_w, txt_h, lt) (
+  sy = ui_sy(by); lt = ui_light && !ui_dark_panel;
   gr_db_v = max(-40.0, log2db * log(max(0.00001, gr_val)));
   gh      = (-gr_db_v / 40.0) * bh;
-  gfx_r=0.15; gfx_g=0.15; gfx_b=0.18; gfx_a=1; zp_rect(bx, sy, bw, bh);
+  lt ? (gfx_r=0.76; gfx_g=0.81; gfx_b=0.87;) : (gfx_r=0.15; gfx_g=0.15; gfx_b=0.18;);
+  gfx_a=1; zp_rect(bx, sy, bw, bh);
   ah = min(bh, sc_act * bh * 1.4);
-  ah > 2 ? ( gfx_r=0.42; gfx_g=0.26; gfx_b=0.60; gfx_a=0.5; zp_rect(bx, sy + bh - ah, bw, ah); );
-  gh > 0 ? ( gfx_r=0.66; gfx_g=0.42; gfx_b=0.88; gfx_a=0.9; zp_rect(bx, sy, bw, gh); );
-  gfx_r=0.3; gfx_g=0.3; gfx_b=0.35; gfx_a=1;
+  ah > 2 ? ( gfx_r=0.42; gfx_g=0.26; gfx_b=0.60; gfx_a= lt ? 0.38 : 0.5; zp_rect(bx, sy + bh - ah, bw, ah); );
+  gh > 0 ? ( gfx_r= lt ? 0.52 : 0.66; gfx_g= lt ? 0.30 : 0.42; gfx_b= lt ? 0.78 : 0.88; gfx_a=0.9; zp_rect(bx, sy, bw, gh); );
+  lt ? (gfx_r=0.60; gfx_g=0.66; gfx_b=0.74;) : (gfx_r=0.3; gfx_g=0.3; gfx_b=0.35;);
+  gfx_a=1;
   zp_rect(bx, sy, bw, 1); zp_rect(bx, sy+bh-1, bw, 1); zp_rect(bx, sy, 1, bh); zp_rect(bx+bw-1, sy, 1, bh);
-  zp_setfont(5); gfx_r=0.9; gfx_g=0.9; gfx_b=0.9; gfx_a=1; sprintf(#gr_txt, "%.1f", gr_db_v); (gfx_measurestr(#gr_txt, txt_w, txt_h); txt_w /= zp_sc; txt_h /= zp_sc); zp_gx=bx+(bw-txt_w)*0.5; zp_gy=sy-txt_h-4; zp_drawstr(#gr_txt);
-  gfx_r=0.66; gfx_g=0.42; gfx_b=0.88; (gfx_measurestr(lbl, txt_w, txt_h); txt_w /= zp_sc; txt_h /= zp_sc); zp_gx=bx+(bw-txt_w)*0.5; zp_gy=sy+bh+6; zp_drawstr(lbl);
+  zp_setfont(5);
+  lt ? (gfx_r=0.18; gfx_g=0.22; gfx_b=0.28;) : (gfx_r=0.9; gfx_g=0.9; gfx_b=0.9;);
+  gfx_a=1; sprintf(#gr_txt, "%.1f", gr_db_v); (gfx_measurestr(#gr_txt, txt_w, txt_h); txt_w /= zp_sc; txt_h /= zp_sc); zp_gx=bx+(bw-txt_w)*0.5; zp_gy=sy-txt_h-4; zp_drawstr(#gr_txt);
+  lt ? (gfx_r=0.48; gfx_g=0.28; gfx_b=0.72;) : (gfx_r=0.66; gfx_g=0.42; gfx_b=0.88;);
+  (gfx_measurestr(lbl, txt_w, txt_h); txt_w /= zp_sc; txt_h /= zp_sc); zp_gx=bx+(bw-txt_w)*0.5; zp_gy=sy+bh+6; zp_drawstr(lbl);
 );
 
 function draw_vca_bar(bx, by, bw, bh, vca_gr)
-local(vca_db, fill_h, rel, sy, txt_w, txt_h) (
-  sy = ui_sy(by);
+local(vca_db, fill_h, rel, sy, txt_w, txt_h, lt) (
+  sy = ui_sy(by); lt = ui_light && !ui_dark_panel;
   vca_db = max(-24.0, log2db * log(max(0.0001, vca_gr)));
-  gfx_r=0.15; gfx_g=0.15; gfx_b=0.18; gfx_a=1; zp_rect(bx, sy, bw, bh);
+  lt ? (gfx_r=0.76; gfx_g=0.81; gfx_b=0.87;) : (gfx_r=0.15; gfx_g=0.15; gfx_b=0.18;);
+  gfx_a=1; zp_rect(bx, sy, bw, bh);
   rel = min(1.0, (-vca_db / 24.0));
   fill_h = bh * rel;
-  fill_h > 1 ? ( gfx_r=0.88; gfx_g=0.22; gfx_b=0.55; gfx_a=0.9; zp_rect(bx, sy, bw, fill_h); );
-  gfx_r=0.3; gfx_g=0.3; gfx_b=0.35; gfx_a=1;
+  fill_h > 1 ? ( gfx_r= lt ? 0.80 : 0.88; gfx_g= lt ? 0.18 : 0.22; gfx_b= lt ? 0.48 : 0.55; gfx_a=0.9; zp_rect(bx, sy, bw, fill_h); );
+  lt ? (gfx_r=0.60; gfx_g=0.66; gfx_b=0.74;) : (gfx_r=0.3; gfx_g=0.3; gfx_b=0.35;);
+  gfx_a=1;
   zp_rect(bx, sy, bw, 1); zp_rect(bx, sy+bh-1, bw, 1); zp_rect(bx, sy, 1, bh); zp_rect(bx+bw-1, sy, 1, bh);
-  zp_setfont(5); gfx_r=0.9; gfx_g=0.9; gfx_b=0.9; gfx_a=1; sprintf(#vca_txt, "%.1f", vca_db); (gfx_measurestr(#vca_txt, txt_w, txt_h); txt_w /= zp_sc; txt_h /= zp_sc); zp_gx=bx+(bw-txt_w)*0.5; zp_gy=sy-txt_h-4; zp_drawstr(#vca_txt);
-  gfx_r=0.88; gfx_g=0.22; gfx_b=0.55; (gfx_measurestr("VCA", txt_w, txt_h); txt_w /= zp_sc; txt_h /= zp_sc); zp_gx=bx+(bw-txt_w)*0.5; zp_gy=sy+bh+6; zp_drawstr("VCA");
+  zp_setfont(5);
+  lt ? (gfx_r=0.18; gfx_g=0.22; gfx_b=0.28;) : (gfx_r=0.9; gfx_g=0.9; gfx_b=0.9;);
+  gfx_a=1; sprintf(#vca_txt, "%.1f", vca_db); (gfx_measurestr(#vca_txt, txt_w, txt_h); txt_w /= zp_sc; txt_h /= zp_sc); zp_gx=bx+(bw-txt_w)*0.5; zp_gy=sy-txt_h-4; zp_drawstr(#vca_txt);
+  lt ? (gfx_r=0.72; gfx_g=0.16; gfx_b=0.44;) : (gfx_r=0.88; gfx_g=0.22; gfx_b=0.55;);
+  (gfx_measurestr("VCA", txt_w, txt_h); txt_w /= zp_sc; txt_h /= zp_sc); zp_gx=bx+(bw-txt_w)*0.5; zp_gy=sy+bh+6; zp_drawstr("VCA");
 );
 
 calc_crossover();
 
 // ================================================================
 @block
+hsc_blocks_run < 1000000 ? hsc_blocks_run += 1;
 zp_bus_refresh(ZP_BUS_ID);
 // Space Carver comunica contesto mix; non e' requisito del mastering.
 gmem[201] = max(0, -log2db * log(max(0.000001, glue_meter_gr)));
@@ -850,6 +881,18 @@ is_jumping && is_playing ? (
   meter_main_l = 0; meter_main_r = 0; meter_sc_l = 0; meter_sc_r = 0;
   meter_out_l = 0; meter_out_r = 0; meter_delta_l = 0; meter_delta_r = 0;
   meter_s1 = 0; meter_s2 = 0; meter_s3 = 0;
+  meter_s1_raw = 0; meter_s2_raw = 0; meter_s3_raw = 0;
+  sc_env1 = 0; sc_env2 = 0; sc_env3 = 0;
+  sc1_hold = 0; sc2_hold = 0; sc3_hold = 0; sc_winner = 0;
+  slider(68) >= 0.5 ? (
+    sc_w1 = slider(60) >= 0.5 ? 1 : 0;
+    sc_w2 = !sc_w1 && slider(61) >= 0.5 ? 1 : 0;
+    sc_w3 = !sc_w1 && !sc_w2 && slider(62) >= 0.5 ? 1 : 0;
+  ) : (
+    sc_w1 = slider(60) >= 0.5 ? 1 : 0;
+    sc_w2 = slider(61) >= 0.5 ? 1 : 0;
+    sc_w3 = slider(62) >= 0.5 ? 1 : 0;
+  );
   sc_act_l = 0; sc_act_m = 0; sc_act_h = 0;
   speech_env = 0; speech_hold_counter = 0; speech_active = 0; speech_state = 0;
   speech_was_active = 0; vca_return_progress = 1.0; vca_return_start_gr = 1.0; prev_release_mode_gradual = 0; release_mode_just_enabled = 0;
@@ -919,9 +962,13 @@ duck_migrate ? (
 );
 
 main_gain = exp(slider(2) * db2log);
-sc1_g = slider(60) >= 0.5 ? exp(slider(3) * db2log) : 0;
-sc2_g = slider(61) >= 0.5 ? exp(slider(58) * db2log) : 0;
-sc3_g = slider(62) >= 0.5 ? exp(slider(59) * db2log) : 0;
+sc_prio_mode = slider(68) >= 0.5;
+sc1_on_dsp = slider(60) >= 0.5;
+sc2_on_dsp = slider(61) >= 0.5;
+sc3_on_dsp = slider(62) >= 0.5;
+sc1_g = sc1_on_dsp ? exp(slider(3) * db2log) : 0;
+sc2_g = sc2_on_dsp ? exp(slider(58) * db2log) : 0;
+sc3_g = sc3_on_dsp ? exp(slider(59) * db2log) : 0;
 
 speech_thr_db = slider(6);
 thresh_db = slider(7);
@@ -946,6 +993,7 @@ glue_amt = slider(33) / 100.0;
 wet = slider(35) / 100.0;
 
 speech_thr = exp(speech_thr_db * db2log); thresh_v = exp(thresh_db * db2log);
+sc_prio_thr = flat_focus_mode == 1 ? thresh_v : flat_focus_mode == 2 ? speech_thr : min(speech_thr, thresh_v);
 knee_db = max(0, min(12, slider(64))); knee_half = knee_db * 0.5;
 
 eff_dl_tgt = (low_depth / 100.0) * base_int;
@@ -1008,6 +1056,8 @@ srate != last_srate ? (
   main_vca_att = exp(-1.0 / (0.003 * srate));
   main_vca_rel = exp(-1.0 / (0.080 * srate));
   flat_focus_tc = exp(-1.0 / (0.035 * srate));
+  sc_prio_tc = exp(-1.0 / (0.005 * srate));
+  sc_prio_hold_samp = max(1, floor(0.060 * srate));
   memset(la_mL, 0, LA_SIZE * 4);
   la_w = 0; la_xf = 0; la_sc_xf = 0;
   la_update_targets();
@@ -1019,12 +1069,45 @@ srate != last_srate ? (
 s_eff_dl = s_eff_dl * smooth_tc + eff_dl_tgt * (1.0 - smooth_tc); s_eff_dm = s_eff_dm * smooth_tc + eff_dm_tgt * (1.0 - smooth_tc);
 s_eff_dh = s_eff_dh * smooth_tc + eff_dh_tgt * (1.0 - smooth_tc); s_vca_amt = s_vca_amt * smooth_tc + vca_amt_tgt * (1.0 - smooth_tc);
 
-// Sidechain: somma delle fonti accese (3/4, 5/6, 7/8) con il loro guadagno.
-s1a = max(abs(spl2), abs(spl3)) * sc1_g; s1a > meter_s1 ? (meter_s1 = s1a) : (meter_s1 *= DECAY);
-s2a = max(abs(spl4), abs(spl5)) * sc2_g; s2a > meter_s2 ? (meter_s2 = s2a) : (meter_s2 *= DECAY);
-s3a = max(abs(spl6), abs(spl7)) * sc3_g; s3a > meter_s3 ? (meter_s3 = s3a) : (meter_s3 *= DECAY);
-scL = spl2 * sc1_g + spl4 * sc2_g + spl6 * sc3_g;
-scR = spl3 * sc1_g + spl5 * sc2_g + spl7 * sc3_g;
+// Sidechain a priorita' esclusiva (SC1 > SC2 > SC3, nessuna somma):
+// comanda sempre SC1 quando presente; SC2 agisce se SC1 e' silente/spento; SC3 se SC1 e SC2 sono silenti/spenti.
+s1_raw = max(abs(spl2), abs(spl3));
+s2_raw = max(abs(spl4), abs(spl5));
+s3_raw = max(abs(spl6), abs(spl7));
+s1_raw > meter_s1_raw ? (meter_s1_raw = s1_raw) : (meter_s1_raw *= DECAY);
+s2_raw > meter_s2_raw ? (meter_s2_raw = s2_raw) : (meter_s2_raw *= DECAY);
+s3_raw > meter_s3_raw ? (meter_s3_raw = s3_raw) : (meter_s3_raw *= DECAY);
+s1a = s1_raw * sc1_g; s1a > meter_s1 ? (meter_s1 = s1a) : (meter_s1 *= DECAY);
+s2a = s2_raw * sc2_g; s2a > meter_s2 ? (meter_s2 = s2a) : (meter_s2 *= DECAY);
+s3a = s3_raw * sc3_g; s3a > meter_s3 ? (meter_s3 = s3a) : (meter_s3 *= DECAY);
+s1a > sc_env1 ? (sc_env1 = speech_att_coef * sc_env1 + (1.0 - speech_att_coef) * s1a) : (sc_env1 = speech_rel_coef * sc_env1 + (1.0 - speech_rel_coef) * s1a);
+s2a > sc_env2 ? (sc_env2 = speech_att_coef * sc_env2 + (1.0 - speech_att_coef) * s2a) : (sc_env2 = speech_rel_coef * sc_env2 + (1.0 - speech_rel_coef) * s2a);
+s3a > sc_env3 ? (sc_env3 = speech_att_coef * sc_env3 + (1.0 - speech_att_coef) * s3a) : (sc_env3 = speech_rel_coef * sc_env3 + (1.0 - speech_rel_coef) * s3a);
+sc1_on_dsp && sc_env1 >= sc_prio_thr ? (sc1_hold = sc_prio_hold_samp;) : (sc1_hold > 0 ? sc1_hold -= 1;);
+sc2_on_dsp && sc_env2 >= sc_prio_thr ? (sc2_hold = sc_prio_hold_samp;) : (sc2_hold > 0 ? sc2_hold -= 1;);
+sc3_on_dsp && sc_env3 >= sc_prio_thr ? (sc3_hold = sc_prio_hold_samp;) : (sc3_hold > 0 ? sc3_hold -= 1;);
+sc1_act = sc1_on_dsp && sc1_hold > 0;
+sc2_act = sc2_on_dsp && sc2_hold > 0;
+sc3_act = sc3_on_dsp && sc3_hold > 0;
+sc_winner = sc1_act ? 1 : sc2_act ? 2 : sc3_act ? 3 : 0;
+sc_prio_mode ? (
+  sc_winner == 1 ? (w1_t = 1; w2_t = 0; w3_t = 0;) :
+  sc_winner == 2 ? (w1_t = 0; w2_t = 1; w3_t = 0;) :
+  sc_winner == 3 ? (w1_t = 0; w2_t = 0; w3_t = 1;) : (
+    sc1_on_dsp ? (w1_t = 1; w2_t = 0; w3_t = 0;) :
+    sc2_on_dsp ? (w1_t = 0; w2_t = 1; w3_t = 0;) :
+    sc3_on_dsp ? (w1_t = 0; w2_t = 0; w3_t = 1;) : (w1_t = 0; w2_t = 0; w3_t = 0;);
+  );
+) : (
+  w1_t = sc1_on_dsp ? 1 : 0;
+  w2_t = sc2_on_dsp ? 1 : 0;
+  w3_t = sc3_on_dsp ? 1 : 0;
+);
+sc_w1 = sc_w1 * sc_prio_tc + w1_t * (1.0 - sc_prio_tc);
+sc_w2 = sc_w2 * sc_prio_tc + w2_t * (1.0 - sc_prio_tc);
+sc_w3 = sc_w3 * sc_prio_tc + w3_t * (1.0 - sc_prio_tc);
+scL = spl2 * sc1_g * sc_w1 + spl4 * sc2_g * sc_w2 + spl6 * sc3_g * sc_w3;
+scR = spl3 * sc1_g * sc_w1 + spl5 * sc2_g * sc_w2 + spl7 * sc3_g * sc_w3;
 
 // Dual-tap ring buffer: musica/Voice Return al tap fisso (20 ms se attivo, 0 se off);
 // detector sidechain anticipato al tap la_sc_spl (= max - look_req) con crossfade separato.
@@ -1262,46 +1345,68 @@ speech_was_active = speech_active;
 
 // ================================================================
 @serialize
-quick_serialize_version = 2611;
+quick_serialize_version = 2614;
 file_avail(0) >= 0 ? (
   // caricamento (progetto, undo, preset): il preascolto riparte spento
   listen_reset_pending = 1;
   file_avail(0) > 0 ? (
-    file_var(0, quick_serialize_version);
-    quick_serialize_version < 2602 ? duck_migrate = 1;
-    quick_serialize_version >= 2402 && quick_serialize_version <= 2611 ? (
-      file_var(0, quick_point_count);
-      quick_point_count = max(0, min(64, floor(quick_point_count)));
+    file_var(0, ser_ver);
+    ser_ver < 2602 ? duck_migrate = 1;
+    ser_ver >= 2402 && ser_ver <= 2614 ? (
+      file_var(0, ser_cnt);
+      ser_cnt = max(0, min(64, floor(ser_cnt)));
       qpi = 0;
-      loop(quick_point_count, file_var(0, quick_points[qpi]); qpi += 1;);
-      quick_serialize_version >= 2403 ? (
-        file_var(0, quick_last_action);
-        file_var(0, quick_last_action_pos);
-        quick_last_action = max(0, min(2, floor(quick_last_action)));
-      ) : (quick_last_action = 0; quick_last_action_pos = -1;);
-      quick_serialize_version >= 2404 ? (file_var(0, quick_nav_jump); quick_nav_jump = quick_nav_jump ? 1 : 0;) : (quick_nav_jump = 1;);
-      quick_serialize_version >= 2610 ? (
-        qpi = 0; loop(64, file_var(0, quick_cue_modes[qpi]); quick_cue_modes[qpi] = max(0, min(3, floor(quick_cue_modes[qpi] + 0.5))); qpi += 1;);
-        file_var(0, quick_last_action_mode); quick_last_action_mode = max(0, min(3, floor(quick_last_action_mode + 0.5)));
+      loop(ser_cnt, file_var(0, ser_tmp_pts[qpi]); qpi += 1;);
+      ser_ver >= 2403 ? (
+        file_var(0, ser_la);
+        file_var(0, ser_la_pos);
+        ser_la = max(0, min(2, floor(ser_la)));
+      ) : (ser_la = 0; ser_la_pos = -1;);
+      ser_ver >= 2404 ? (file_var(0, ser_nav); ser_nav = ser_nav ? 1 : 0;) : (ser_nav = 1;);
+      ser_ver >= 2610 ? (
+        qpi = 0; loop(64, file_var(0, ser_tmp_modes[qpi]); ser_tmp_modes[qpi] = max(0, min(3, floor(ser_tmp_modes[qpi] + 0.5))); qpi += 1;);
+        file_var(0, ser_la_mode); ser_la_mode = max(0, min(3, floor(ser_la_mode + 0.5)));
       ) : (
-        qpi = 0; loop(64, quick_cue_modes[qpi] = floor(slider(66) + 0.5); qpi += 1;);
-        quick_last_action_mode = floor(slider(66) + 0.5);
+        qpi = 0; loop(64, ser_tmp_modes[qpi] = floor(slider(66) + 0.5); qpi += 1;);
+        ser_la_mode = floor(slider(66) + 0.5);
       );
-      quick_serialize_version >= 2611 ? (
+      ser_ver >= 2611 ? (
         qpi = 0; loop(64,
-          file_var(0, quick_cue_ramps[qpi]); file_var(0, quick_cue_holds[qpi]); file_var(0, quick_timing_dirty[qpi]);
-          quick_cue_ramps[qpi] = max(10, min(1200, floor(quick_cue_ramps[qpi] + 0.5)));
-          quick_cue_holds[qpi] = max(0, min(2000, floor(quick_cue_holds[qpi] / 10 + 0.5) * 10));
-          quick_timing_dirty[qpi] = quick_timing_dirty[qpi] ? 1 : 0; qpi += 1;
+          file_var(0, ser_tmp_ramps[qpi]); file_var(0, ser_tmp_holds[qpi]); file_var(0, ser_tmp_dirty[qpi]);
+          ser_tmp_ramps[qpi] = max(10, min(1200, floor(ser_tmp_ramps[qpi] + 0.5)));
+          ser_tmp_holds[qpi] = max(0, min(2000, floor(ser_tmp_holds[qpi] / 10 + 0.5) * 10));
+          ser_tmp_dirty[qpi] = ser_tmp_dirty[qpi] ? 1 : 0; qpi += 1;
         );
-        file_var(0, quick_last_action_ramp); file_var(0, quick_last_action_hold);
+        file_var(0, ser_la_ramp); file_var(0, ser_la_hold);
       ) : (
-        qpi = 0; loop(64, quick_cue_ramps[qpi] = slider(56); quick_cue_holds[qpi] = slider(57); quick_timing_dirty[qpi] = 0; qpi += 1;);
-        quick_last_action_ramp = slider(56); quick_last_action_hold = slider(57);
+        qpi = 0; loop(64, ser_tmp_ramps[qpi] = slider(56); ser_tmp_holds[qpi] = slider(57); ser_tmp_dirty[qpi] = 0; qpi += 1;);
+        ser_la_ramp = slider(56); ser_la_hold = slider(57);
       );
-      quick_sort(); quick_sel = -1; quick_backup_count = 0; quick_msel_clear(); quick_pref_seen = -1;
-    ) : (quick_point_count = 0; quick_last_action = 0; quick_last_action_pos = -1;);
-  ) : (quick_point_count = 0; quick_last_action = 0; quick_last_action_pos = -1;);
+      ser_inst = 0;
+      ser_ver >= 2614 ? ( file_var(0, ser_inst); );
+      // Carica i cue SOLO all'apertura di un progetto (.rpp, hsc_blocks_run == 0)
+      // oppure in Undo/Redo della stessa istanza (ser_inst == hsc_inst_id).
+      // Se si carica un preset REAPER (istanza gia' attiva e preset da altro progetto o vecchio formato),
+      // mantiene intatti i cue del progetto corrente!
+      (hsc_blocks_run == 0 || (ser_inst > 0 && ser_inst == hsc_inst_id)) ? (
+        quick_point_count = ser_cnt;
+        qpi = 0; loop(ser_cnt, quick_points[qpi] = ser_tmp_pts[qpi]; qpi += 1;);
+        quick_last_action = ser_la; quick_last_action_pos = ser_la_pos;
+        quick_nav_jump = ser_nav;
+        qpi = 0; loop(64,
+          quick_cue_modes[qpi] = ser_tmp_modes[qpi];
+          quick_cue_ramps[qpi] = ser_tmp_ramps[qpi];
+          quick_cue_holds[qpi] = ser_tmp_holds[qpi];
+          quick_timing_dirty[qpi] = ser_tmp_dirty[qpi];
+          qpi += 1;
+        );
+        quick_last_action_mode = ser_la_mode;
+        quick_last_action_ramp = ser_la_ramp; quick_last_action_hold = ser_la_hold;
+        ser_inst > 0 ? ( hsc_inst_id = ser_inst; );
+        quick_sort(); quick_sel = -1; quick_backup_count = 0; quick_msel_clear(); quick_pref_seen = -1;
+      );
+    ) : (hsc_blocks_run == 0 ? (quick_point_count = 0; quick_last_action = 0; quick_last_action_pos = -1;););
+  ) : (hsc_blocks_run == 0 ? (quick_point_count = 0; quick_last_action = 0; quick_last_action_pos = -1;););
 ) : (
   file_var(0, quick_serialize_version);
   file_var(0, quick_point_count);
@@ -1319,6 +1424,7 @@ file_avail(0) >= 0 ? (
     file_var(0, quick_td_write); qpi += 1;
   );
   file_var(0, quick_last_action_ramp); file_var(0, quick_last_action_hold);
+  file_var(0, hsc_inst_id);
 );
 
 @gfx 1050 780
@@ -1327,7 +1433,7 @@ zp_dw = 900.0; zp_dh = (min(1, floor(slider(51))) == 1 ? 150.0 : 700.0); zp_sc =
 // ================================================================
 
 gfx_getchar(); // GUI JSFX: refresh keyboard modifiers used by mouse_cap.
-show_simple = floor(slider(4)) == 0;
+ui_light = floor(slider(4)) == 0;
 view_mode = min(1, floor(slider(51)));
 DOCK_H = 150;
 gfx_layout_init != 1 ? (
@@ -1342,7 +1448,7 @@ gfx_layout_init != 1 ? (
   );
   last_view_mode_ui = view_mode;
 );
-show_simple ? ( gfx_r=0.92; gfx_g=0.94; gfx_b=0.97; gfx_a=1; ) : ( gfx_r=0.08; gfx_g=0.08; gfx_b=0.09; gfx_a=1; );
+ui_light ? ( gfx_r=0.92; gfx_g=0.94; gfx_b=0.97; gfx_a=1; ) : ( gfx_r=0.08; gfx_g=0.08; gfx_b=0.09; gfx_a=1; );
 zp_rect(0, 0, zp_vw, zp_vh);
 
 // GUI typography fixed to TXT 1: two sizes only, body and section title.
@@ -1384,7 +1490,7 @@ mouse_wheel = 0;
 debug_enabled = (slider(53) >= 0.5);
 footer_h = view_mode == 0 ? (debug_enabled ? max(64, ui_font_base * 4.0) : max(42, ui_font_base * 2.55)) : 0;
 footer_y = zp_vh - footer_h;
-content_bottom = show_simple ? 560 : 612;
+content_bottom = 612;
 ui_max_scroll = view_mode == 0 ? max(0, content_bottom - footer_y) : 0;
 view_mode == 0 ? (
   ui_scroll_y -= wheel_delta * 0.45;
@@ -1419,7 +1525,7 @@ loop(3,
     sc_stat[i] == 4 ? sprintf(#sc_tmp, "%s: plugin pins not connected to track channels (plugin I/O).", #scn) :
     sc_stat[i] == 6 ? sprintf(#sc_tmp, "%s active. Routing unverified: Cue Navigator helper not running.", #scn) :
     sc_stat[i] == 7 ? sprintf(#sc_tmp, "%s active but track has %d channels: %d required (I/O, Track channels).", #scn, num_ch, 4 + 2 * i) :
-    sprintf(#sc_tmp, "%s disabled. Field sets input gain.", #scn);
+    sprintf(#sc_tmp, "%s disabled. Micro-knob sets input trim (-24..+24 dB); grey meter previews incoming signal.", #scn);
   ) : (
     sc_stat[i] == 1 ? sprintf(#sc_tmp, "%s: collegata e alimentata (invio o traccia figlia sui canali %s).", #scn, #scc) :
     sc_stat[i] == 2 ? sprintf(#sc_tmp, "%s: arriva segnale sui canali %s ma la fonte e' spenta. Premi %s per usarla.", #scn, #scc, #scn) :
@@ -1427,7 +1533,7 @@ loop(3,
     sc_stat[i] == 4 ? sprintf(#sc_tmp, "%s: i pin del plugin non sono collegati ai canali della traccia (pulsante I/O del plugin).", #scn) :
     sc_stat[i] == 6 ? sprintf(#sc_tmp, "%s accesa. Routing non verificato: l'helper Cue Navigator non e' in esecuzione.", #scn) :
     sc_stat[i] == 7 ? sprintf(#sc_tmp, "%s accesa ma la traccia ha %d canali: ne servono %d (pulsante I/O, Track channels).", #scn, num_ch, 4 + 2 * i) :
-    sprintf(#sc_tmp, "%s spenta. Il campo e' il guadagno della fonte.", #scn);
+    sprintf(#sc_tmp, "%s spenta. La micro-manopola regola il trimmer (-24..+24 dB); il meter grigio mostra il segnale in arrivo.", #scn);
   );
   i == 0 ? strcpy(#sc_msg0, #sc_tmp) : i == 1 ? strcpy(#sc_msg1, #sc_tmp) : strcpy(#sc_msg2, #sc_tmp);
   i += 1;
@@ -1452,7 +1558,7 @@ function ui_tab_button(sl_idx, target_val, bx, by, bw, bh, label, info_id) local
   is_hover = ui_hit(bx, by, bw, bh);
   is_hover ? active_info_id = info_id;
   is_hover && mouse_click ? ( slider(sl_idx) = target_val; notify_slider(sl_idx); );
-  show_simple && !ui_dark_panel ? (
+  ui_light && !ui_dark_panel ? (
     gfx_r=0.82; gfx_g=0.86; gfx_b=0.91; gfx_a=1;
     is_active ? ( gfx_r=0.32; gfx_g=0.67; gfx_b=0.83; ) : is_hover ? ( gfx_r=0.74; gfx_g=0.79; gfx_b=0.85; );
     is_active && sl_idx == 31 && target_val > 0 ? ( gfx_r=0.96; gfx_g=0.72; gfx_b=0.22; );
@@ -1462,19 +1568,19 @@ function ui_tab_button(sl_idx, target_val, bx, by, bw, bh, label, info_id) local
     is_active && sl_idx == 31 && target_val > 0 ? ( gfx_r=0.92; gfx_g=0.65; gfx_b=0.10; );
   );
   zp_rect(bx, sy, bw, bh);
-  show_simple && !ui_dark_panel ? (gfx_r=0.62; gfx_g=0.68; gfx_b=0.75;) : (gfx_r=0.3; gfx_g=0.3; gfx_b=0.3;);
+  ui_light && !ui_dark_panel ? (gfx_r=0.62; gfx_g=0.68; gfx_b=0.75;) : (gfx_r=0.3; gfx_g=0.3; gfx_b=0.3;);
   zp_line(bx, sy, bx+bw, sy); zp_line(bx, sy, bx, sy+bh);
   button_font = 3; zp_setfont(button_font); (gfx_measurestr(label, tw, th); tw /= zp_sc; th /= zp_sc);
   (tw > bw - 6 || bh < ui_font_label + 6) ? ( zp_setfont(5); (gfx_measurestr(label, tw, th); tw /= zp_sc; th /= zp_sc); );
   is_active ? (gfx_r=0.05; gfx_g=0.05; gfx_b=0.06;) :
-              show_simple && !ui_dark_panel ? (gfx_r=0.28; gfx_g=0.31; gfx_b=0.35;) : (gfx_r=0.7; gfx_g=0.7; gfx_b=0.7;);
+              ui_light && !ui_dark_panel ? (gfx_r=0.28; gfx_g=0.31; gfx_b=0.35;) : (gfx_r=0.7; gfx_g=0.7; gfx_b=0.7;);
   zp_gx = bx + (bw-tw)/2; zp_gy = sy + (bh-th)/2; zp_drawstr(label);
 );
 
 // Pulsante d'azione. state: 0 normale, 1 acceso (ciano), 2 allarme (rosso), 3 arancio.
 function ui_cue_button(bx, by, bw, bh, label, state, enabled, info_id) local(is_hover, tw, th, sy, clicked, light) (
   sy = ui_sy(by);
-  light = show_simple && !ui_dark_panel;
+  light = ui_light && !ui_dark_panel;
   is_hover = ui_hit(bx, by, bw, bh);
   is_hover ? active_info_id = info_id;
   clicked = is_hover && mouse_click && enabled;
@@ -1512,7 +1618,7 @@ function ui_help_button(bx, by, bw, bh, pid) local(is_hover, clicked, light, sy,
   is_hover = ui_hit(bx, by, bw, bh);
   is_hover ? active_info_id = 99;
   clicked = is_hover && mouse_click;
-  light = show_simple && !ui_dark_panel;
+  light = ui_light && !ui_dark_panel;
   light ? (
     gfx_r = is_hover ? 0.30 : 0.22;
     gfx_g = is_hover ? 0.50 : 0.38;
@@ -1585,7 +1691,7 @@ function ui_knob(sl_idx, kx, ky, r, min_v, max_v, def_v, label, unit, cr, cg, cb
 local(lt, val, norm_val, ang_min, ang_max, ang, is_hover, hover_mult, tw, th, sy,
       meter_enabled, meter_db, meter_norm, meter_ang, meter_above, meter_r, tick_x1, tick_y1, tick_x2, tick_y2)
 (
-  lt = show_simple && !ui_dark_panel;
+  lt = ui_light && !ui_dark_panel;
   sy = ui_sy(ky);
   strlen(label) == 0 ?
     is_hover = ui_hit(kx-r-8, ky-r-5, 2*r+16, 2*r+2*r+10)
@@ -1613,7 +1719,7 @@ local(lt, val, norm_val, ang_min, ang_max, ang, is_hover, hover_mult, tw, th, sy
     meter_ang = ang_min + meter_norm * (ang_max - ang_min);
     meter_above = meter_db >= val;
     meter_r = r + 6;
-    gfx_r=0.27; gfx_g=0.28; gfx_b=0.33; gfx_a=0.72;
+    lt ? (gfx_r=0.70; gfx_g=0.76; gfx_b=0.82; gfx_a=0.85;) : (gfx_r=0.27; gfx_g=0.28; gfx_b=0.33; gfx_a=0.72;);
     zp_arc(kx, sy, meter_r, ang_min, ang_max, 1);
     zp_arc(kx, sy, meter_r-1, ang_min, ang_max, 1);
     meter_above ? ( gfx_r=min(1.0, cr*1.28); gfx_g=min(1.0, cg*1.28); gfx_b=min(1.0, cb*1.28); gfx_a=1;
@@ -1621,7 +1727,7 @@ local(lt, val, norm_val, ang_min, ang_max, ang, is_hover, hover_mult, tw, th, sy
     meter_norm > 0.001 ? ( zp_arc(kx, sy, meter_r, ang_min, meter_ang, 1); zp_arc(kx, sy, meter_r-1, ang_min, meter_ang, 1); );
     tick_x1 = kx + cos(ang) * (r + 3); tick_y1 = sy + sin(ang) * (r + 3);
     tick_x2 = kx + cos(ang) * (r + 9); tick_y2 = sy + sin(ang) * (r + 9);
-    gfx_r=0.94; gfx_g=0.95; gfx_b=0.98; gfx_a=0.92;
+    lt ? (gfx_r=0.14; gfx_g=0.18; gfx_b=0.24; gfx_a=0.92;) : (gfx_r=0.94; gfx_g=0.95; gfx_b=0.98; gfx_a=0.92;);
     zp_line(tick_x1, tick_y1, tick_x2, tick_y2, 1);
   );
 
@@ -1646,42 +1752,89 @@ local(lt, val, norm_val, ang_min, ang_max, ang, is_hover, hover_mult, tw, th, sy
   zp_setfont(5); (gfx_measurestr(#val_str, tw, th); tw /= zp_sc; th /= zp_sc); zp_gx = kx - tw/2; zp_gy = sy + r + 6; zp_drawstr(#val_str);
 );
 
-// Campo numerico trascinabile (guadagno delle fonti sidechain).
-function ui_field(sl_idx, fx, fy, fw, fh, min_v, max_v, def_v, enabled, info_id) local(sy, is_hover, val, tw, th) (
-  sy = ui_sy(fy);
-  is_hover = ui_hit(fx, fy, fw, fh);
+// Micro-manopola bipolare (-24..+24 dB, centro a ore 12 = 0 dB) per i trimmer sidechain.
+function ui_micro_knob(sl_idx, kx, ky, r, min_v, max_v, def_v, enabled, active_drv, cr, cg, cb, info_id)
+local(lt, val, norm_val, ang_min, ang_max, ang_mid, ang, is_hover, hover_mult, sy, tw, th, a1, a2)
+(
+  lt = ui_light && !ui_dark_panel;
+  sy = ui_sy(ky);
+  is_hover = ui_hit(kx - r - 3, ky - r - 3, 2 * r + 42, 2 * r + 6);
   is_hover ? active_info_id = info_id;
   val = ui_drag(sl_idx, is_hover && enabled, min_v, max_v, def_v);
-  gfx_a = 1; gfx_r=0.13; gfx_g=0.13; gfx_b=0.16; is_hover && enabled ? (gfx_r=0.20; gfx_g=0.20; gfx_b=0.24;);
-  zp_rect(fx, sy, fw, fh);
-  gfx_r=0.30; gfx_g=0.30; gfx_b=0.35; zp_line(fx, sy+fh-1, fx+fw, sy+fh-1);
-  zp_setfont(5); sprintf(#fld_txt, "%+.1f dB", val); (gfx_measurestr(#fld_txt, tw, th); tw /= zp_sc; th /= zp_sc);
-  enabled ? (gfx_r=0.86; gfx_g=0.88; gfx_b=0.92;) : (gfx_r=0.40; gfx_g=0.40; gfx_b=0.45;);
-  zp_gx = fx + (fw - tw) / 2; zp_gy = sy + (fh - th) / 2; zp_drawstr(#fld_txt);
+  hover_mult = (is_hover || ui_drag_id == sl_idx) && enabled ? 1.35 : 0.95;
+
+  ang_min = 2.356; ang_max = 7.068; ang_mid = 4.712;
+  norm_val = (val - min_v) / max(0.0001, max_v - min_v);
+  ang = ang_min + norm_val * (ang_max - ang_min);
+
+  (is_hover || ui_drag_id == sl_idx) && enabled ? (
+    gfx_r=cr; gfx_g=cg; gfx_b=cb; gfx_a= lt ? 0.16 : 0.12;
+    zp_circle(kx, sy, r + 3, 1, 1);
+  );
+
+  // corpo manopola coerente con ui_knob
+  lt ? (gfx_r=0.98; gfx_g=0.99; gfx_b=1.0;) : (gfx_r=0.30; gfx_g=0.32; gfx_b=0.36;);
+  gfx_a = enabled ? 1.0 : 0.55;
+  zp_circle(kx, sy, r + 1, 1, 1);
+  lt ? (gfx_r=0.92; gfx_g=0.94; gfx_b=0.97;) : (gfx_r=0.19; gfx_g=0.20; gfx_b=0.23;);
+  zp_circle(kx, sy, r, 1, 1);
+
+  // tacca di riferimento 0 dB (ore 12)
+  lt ? (gfx_r=0.50; gfx_g=0.56; gfx_b=0.64;) : (gfx_r=0.45; gfx_g=0.47; gfx_b=0.54;);
+  gfx_a = enabled ? 0.85 : 0.40;
+  zp_line(kx, sy - r - 2, kx, sy - r + 1);
+
+  // arco bipolare da 0 dB al valore attuale
+  abs(val) > 0.05 ? (
+    a1 = min(ang_mid, ang); a2 = max(ang_mid, ang);
+    enabled ? (gfx_r=min(1, cr*hover_mult); gfx_g=min(1, cg*hover_mult); gfx_b=min(1, cb*hover_mult); gfx_a=1;)
+            : (gfx_r=0.45; gfx_g=0.47; gfx_b=0.52; gfx_a=0.50;);
+    zp_arc(kx, sy, r - 1.5, a1, a2, 1);
+    zp_arc(kx, sy, r - 2.5, a1, a2, 1);
+  );
+
+  // lancetta
+  active_drv ? (gfx_r=0.96; gfx_g=0.66; gfx_b=0.14;)
+             : (lt ? (gfx_r=0.18; gfx_g=0.20; gfx_b=0.24;) : (gfx_r=0.90; gfx_g=0.92; gfx_b=0.95;));
+  gfx_a = enabled ? 1.0 : 0.45;
+  zp_line(kx, sy, kx + cos(ang) * (r - 1), sy + sin(ang) * (r - 1));
+
+  // valore numerico compatto a destra della manopolina
+  zp_setfont(5);
+  sprintf(#mk_txt, "%+.1f", val);
+  (gfx_measurestr(#mk_txt, tw, th); tw /= zp_sc; th /= zp_sc);
+  active_drv ? (lt ? (gfx_r=0.72; gfx_g=0.40; gfx_b=0.04;) : (gfx_r=0.98; gfx_g=0.72; gfx_b=0.20;))
+  : enabled ? (lt ? (gfx_r=0.22; gfx_g=0.26; gfx_b=0.32;) : (gfx_r=0.84; gfx_g=0.86; gfx_b=0.90;))
+            : (lt ? (gfx_r=0.55; gfx_g=0.60; gfx_b=0.66;) : (gfx_r=0.42; gfx_g=0.44; gfx_b=0.48;));
+  gfx_a = 1;
+  zp_gx = kx + r + 5; zp_gy = sy - th * 0.5;
+  zp_drawstr(#mk_txt);
 );
 
 function draw_box(x, y, w, h, title, cr, cg, cb) local(sy) (
   sy = ui_sy(y);
   gfx_a = 1;
-  show_simple && !ui_dark_panel ? (gfx_r=0.85; gfx_g=0.89; gfx_b=0.94;) : (gfx_r=0.11; gfx_g=0.11; gfx_b=0.13;);
+  ui_light && !ui_dark_panel ? (gfx_r=0.85; gfx_g=0.89; gfx_b=0.94;) : (gfx_r=0.11; gfx_g=0.11; gfx_b=0.13;);
   zp_rect(x, sy, w, h);
   zp_setfont(3); gfx_r=cr; gfx_g=cg; gfx_b=cb; zp_gx = x + 10; zp_gy = sy + 5; zp_drawstr(title);
   gfx_a = 0.6; zp_line(x + 10, sy + 24, x + w - 10, sy + 24); gfx_a = 1;
 );
 
-function draw_led(x, y, on, label, cr, cg, cb) local(sy) (
-  sy = ui_sy(y);
-  gfx_a = 1; gfx_r=0.17; gfx_g=0.17; gfx_b=0.20; zp_circle(x, sy, 5, 1, 1);
+function draw_led(x, y, on, label, cr, cg, cb) local(sy, lt) (
+  sy = ui_sy(y); lt = ui_light && !ui_dark_panel;
+  gfx_a = 1; lt ? (gfx_r=0.72; gfx_g=0.76; gfx_b=0.82;) : (gfx_r=0.17; gfx_g=0.17; gfx_b=0.20;);
+  zp_circle(x, sy, 5, 1, 1);
   on ? (gfx_r=cr; gfx_g=cg; gfx_b=cb; zp_circle(x, sy, 5, 1, 1);) : 0;
   zp_setfont(5);
-  on ? (gfx_r=min(1, cr*1.1); gfx_g=min(1, cg*1.1); gfx_b=min(1, cb*1.1);) : (show_simple && !ui_dark_panel ? (gfx_r=0.50; gfx_g=0.55; gfx_b=0.60;) : (gfx_r=0.45; gfx_g=0.45; gfx_b=0.50;));
+  on ? (lt ? (gfx_r=cr*0.78; gfx_g=cg*0.78; gfx_b=cb*0.78;) : (gfx_r=min(1, cr*1.1); gfx_g=min(1, cg*1.1); gfx_b=min(1, cb*1.1);))
+     : (lt ? (gfx_r=0.46; gfx_g=0.51; gfx_b=0.58;) : (gfx_r=0.45; gfx_g=0.45; gfx_b=0.50;));
   zp_gx = x + 10; zp_gy = sy - 7; zp_drawstr(label);
 );
 
 // Barra orizzontale di livello (ampiezza di picco) con etichetta e valore.
 function draw_hmeter(x, y, w, h, amp, label, cr, cg, cb) local(sy, db, rel, bw, light) (
   sy = ui_sy(y);
-  light = show_simple && !ui_dark_panel;
+  light = ui_light && !ui_dark_panel;
   db = max(-60, amp2db(amp)); rel = max(0, min(1, (db + 60) / 66));
   bw = w - 92;
   zp_setfont(5); light ? (gfx_r=0.30; gfx_g=0.35; gfx_b=0.40;) : (gfx_r=0.62; gfx_g=0.64; gfx_b=0.72;);
@@ -1697,7 +1850,7 @@ function draw_hmeter(x, y, w, h, amp, label, cr, cg, cb) local(sy, db, rel, bw, 
 
 // Barra di riduzione in dB (Carve / Duck) per Simple e Dock.
 function draw_dbbar(x, y, w, h, db, label, cr, cg, cb) local(sy, light) (
-  sy = ui_sy(y); light = show_simple && !ui_dark_panel;
+  sy = ui_sy(y); light = ui_light && !ui_dark_panel;
   zp_setfont(5); light ? (gfx_r=0.30; gfx_g=0.35; gfx_b=0.40;) : (gfx_r=0.62; gfx_g=0.64; gfx_b=0.72;);
   gfx_a = 1; zp_gx = x; zp_gy = sy - 3; zp_drawstr(label);
   light ? (gfx_r=0.76; gfx_g=0.81; gfx_b=0.87;) : (gfx_r=0.16; gfx_g=0.16; gfx_b=0.19;);
@@ -1927,15 +2080,68 @@ local(sy, qx, qy, qh, x, tw, th, i, t0, t1, span, lx, lw, px, cx, best, bestd, m
   ui_dark_panel = 0;
 );
 
+function hsc_draw_sun(icx, icy, icr) local(ick, ica, icc, ics) (
+  zp_circle(icx, icy, icr * 0.45, 1, 1);
+  ick = 0;
+  loop(8,
+    ica = ick * $pi * 0.25;
+    icc = cos(ica); ics = sin(ica);
+    zp_line(icx + icc * icr * 0.72, icy + ics * icr * 0.72, icx + icc * icr * 1.08, icy + ics * icr * 1.08);
+    ick += 1;
+  );
+);
+function hsc_draw_moon(icx, icy, icr, mbr, mbg, mbb) (
+  zp_circle(icx, icy, icr * 0.85, 1, 1);
+  gfx_r = mbr; gfx_g = mbg; gfx_b = mbb; gfx_a = 1;
+  zp_circle(icx + icr * 0.36, icy - icr * 0.20, icr * 0.68, 1, 1);
+);
+function ui_theme_switch_btn(tx, ty, tw0, th0, info_id) local(hv, br, bg, bb, lbl, itw, ith, icw, icg, isx, icy) (
+  hv = ui_hit(tx, ty, tw0, th0);
+  hv ? ( active_info_id = info_id; );
+  hv && mouse_click ? (
+    slider(4) = ui_light ? 1 : 0;
+    notify_slider(4);
+  );
+  ui_light ? (
+    br = hv ? 0.82 : 0.88; bg = hv ? 0.87 : 0.92; bb = hv ? 0.93 : 0.97;
+    gfx_r = br; gfx_g = bg; gfx_b = bb; gfx_a = 1; zp_rect(tx, ty, tw0, th0);
+    gfx_r = 0.12; gfx_g = 0.60; gfx_b = 0.78; gfx_a = 0.95; zp_rect(tx + 1, ty + 1, tw0 - 2, 2);
+    gfx_r = hv ? 0.12 : 0.50; gfx_g = hv ? 0.60 : 0.62; gfx_b = hv ? 0.78 : 0.74; gfx_a = 0.92;
+  ) : (
+    br = hv ? 0.20 : 0.14; bg = hv ? 0.22 : 0.16; bb = hv ? 0.27 : 0.21;
+    gfx_r = br; gfx_g = bg; gfx_b = bb; gfx_a = 1; zp_rect(tx, ty, tw0, th0);
+    gfx_r = 0.92; gfx_g = 0.58; gfx_b = 0.18; gfx_a = 0.95; zp_rect(tx + 1, ty + 1, tw0 - 2, 2);
+    gfx_r = hv ? 0.98 : 0.68; gfx_g = hv ? 0.68 : 0.45; gfx_b = hv ? 0.28 : 0.18; gfx_a = 0.92;
+  );
+  zp_rect(tx, ty, tw0, 1); zp_rect(tx, ty + th0 - 1, tw0, 1);
+  zp_rect(tx, ty, 1, th0); zp_rect(tx + tw0 - 1, ty, 1, th0);
+  lbl = ui_light ? (ui_lang == 1 ? "LIGHT" : "CHIARO") : (ui_lang == 1 ? "DARK" : "SCURO");
+  zp_setfont(5);
+  (gfx_measurestr(lbl, itw, ith); itw /= zp_sc; ith /= zp_sc);
+  icw = 11; icg = 5;
+  isx = tx + (tw0 - (icw + icg + itw)) * 0.5;
+  icy = ty + th0 * 0.5 + 0.5;
+  ui_light ? (
+    gfx_r = 0.84; gfx_g = 0.50; gfx_b = 0.06; gfx_a = 1;
+    hsc_draw_sun(isx + 5.5, icy, 5.2);
+    gfx_r = 0.10; gfx_g = 0.15; gfx_b = 0.22; gfx_a = 1;
+  ) : (
+    gfx_r = 1.00; gfx_g = 0.72; gfx_b = 0.34; gfx_a = 1;
+    hsc_draw_moon(isx + 5.5, icy, 5.0, br, bg, bb);
+    gfx_r = 0.94; gfx_g = 0.96; gfx_b = 0.99; gfx_a = 1;
+  );
+  zp_gx = isx + icw + icg; zp_gy = ty + (th0 - ith) * 0.5 + 0.8; zp_drawstr(lbl);
+);
+
 // ================================================================
-// TESTATA (FULL): nome, Partenza, preascolto, profilo, vista
+// TESTATA (FULL): nome, Partenza, preascolto, tema, vista
 // ================================================================
 function draw_header() local(rx, ban_w) (
   zp_setfont(2);
-  show_simple ? (gfx_r=0.18; gfx_g=0.24; gfx_b=0.30;) : (gfx_r=0.8; gfx_g=0.8; gfx_b=0.85;);
+  ui_light ? (gfx_r=0.18; gfx_g=0.24; gfx_b=0.30;) : (gfx_r=0.8; gfx_g=0.8; gfx_b=0.85;);
   zp_gx = 18; zp_gy = 6; zp_drawstr("ZP HSC");
-  zp_setfont(5); show_simple ? (gfx_r=0.43; gfx_g=0.49; gfx_b=0.56;) : (gfx_r=0.45; gfx_g=0.45; gfx_b=0.52;);
-  zp_gx = 18; zp_gy = 30; show_simple ? zp_drawstr("Simple  v2.6") : zp_drawstr("Advanced  v2.6");
+  zp_setfont(5); ui_light ? (gfx_r=0.43; gfx_g=0.49; gfx_b=0.56;) : (gfx_r=0.45; gfx_g=0.45; gfx_b=0.52;);
+  zp_gx = 18; zp_gy = 30; zp_drawstr("v2.6.15");
 
   zp_gx = 110; zp_gy = 18; zp_drawstr(ui_lang == 1 ? "START" : "PARTENZA");
   ui_cue_button(184, 12, 62, 26, "SCORE", preset_match(0), 1, 70) ? preset_apply(0);
@@ -1947,89 +2153,99 @@ function draw_header() local(rx, ban_w) (
   rx -= 32;
   ui_tab_button(51, 1, rx - 60, 12, 60, 26, "DOCK", 51);
   ui_tab_button(51, 0, rx - 60 - 4 - 56, 12, 56, 26, "FULL", 51);
-  ui_tab_button(4, 1, rx - 120 - 16 - 92, 12, 92, 26, "ADVANCED", 4);
-  ui_tab_button(4, 0, rx - 228 - 4 - 74, 12, 74, 26, "SIMPLE", 4);
-  ban_w = max(120, rx - 306 - 384 - 10);
+  ui_theme_switch_btn(rx - 120 - 16 - 88, 12, 88, 26, 4);
+  ban_w = max(120, rx - 224 - 384 - 10);
   slider(31) > 0 && (quick_lost_n > 0 || quick_missing_n > 0) ? (
     draw_listen_banner(384, 12, ban_w / 2 - 2, 26); draw_lost_banner(384 + ban_w / 2 + 2, 12, ban_w / 2 - 2, 26);
   ) : (
     draw_listen_banner(384, 12, ban_w, 26); draw_lost_banner(384, 12, ban_w, 26);
   );
 
-  show_simple ? (gfx_r=0.80; gfx_g=0.85; gfx_b=0.91;) : (gfx_r=0.16; gfx_g=0.16; gfx_b=0.20;);
+  ui_light ? (gfx_r=0.80; gfx_g=0.85; gfx_b=0.91;) : (gfx_r=0.16; gfx_g=0.16; gfx_b=0.20;);
   gfx_a = 1; zp_line(0, 50, zp_vw, 50);
 );
 
 view_mode == 0 ? (
 ui_scroll_widgets = 1;
-show_simple ? (
-  // ================= SIMPLE: i controlli principali dell'Advanced =================
-  sx = 18; sw = zp_vw - 36;
-  draw_box(sx, 58, sw, 232, ui_lang == 1 ? "PRIMARY CONTROLS" : "CONTROLLI PRINCIPALI", 0.20, 0.36, 0.50);
-  zp_setfont(5); gfx_r=0.36; gfx_g=0.42; gfx_b=0.49; zp_gx = sx + 200; zp_gy = ui_sy(64);
-  zp_drawstr(ui_lang == 1 ? "Same parameters as Advanced: changes here apply to both." : "Gli stessi parametri dell'Advanced: cio' che cambi qui cambia anche la'.");
-  sk = (sw - 300) / 5;
-  ui_knob(6,  sx + sk * 0.5, 175, 26, -60, 0, -35, ui_lang == 1 ? "Voice" : "Voce", "dB", 0.20, 0.70, 0.40, 6);
-  ui_knob(16, sx + sk * 1.5, 175, 26, 0, 150, 100, ui_lang == 1 ? "Space" : "Spazio", "%", 0.16, 0.62, 0.80, 16);
-  ui_knob(24, sx + sk * 2.5, 175, 26, -40, 0, -15, "Duck", "dB", 0.84, 0.30, 0.55, 24);
-  ui_knob(28, sx + sk * 3.5, 175, 26, 20, 4000, 470, ui_lang == 1 ? "Release" : "Rientro", "ms", 0.84, 0.50, 0.22, 28);
-  ui_knob(35, sx + sk * 4.5, 175, 26, 0, 100, 100, "Mix", "%", 0.48, 0.48, 0.52, 35);
-
-  stx = sx + sw - 286;
-  gfx_r=0.78; gfx_g=0.83; gfx_b=0.89; gfx_a=1; zp_rect(stx - 12, ui_sy(92), 1, 186);
-  draw_dbbar(stx, 106, 274, 12, carve_db_disp, "CARVE", 0.18, 0.60, 0.80);
-  draw_dbbar(stx, 136, 274, 12, duck_db_disp, "DUCK", 0.84, 0.42, 0.24);
-  draw_hmeter(stx, 166, 274, 10, max(meter_main_l, meter_main_r), "MAIN", 0.18, 0.75, 0.35);
-  draw_hmeter(stx, 190, 274, 10, max(meter_sc_l, meter_sc_r), "VOCE", 0.14, 0.62, 0.80);
-  draw_hmeter(stx, 214, 274, 10, max(meter_out_l, meter_out_r), "OUT", 0.18, 0.75, 0.35);
-  draw_led(stx + 6, 252, speech_state == 1, "VOCE", 0.18, 0.70, 0.40);
-  draw_led(stx + 80, 252, speech_state == 2, "HOLD", 0.90, 0.58, 0.16);
-  draw_led(stx + 154, 252, glue_active, "GLUE", 0.62, 0.40, 0.90);
-  sc_problem ? (zp_setfont(5); gfx_r=0.85; gfx_g=0.35; gfx_b=0.20; zp_gx = stx; zp_gy = ui_sy(268); zp_drawstr(ui_lang == 1 ? "Sidechain: check routing (Advanced, VOICE block)" : "Sidechain: controlla il routing (Advanced, blocco VOCE)"););
-
-  draw_cue_bar(sx, 302, sw, 1);
-
-  draw_box(sx, 430, sw, 64, ui_lang == 1 ? "DELTA AUDITION" : "PREASCOLTO DEL TOLTO", 0.20, 0.36, 0.50);
-  ui_tab_button(31, 0, sx + 12, 460, 60, 24, "OFF", 31);
-  ui_tab_button(31, 1, sx + 76, 460, 80, 24, "CARVER", 31);
-  ui_tab_button(31, 2, sx + 160, 460, 60, 24, "VCA", 31);
-  ui_tab_button(31, 3, sx + 224, 460, 74, 24, ui_lang == 1 ? "ALL" : "TUTTO", 31);
-  zp_setfont(5); gfx_r=0.36; gfx_g=0.42; gfx_b=0.49; zp_gx = sx + 312; zp_gy = ui_sy(465);
-  slider(31) > 0 ? (gfx_r=0.80; gfx_g=0.45; gfx_b=0.05; zp_drawstr(ui_lang == 1 ? "Auditioning removed sound only. OFF = normal output." : "Stai ascoltando solo cio' che viene tolto. OFF = uscita normale.")) :
-                   zp_drawstr(ui_lang == 1 ? "OFF = normal output. Meters always display true output." : "OFF = uscita normale. I livelli misurano sempre l'uscita vera.");
-) : (
-  // ================= ADVANCED =================
   // ---- riga 1: VOCE -> CARVER -> VCA ----
-  draw_box(10, 58, 250, 210, "VOCE", 0.20, 0.85, 0.45);
-  zp_setfont(5); gfx_r=0.45; gfx_g=0.45; gfx_b=0.52; zp_gx = 64; zp_gy = ui_sy(65); zp_drawstr("sidechain");
-  // solo le fonti che il routing rende disponibili; sotto, come aprire la successiva
-  i = 0; sc_row = 0; sc_hint_done = 0;
+  ui_light ? draw_box(10, 58, 250, 210, "VOCE", 0.10, 0.56, 0.30) : draw_box(10, 58, 250, 210, "VOCE", 0.20, 0.85, 0.45);
+  zp_setfont(5); ui_light ? (gfx_r=0.38; gfx_g=0.44; gfx_b=0.52;) : (gfx_r=0.45; gfx_g=0.45; gfx_b=0.52;);
+  zp_gx = 64; zp_gy = ui_sy(65); zp_drawstr("sidechain");
+  sc_prio_ui = slider(68) >= 0.5;
+  ui_cue_button(156, 61, 46, 19, "FULL", !sc_prio_ui, 1, 82) ? ( slider(68) = 0; notify_slider(68); );
+  ui_cue_button(206, 61, 46, 19, "PRIO", sc_prio_ui, 1, 82) ? ( slider(68) = 1; notify_slider(68); );
+  // Tre ingressi sidechain (PRIO 1>2>3 oppure FULL somma): micro-manopola trimmer, meter pre/post, tacca soglia e spia di chi comanda.
+  sc_max_env = max(sc_env1, max(sc_env2, sc_env3));
+  sc_thr_rel = max(0, min(1, (slider(6) + 60) / 66));
+  i = 0;
   loop(3,
-    sy_row = 90 + sc_row * 26;
+    sy_row = 86 + i * 26;
     sc_on_idx = 60 + i; sc_g_idx = i == 0 ? 3 : i == 1 ? 58 : 59; st = sc_stat[i];
-    (st > 0 || i == 0) ? (
-      i == 0 ? strcpy(#sc_lbl, "SC1 3/4") : i == 1 ? strcpy(#sc_lbl, "SC2 5/6") : strcpy(#sc_lbl, "SC3 7/8");
-      ui_cue_button(18, sy_row, 66, 20, #sc_lbl, slider(sc_on_idx) >= 0.5 ? (st == 7 || st == 4 || st == 3 ? 2 : 1) : 0, 1, 65 + i) ? (
-        slider(sc_on_idx) = slider(sc_on_idx) >= 0.5 ? 0 : 1; notify_slider(sc_on_idx);
-      );
-      ui_field(sc_g_idx, 88, sy_row, 62, 20, -24, 24, 0, slider(sc_on_idx) >= 0.5, 65 + i);
-      sc_m = i == 0 ? meter_s1 : i == 1 ? meter_s2 : meter_s3;
-      sc_rel = max(0, min(1, (amp2db(sc_m) + 60) / 66));
-      gfx_r=0.16; gfx_g=0.16; gfx_b=0.19; gfx_a=1; zp_rect(156, ui_sy(sy_row + 6), 74, 8);
-      slider(sc_on_idx) >= 0.5 && sc_rel > 0.002 ? (gfx_r=0.20; gfx_g=0.85; gfx_b=0.45; zp_rect(156, ui_sy(sy_row + 6), 74 * sc_rel, 8););
-      // spia di routing
-      st == 1 ? (gfx_r=0.20; gfx_g=0.90; gfx_b=0.45;) : st == 2 ? (gfx_r=0.14; gfx_g=0.72; gfx_b=0.83;) :
-      st == 3 ? (gfx_r=0.95; gfx_g=0.62; gfx_b=0.15;) : (st == 4 || st == 7) ? (gfx_r=0.95; gfx_g=0.28; gfx_b=0.25;) :
-      st == 6 ? (gfx_r=0.45; gfx_g=0.60; gfx_b=0.48;) : (gfx_r=0.25; gfx_g=0.25; gfx_b=0.30;);
-      zp_circle(243, ui_sy(sy_row + 10), 5, 1, 1);
-      ui_hit(18, sy_row, 236, 20) ? active_info_id = 65 + i;
-      sc_row += 1;
-    ) : !sc_hint_done ? (
-      zp_setfont(5); gfx_r=0.50; gfx_g=0.52; gfx_b=0.60; zp_gx = 20; zp_gy = ui_sy(sy_row + 3);
-      sprintf(#sc_hint, ui_lang == 1 ? "SC%d: set Track channels to %d (I/O)" : "SC%d: porta Track channels a %d (I/O)", i + 1, 4 + 2 * i); zp_drawstr(#sc_hint);
-      ui_hit(18, sy_row, 236, 20) ? active_info_id = 68;
-      sc_hint_done = 1; sc_row += 1;
+    sc_on_f = slider(sc_on_idx) >= 0.5;
+    sc_avail = (st > 0 || i == 0);
+    sc_m_post = i == 0 ? meter_s1 : i == 1 ? meter_s2 : meter_s3;
+    sc_m_raw = i == 0 ? meter_s1_raw : i == 1 ? meter_s2_raw : meter_s3_raw;
+    sc_e = i == 0 ? sc_env1 : i == 1 ? sc_env2 : sc_env3;
+    sc_prio_ui ? (
+      sc_is_win = (sc_winner == i + 1);
+      sc_drv = sc_on_f && sc_is_win && (sc_e >= speech_thr || speech_state == 1);
+      sc_carv_drv = sc_on_f && sc_is_win && !sc_drv;
+    ) : (
+      sc_drv = sc_on_f && ((sc_e >= speech_thr) || (speech_state == 1 && sc_e > 0.0001 && sc_e >= sc_max_env * 0.70));
+      sc_carv_drv = sc_on_f && !sc_drv && (sc_e >= thresh_v);
     );
+
+    i == 0 ? strcpy(#sc_lbl, "SC1 3/4") : i == 1 ? strcpy(#sc_lbl, "SC2 5/6") : strcpy(#sc_lbl, "SC3 7/8");
+    ui_cue_button(18, sy_row, 58, 20, #sc_lbl, sc_on_f ? (st == 7 || st == 4 || st == 3 ? 2 : sc_drv ? 3 : 1) : 0, sc_avail, sc_avail ? (65 + i) : 68) ? (
+      slider(sc_on_idx) = sc_on_f ? 0 : 1; notify_slider(sc_on_idx);
+    );
+    ui_micro_knob(sc_g_idx, 89, sy_row + 10, 8.5, -24, 24, 0, sc_avail, sc_drv, ui_light ? 0.10 : 0.20, ui_light ? 0.62 : 0.85, ui_light ? 0.34 : 0.45, sc_avail ? (65 + i) : 68);
+
+    // Barra livello + tacca Voice Thresh + stato attivo
+    mx_sc = 140; mw_sc = 92; my_sc = ui_sy(sy_row + 5); mh_sc = 10;
+    ui_light ? (gfx_r=0.76; gfx_g=0.81; gfx_b=0.87;) : (gfx_r=0.16; gfx_g=0.16; gfx_b=0.19;);
+    gfx_a = 1; zp_rect(mx_sc, my_sc, mw_sc, mh_sc);
+    sc_avail ? (
+      sc_on_f ? (
+        sc_rel = max(0, min(1, (amp2db(sc_m_post) + 60) / 66));
+        sc_rel > 0.002 ? (
+          sc_drv ? (gfx_r=0.96; gfx_g=0.64; gfx_b=0.12;) :
+          sc_carv_drv ? (gfx_r=0.14; gfx_g=0.76; gfx_b=0.88;) :
+          (gfx_r=0.20; gfx_g=0.82; gfx_b=0.45;);
+          zp_rect(mx_sc, my_sc, mw_sc * sc_rel, mh_sc);
+        );
+        sc_drv ? (
+          gfx_r=0.98; gfx_g=0.70; gfx_b=0.16; gfx_a=0.95;
+          zp_rect(mx_sc, my_sc, mw_sc, 1); zp_rect(mx_sc, my_sc + mh_sc - 1, mw_sc, 1);
+          zp_rect(mx_sc, my_sc, 1, mh_sc); zp_rect(mx_sc + mw_sc - 1, my_sc, 1, mh_sc);
+          gfx_a=1;
+        );
+      ) : (
+        // Segnale grezzo in ingresso anche a fonte spenta (preview)
+        sc_rel = max(0, min(1, (amp2db(sc_m_raw) + 60) / 66));
+        sc_rel > 0.002 ? (
+          ui_light ? (gfx_r=0.50; gfx_g=0.60; gfx_b=0.70;) : (gfx_r=0.34; gfx_g=0.44; gfx_b=0.54;);
+          zp_rect(mx_sc, my_sc + 2, mw_sc * sc_rel, mh_sc - 4);
+        );
+      );
+      // Tacca verticale della Voice Threshold sulla barra
+      sc_tx = mx_sc + mw_sc * sc_thr_rel;
+      ui_light ? (gfx_r=0.16; gfx_g=0.20; gfx_b=0.26; gfx_a=0.80;) : (gfx_r=0.92; gfx_g=0.94; gfx_b=0.98; gfx_a=0.78;);
+      zp_line(sc_tx, my_sc - 2, sc_tx, my_sc + mh_sc + 1);
+      gfx_a = 1;
+    ) : (
+      zp_setfont(5); ui_light ? (gfx_r=0.46; gfx_g=0.52; gfx_b=0.60;) : (gfx_r=0.44; gfx_g=0.46; gfx_b=0.54;);
+      sprintf(#sc_io_txt, "I/O: %dch", 4 + 2 * i);
+      (gfx_measurestr(#sc_io_txt, tw, th); tw /= zp_sc; th /= zp_sc);
+      zp_gx = mx_sc + (mw_sc - tw) * 0.5; zp_gy = my_sc + (mh_sc - th) * 0.5; zp_drawstr(#sc_io_txt);
+    );
+
+    // spia di routing
+    st == 1 ? (gfx_r=0.20; gfx_g=0.90; gfx_b=0.45;) : st == 2 ? (gfx_r=0.14; gfx_g=0.72; gfx_b=0.83;) :
+    st == 3 ? (gfx_r=0.95; gfx_g=0.62; gfx_b=0.15;) : (st == 4 || st == 7) ? (gfx_r=0.95; gfx_g=0.28; gfx_b=0.25;) :
+    st == 6 ? (gfx_r=0.45; gfx_g=0.60; gfx_b=0.48;) : (ui_light ? (gfx_r=0.68; gfx_g=0.73; gfx_b=0.79;) : (gfx_r=0.25; gfx_g=0.25; gfx_b=0.30;));
+    zp_circle(244, ui_sy(sy_row + 10), 4.5, 1, 1);
+    ui_hit(mx_sc, sy_row, 110, 20) ? active_info_id = sc_avail ? (65 + i) : 68;
     i += 1;
   );
   ui_knob(6,  42, 204, 17, -60, 0, -35, "Thresh", "dB", 0.20, 0.85, 0.45, 6);
@@ -2040,7 +2256,7 @@ show_simple ? (
   draw_led(96, 256, speech_state == 2, "HOLD", 0.95, 0.62, 0.15);
   draw_led(166, 256, glue_active, "GLUE", 0.72, 0.42, 0.95);
 
-  draw_box(268, 58, 330, 210, "CARVER", 0.14, 0.72, 0.83);
+  ui_light ? draw_box(268, 58, 330, 210, "CARVER", 0.08, 0.48, 0.62) : draw_box(268, 58, 330, 210, "CARVER", 0.14, 0.72, 0.83);
   carver_on = slider(52) != 2;
   ui_cue_button(548, 61, 42, 19, carver_on ? "ON" : "OFF", carver_on, 1, 71) ? (
     slider(52) = carver_on ? 2 : 0; notify_slider(52);
@@ -2053,15 +2269,17 @@ show_simple ? (
   ui_knob(15, 556, 126, 13, 0, 150, 50, "High", "%", 0.14, 0.52, 0.93, 15);
   ui_knob(19, 300, 216, 13, 0, 100, 50, "Spread", "%", 0.14, 0.72, 0.83, 19);
   ui_knob(64, 364, 216, 13, 0, 12, 6, "Knee", "dB", 0.14, 0.72, 0.83, 64);
-  gfx_r=0.22; gfx_g=0.22; gfx_b=0.27; gfx_a=1; zp_line(396, ui_sy(184), 396, ui_sy(252));
+  ui_light ? (gfx_r=0.70; gfx_g=0.76; gfx_b=0.83;) : (gfx_r=0.22; gfx_g=0.22; gfx_b=0.27;);
+  gfx_a=1; zp_line(396, ui_sy(184), 396, ui_sy(252));
   ui_knob(17, 428, 216, 13, 0.1, 200, 5, "Attack", "ms", 0.14, 0.72, 0.83, 17);
   ui_knob(18, 492, 216, 13, 10, 2000, 250, "Release", "ms", 0.14, 0.72, 0.83, 18);
   // curva dei tempi del Carver disegnata dai valori
   ex = 528; ey = 196; ew = 62; eh = 38;
   e_aw = 3 + ew * 0.30 * log(1 + (slider(67) >= 0.5 ? min(200, slider(26)) : slider(17))) / log(201);
   e_rw = 6 + ew * 0.55 * log(1 + (slider(67) >= 0.5 ? min(2000, slider(28)) : slider(18)) / 10) / log(201);
-  slider(67) >= 0.5 ? ( zp_setfont(5); gfx_r=0.88; gfx_g=0.42; gfx_b=0.65; gfx_a=1; zp_gx = ex; zp_gy = ui_sy(ey - 12); zp_drawstr(ui_lang == 1 ? "= VCA times" : "= tempi VCA"); );
-  gfx_r=0.08; gfx_g=0.08; gfx_b=0.10; zp_rect(ex, ui_sy(ey), ew, eh);
+  slider(67) >= 0.5 ? ( zp_setfont(5); ui_light ? (gfx_r=0.72; gfx_g=0.18; gfx_b=0.45;) : (gfx_r=0.88; gfx_g=0.42; gfx_b=0.65;); gfx_a=1; zp_gx = ex; zp_gy = ui_sy(ey - 12); zp_drawstr(ui_lang == 1 ? "= VCA times" : "= tempi VCA"); );
+  ui_light ? (gfx_r=0.14; gfx_g=0.17; gfx_b=0.22;) : (gfx_r=0.08; gfx_g=0.08; gfx_b=0.10;);
+  zp_rect(ex, ui_sy(ey), ew, eh);
   gfx_r=0.14; gfx_g=0.72; gfx_b=0.83; gfx_a=0.95;
   zp_line(ex + 2, ui_sy(ey + eh - 3), ex + 2 + e_aw, ui_sy(ey + 4));
   zp_line(ex + 2 + e_aw, ui_sy(ey + 4), ex + 8 + e_aw, ui_sy(ey + 4));
@@ -2072,7 +2290,7 @@ show_simple ? (
   );
   gfx_a = 1;
 
-  draw_box(606, 58, 284, 210, "VCA", 0.88, 0.22, 0.55);
+  ui_light ? draw_box(606, 58, 284, 210, "VCA", 0.72, 0.16, 0.44) : draw_box(606, 58, 284, 210, "VCA", 0.88, 0.22, 0.55);
   vca_on = slider(52) != 1;
   ui_cue_button(840, 61, 42, 19, vca_on ? "ON" : "OFF", vca_on, 1, 71) ? (
     slider(52) = vca_on ? 1 : 0; notify_slider(52);
@@ -2082,21 +2300,24 @@ show_simple ? (
   // Min Duck e Max Duck stanno accanto al meter VCA (riga 2), vicino alle loro linee
   ui_knob(26, 772, 126, 13, 1, 500, 75, "Attack", "ms", 0.88, 0.42, 0.65, 26);
   ui_knob(28, 846, 126, 13, 20, 4000, 470, "Release", "ms", 0.88, 0.42, 0.65, 28);
-  zp_setfont(5); gfx_r=0.60; gfx_g=0.60; gfx_b=0.72; zp_gx = 624; zp_gy = ui_sy(186); zp_drawstr(ui_lang == 1 ? "Recovery" : "Rientro");
+  zp_setfont(5); ui_light ? (gfx_r=0.34; gfx_g=0.40; gfx_b=0.48;) : (gfx_r=0.60; gfx_g=0.60; gfx_b=0.72;);
+  zp_gx = 624; zp_gy = ui_sy(186); zp_drawstr(ui_lang == 1 ? "Recovery" : "Rientro");
   ui_tab_button(50, 0, 624, 206, 48, 22, "STD", 50);
   ui_tab_button(50, 1, 676, 206, 78, 22, "GRADUAL", 50);
   slider(23) <= slider(24) + 0.05 ? (
-    zp_setfont(5); gfx_r=0.95; gfx_g=0.62; gfx_b=0.15; zp_gx = 764; zp_gy = ui_sy(212); zp_drawstr(ui_lang == 1 ? "Min = Max: fixed VCA" : "Min = Max: VCA fisso");
+    zp_setfont(5); ui_light ? (gfx_r=0.76; gfx_g=0.42; gfx_b=0.04;) : (gfx_r=0.95; gfx_g=0.62; gfx_b=0.15;);
+    zp_gx = 764; zp_gy = ui_sy(212); zp_drawstr(ui_lang == 1 ? "Min = Max: fixed VCA" : "Min = Max: VCA fisso");
     ui_hit(760, 208, 126, 20) ? active_info_id = 76;
   );
 
   // ---- riga 2, in colonna con la riga 1: LIVELLI sotto VOCE, BANDE sotto CARVER,
   //      VCA (con Min/Max Duck), GLUE e USCITA sotto VCA ----
-  draw_box(268, 276, 262, 204, ui_lang == 1 ? "BANDS" : "BANDE", 0.82, 0.84, 0.90);
+  ui_light ? draw_box(268, 276, 262, 204, ui_lang == 1 ? "BANDS" : "BANDE", 0.22, 0.28, 0.36) : draw_box(268, 276, 262, 204, ui_lang == 1 ? "BANDS" : "BANDE", 0.82, 0.84, 0.90);
   ui_cue_button(414, 279, 46, 19, "GR", bands_page == 0, 1, 72) ? bands_page = 0;
   ui_cue_button(464, 279, 58, 19, "SCOPE", bands_page == 1, 1, 72) ? bands_page = 1;
   mx = 278; my0 = 306; mw = 242; mh = 148;
-  gfx_r=0.08; gfx_g=0.08; gfx_b=0.10; gfx_a=1; zp_rect(mx, ui_sy(my0), mw, mh);
+  ui_light ? (gfx_r=0.13; gfx_g=0.16; gfx_b=0.21;) : (gfx_r=0.08; gfx_g=0.08; gfx_b=0.10;);
+  gfx_a=1; zp_rect(mx, ui_sy(my0), mw, mh);
   log_min = log(20); log_tot = log(18000) - log_min;
   xl = mx + mw * (log(max(21, slider(11))) - log_min) / log_tot;
   xh = mx + mw * (log(min(17999, max(slider(12), slider(11) + 50))) - log_min) / log_tot;
@@ -2159,45 +2380,51 @@ show_simple ? (
   );
 
   // VCA: meter con le linee di Min Duck (gialla) e Max Duck (arancio), ognuna collegata al suo pomello
-  draw_box(538, 276, 152, 204, "VCA", 0.88, 0.22, 0.55);
+  ui_light ? draw_box(538, 276, 152, 204, "VCA", 0.72, 0.16, 0.44) : draw_box(538, 276, 152, 204, "VCA", 0.88, 0.22, 0.55);
   draw_vca_bar(556, 326, 26, 120, vca_meter_gr);
   min_y = ui_sy(326 + (min(24, -slider(23)) / 24.0) * 120);
   max_y = ui_sy(326 + (min(24, -slider(24)) / 24.0) * 120);
-  gfx_r=0.95; gfx_g=0.78; gfx_b=0.18; gfx_a=1; zp_rect(552, min_y - 1, 38, 2);
+  ui_light ? (gfx_r=0.80; gfx_g=0.58; gfx_b=0.04;) : (gfx_r=0.95; gfx_g=0.78; gfx_b=0.18;);
+  gfx_a=1; zp_rect(552, min_y - 1, 38, 2);
   zp_line(590, min_y, 640, ui_sy(346)); zp_line(590, min_y + 1, 640, ui_sy(347));
-  gfx_r=0.95; gfx_g=0.50; gfx_b=0.12; zp_rect(552, max_y - 1, 38, 2);
+  ui_light ? (gfx_r=0.84; gfx_g=0.38; gfx_b=0.04;) : (gfx_r=0.95; gfx_g=0.50; gfx_b=0.12;);
+  zp_rect(552, max_y - 1, 38, 2);
   zp_line(590, max_y, 640, ui_sy(420)); zp_line(590, max_y + 1, 640, ui_sy(421));
   ui_knob(23, 660, 346, 13, -24, 0, -3, "Min Duck", "dB", 0.95, 0.78, 0.18, 23);
   ui_knob(24, 660, 420, 13, -40, 0, -15, "Max Duck", "dB", 0.95, 0.50, 0.12, 24);
 
   // GLUE: meter e pomello insieme
-  draw_box(698, 276, 80, 204, "GLUE", 0.66, 0.42, 0.88);
+  ui_light ? draw_box(698, 276, 80, 204, "GLUE", 0.48, 0.28, 0.72) : draw_box(698, 276, 80, 204, "GLUE", 0.66, 0.42, 0.88);
   draw_gr_bar(708, 326, 18, 120, glue_meter_gr, glue_active, "GLUE");
   ui_knob(33, 753, 360, 14, 0, 100, 20, "Glue", "%", 0.66, 0.42, 0.88, 33);
 
-  draw_box(786, 276, 104, 204, ui_lang == 1 ? "OUTPUT" : "USCITA", 0.82, 0.84, 0.90);
-  ui_knob(35, 808, 344, 15, 0, 100, 100, "Mix", "%", 0.7, 0.7, 0.7, 35);
-  ui_knob(34, 860, 344, 13, -12, 12, 0, "Out", "dB", 0.7, 0.7, 0.7, 34);
-  ui_knob(2,  808, 428, 13, -24, 24, 0, "In", "dB", 0.7, 0.7, 0.7, 2);
+  ui_light ? draw_box(786, 276, 104, 204, ui_lang == 1 ? "OUTPUT" : "USCITA", 0.22, 0.28, 0.36) : draw_box(786, 276, 104, 204, ui_lang == 1 ? "OUTPUT" : "USCITA", 0.82, 0.84, 0.90);
+  out_kc = ui_light ? 0.38 : 0.70;
+  ui_knob(35, 808, 344, 15, 0, 100, 100, "Mix", "%", out_kc, out_kc, out_kc, 35);
+  ui_knob(34, 860, 344, 13, -12, 12, 0, "Out", "dB", out_kc, out_kc, out_kc, 34);
+  ui_knob(2,  808, 428, 13, -24, 24, 0, "In", "dB", out_kc, out_kc, out_kc, 2);
   ui_knob(32, 854, 428, 13, -120, 12, -120, "", "dB", 0.92, 0.65, 0.10, 32);
-  zp_setfont(5); gfx_r=0.70; gfx_g=0.72; gfx_b=0.78;
+  zp_setfont(5); ui_light ? (gfx_r=0.28; gfx_g=0.31; gfx_b=0.36;) : (gfx_r=0.70; gfx_g=0.72; gfx_b=0.78;);
   (gfx_measurestr("Voice Ret", voice_ret_tw, voice_ret_th); voice_ret_tw /= zp_sc; voice_ret_th /= zp_sc);
   zp_gx = 854 - voice_ret_tw/2; zp_gy = ui_sy(395); zp_drawstr("Voice Ret");
 
-  draw_box(10, 276, 250, 204, ui_lang == 1 ? "LEVELS" : "LIVELLI", 0.82, 0.84, 0.90);
-  draw_hmeter(20, 312, 230, 10, max(meter_main_l, meter_main_r), "MAIN", 0.18, 0.88, 0.35);
-  draw_hmeter(20, 336, 230, 10, max(meter_sc_l, meter_sc_r), "VOCE", 0.08, 0.70, 0.88);
-  draw_hmeter(20, 360, 230, 10, max(meter_out_l, meter_out_r), "OUT", 0.18, 0.88, 0.35);
-  zp_setfont(5); gfx_r=0.60; gfx_g=0.60; gfx_b=0.72; zp_gx = 20; zp_gy = ui_sy(384); zp_drawstr(ui_lang == 1 ? "Delta audition" : "Preascolto del tolto");
+  ui_light ? draw_box(10, 276, 250, 204, ui_lang == 1 ? "LEVELS" : "LIVELLI", 0.22, 0.28, 0.36) : draw_box(10, 276, 250, 204, ui_lang == 1 ? "LEVELS" : "LIVELLI", 0.82, 0.84, 0.90);
+  draw_hmeter(20, 312, 230, 10, max(meter_main_l, meter_main_r), "MAIN", 0.18, 0.82, 0.35);
+  draw_hmeter(20, 336, 230, 10, max(meter_sc_l, meter_sc_r), "VOCE", 0.08, 0.66, 0.84);
+  draw_hmeter(20, 360, 230, 10, max(meter_out_l, meter_out_r), "OUT", 0.18, 0.82, 0.35);
+  zp_setfont(5); ui_light ? (gfx_r=0.34; gfx_g=0.40; gfx_b=0.48;) : (gfx_r=0.60; gfx_g=0.60; gfx_b=0.72;);
+  zp_gx = 20; zp_gy = ui_sy(384); zp_drawstr(ui_lang == 1 ? "Delta audition" : "Preascolto del tolto");
   ui_tab_button(31, 0, 20, 402, 44, 22, "OFF", 31);
   ui_tab_button(31, 1, 68, 402, 54, 22, "CARV", 31);
   ui_tab_button(31, 2, 126, 402, 44, 22, "VCA", 31);
   ui_tab_button(31, 3, 174, 402, 54, 22, ui_lang == 1 ? "ALL" : "TUTTO", 31);
   slider(31) > 0 ? (
     draw_hmeter(20, 436, 230, 10, max(meter_delta_l, meter_delta_r), ui_lang == 1 ? "DELTA" : "TOLTO", 0.92, 0.65, 0.10);
-    zp_setfont(5); gfx_r=0.95; gfx_g=0.62; gfx_b=0.15; zp_gx = 20; zp_gy = ui_sy(456); zp_drawstr(ui_lang == 1 ? "Delta audition only. OFF for output." : "Senti solo il tolto. OFF per l'uscita.");
+    zp_setfont(5); ui_light ? (gfx_r=0.76; gfx_g=0.42; gfx_b=0.04;) : (gfx_r=0.95; gfx_g=0.62; gfx_b=0.15;);
+    zp_gx = 20; zp_gy = ui_sy(456); zp_drawstr(ui_lang == 1 ? "Delta audition only. OFF for output." : "Senti solo il tolto. OFF per l'uscita.");
   ) : (
-    zp_setfont(5); gfx_r=0.45; gfx_g=0.45; gfx_b=0.52; zp_gx = 20; zp_gy = ui_sy(440); zp_drawstr(ui_lang == 1 ? "Meters always display" : "I livelli misurano sempre");
+    zp_setfont(5); ui_light ? (gfx_r=0.40; gfx_g=0.46; gfx_b=0.54;) : (gfx_r=0.45; gfx_g=0.45; gfx_b=0.52;);
+    zp_gx = 20; zp_gy = ui_sy(440); zp_drawstr(ui_lang == 1 ? "Meters always display" : "I livelli misurano sempre");
     zp_gx = 20; zp_gy = ui_sy(456); zp_drawstr(ui_lang == 1 ? "true output." : "l'uscita vera.");
   );
 
@@ -2214,30 +2441,29 @@ show_simple ? (
   vca_constraint_id == 3 ? strcpy(#vca_ctrl_txt, "VCA CTRL: MAX DUCK") :
   strcpy(#vca_ctrl_txt, "VCA CTRL: PRIORITY");
   sprintf(#vca_dbg, "C %.1f  P %.1f  Min %.1f  Max %.1f  Glue %.1f  RMS Stab %.1f dB", dbg_ceiling_db, dbg_prio_db, dbg_floor_db, dbg_max_db, log2db * log(max(0.0001, glue_meter_gr)), fat_db_disp);
-);
 ui_scroll_widgets = 0;
 
 // testata sopra i contenuti che scorrono
-show_simple ? ( gfx_r=0.92; gfx_g=0.94; gfx_b=0.97; gfx_a=1; ) : ( gfx_r=0.08; gfx_g=0.08; gfx_b=0.09; gfx_a=1; );
+ui_light ? ( gfx_r=0.92; gfx_g=0.94; gfx_b=0.97; gfx_a=1; ) : ( gfx_r=0.08; gfx_g=0.08; gfx_b=0.09; gfx_a=1; );
 zp_rect(0, 0, zp_vw, 50);
 draw_header();
 
 ui_max_scroll > 0 ? (
   track_y = 52; track_h = max(24, footer_y - track_y - 6); thumb_h = max(28, track_h * (track_h / max(track_h, content_bottom - 45)));
   thumb_y = track_y + (ui_scroll_y / max(1, ui_max_scroll)) * max(1, track_h - thumb_h);
-  show_simple ? ( gfx_r=0.72; gfx_g=0.77; gfx_b=0.84; gfx_a=0.55; ) : ( gfx_r=0.18; gfx_g=0.18; gfx_b=0.24; gfx_a=0.85; );
+  ui_light ? ( gfx_r=0.72; gfx_g=0.77; gfx_b=0.84; gfx_a=0.55; ) : ( gfx_r=0.18; gfx_g=0.18; gfx_b=0.24; gfx_a=0.85; );
   zp_rect(zp_vw - 8, track_y, 4, track_h);
-  show_simple ? ( gfx_r=0.24; gfx_g=0.58; gfx_b=0.76; gfx_a=0.95; ) : ( gfx_r=0.24; gfx_g=0.78; gfx_b=0.90; gfx_a=0.95; );
+  ui_light ? ( gfx_r=0.24; gfx_g=0.58; gfx_b=0.76; gfx_a=0.95; ) : ( gfx_r=0.24; gfx_g=0.78; gfx_b=0.90; gfx_a=0.95; );
   zp_rect(zp_vw - 9, thumb_y, 6, thumb_h);
 );
 ) : (
   // ================= DOCK: stato e cue, da tenere aperta mentre monti =================
   ui_dark_panel = 0;
-  show_simple ? (gfx_r=0.85; gfx_g=0.89; gfx_b=0.94;) : (gfx_r=0.11; gfx_g=0.11; gfx_b=0.13;);
+  ui_light ? (gfx_r=0.85; gfx_g=0.89; gfx_b=0.94;) : (gfx_r=0.11; gfx_g=0.11; gfx_b=0.13;);
   gfx_a = 1; zp_rect(10, 10, 170, 130);
-  zp_setfont(3); show_simple ? (gfx_r=0.18; gfx_g=0.24; gfx_b=0.30;) : (gfx_r=0.8; gfx_g=0.8; gfx_b=0.85;);
+  zp_setfont(3); ui_light ? (gfx_r=0.18; gfx_g=0.24; gfx_b=0.30;) : (gfx_r=0.8; gfx_g=0.8; gfx_b=0.85;);
   zp_gx = 20; zp_gy = 16; zp_drawstr("ZP HSC");
-  zp_setfont(5); gfx_r=0.45; gfx_g=0.50; gfx_b=0.58; zp_drawstr(show_simple ? "  DOCK S" : "  DOCK A");
+  zp_setfont(5); gfx_r=0.45; gfx_g=0.50; gfx_b=0.58; zp_drawstr("  DOCK");
   draw_dbbar(20, 46, 156, 9, carve_db_disp, "CARVE", 0.14, 0.72, 0.83);
   draw_dbbar(20, 66, 156, 9, duck_db_disp, "DUCK", 0.88, 0.22, 0.55);
   draw_led(26, 92, speech_state == 1, "VOCE", 0.20, 0.85, 0.45);
@@ -2253,13 +2479,13 @@ ui_max_scroll > 0 ? (
 
 view_mode == 0 ? (
   footer_top = zp_vh - footer_h;
-  show_simple ? ( gfx_r=0.85; gfx_g=0.89; gfx_b=0.94; gfx_a=1; ) : ( gfx_r=0.11; gfx_g=0.11; gfx_b=0.14; gfx_a=1; );
+  ui_light ? ( gfx_r=0.85; gfx_g=0.89; gfx_b=0.94; gfx_a=1; ) : ( gfx_r=0.11; gfx_g=0.11; gfx_b=0.14; gfx_a=1; );
   zp_rect(0, footer_top, zp_vw, footer_h);
-  show_simple ? (gfx_r=0.71; gfx_g=0.76; gfx_b=0.82;) : (gfx_r=0.2; gfx_g=0.2; gfx_b=0.25;);
+  ui_light ? (gfx_r=0.71; gfx_g=0.76; gfx_b=0.82;) : (gfx_r=0.2; gfx_g=0.2; gfx_b=0.25;);
   zp_line(0, footer_top, zp_vw, footer_top);
 
   zp_setfont(5);
-  show_simple ? (gfx_r=0.28; gfx_g=0.33; gfx_b=0.39;) : (gfx_r=0.7; gfx_g=0.7; gfx_b=0.7;);
+  ui_light ? (gfx_r=0.28; gfx_g=0.33; gfx_b=0.39;) : (gfx_r=0.7; gfx_g=0.7; gfx_b=0.7;);
   zp_gx = 15; zp_gy = footer_top + 6;
 
   quick_now < help_warn_until ? (
@@ -2273,24 +2499,24 @@ view_mode == 0 ? (
                    zp_drawstr("GUIDA: clic per aprire la sezione dedicata della guida HTML nel browser.");
   ) :
   active_info_id == 2  ? (ui_lang == 1 ? zp_drawstr("IN: music level before processing.") : zp_drawstr("IN: livello della musica prima del processamento.")) :
-  active_info_id == 4  ? (ui_lang == 1 ? zp_drawstr("PROFILE: SIMPLE shows primary controls, ADVANCED shows all. Same DSP engine and sound.") : zp_drawstr("PROFILO: SIMPLE mostra i controlli principali, ADVANCED tutti. Il motore e il suono sono gli stessi.")) :
+  active_info_id == 4  ? (ui_light ? (ui_lang == 1 ? zp_drawstr("LIGHT THEME active: click to switch to DARK theme. Visual only, same DSP engine.") : zp_drawstr("TEMA CHIARO attivo: clicca per passare al tema SCURO. Solo grafica, motore audio invariato.")) : (ui_lang == 1 ? zp_drawstr("DARK THEME active: click to switch to LIGHT theme. Visual only, same DSP engine.") : zp_drawstr("TEMA SCURO attivo: clicca per passare al tema CHIARO. Solo grafica, motore audio invariato."))) :
   active_info_id == 6  ? (ui_lang == 1 ? zp_drawstr("VOICE THRESH: voice detected above threshold activates VCA. Outer ring = voice level.") : zp_drawstr("THRESH VOCE: sopra questa soglia c'e' voce e il VCA lavora. Anello esterno = livello della voce.")) :
   active_info_id == 7  ? (ui_lang == 1 ? zp_drawstr("CARVER THRESH: voice threshold per band. Outer ring = loudest voice band.") : zp_drawstr("THRESH CARVER: soglia di ogni banda della voce. Anello esterno = banda della voce piu' forte.")) :
   active_info_id == 8  ? (ui_lang == 1 ? zp_drawstr("RMS STAB: makes voice detection more stable (100%) or more reactive (0%). Does not compress voice.") : zp_drawstr("RMS STAB: rende la lettura della voce piu' stabile (100%) o piu' pronta (0%). Non comprime la voce.")) :
   active_info_id == 13 ? (ui_lang == 1 ? zp_drawstr("LOW: maximum ducking amount in music low frequencies.") : zp_drawstr("LOW: quanto il Carver puo' scavare nei bassi della musica.")) :
   active_info_id == 14 ? (ui_lang == 1 ? zp_drawstr("MID: maximum ducking amount in music midrange (voice region).") : zp_drawstr("MID: quanto il Carver puo' scavare nelle medie (dove sta la voce).")) :
   active_info_id == 15 ? (ui_lang == 1 ? zp_drawstr("HIGH: maximum ducking amount in music high frequencies.") : zp_drawstr("HIGH: quanto il Carver puo' scavare negli alti della musica.")) :
-  active_info_id == 16 ? (ui_lang == 1 ? zp_drawstr("INTENS (Simple: SPACE): overall Carver carving strength across all bands.") : zp_drawstr("INTENS (in Simple: SPAZIO): forza complessiva del Carver su tutte le bande.")) :
+  active_info_id == 16 ? (ui_lang == 1 ? zp_drawstr("INTENS: overall Carver carving strength across all bands.") : zp_drawstr("INTENS: forza complessiva del Carver su tutte le bande.")) :
   active_info_id == 17 ? (ui_lang == 1 ? zp_drawstr("CARVER ATTACK: how quickly spectral carving opens for speech.") : zp_drawstr("CARVER ATTACK: velocita' con cui lo scavo si apre alla voce.")) :
   active_info_id == 18 ? (ui_lang == 1 ? zp_drawstr("CARVER RELEASE: how smoothly music recovers across spectral bands.") : zp_drawstr("CARVER RELEASE: quanto dolcemente la musica torna piena nelle bande.")) :
   active_info_id == 19 ? (ui_lang == 1 ? zp_drawstr("SPREAD: broadens carving to adjacent bands for smoother transition.") : zp_drawstr("SPREAD: allarga lo scavo alle bande vicine per un effetto piu' morbido.")) :
   active_info_id == 22 ? (ui_lang == 1 ? zp_drawstr("CEILING: VCA acts when music exceeds this level. Outer ring = music level.") : zp_drawstr("CEILING: il VCA agisce quando la musica supera questo livello. Anello esterno = livello della musica.")) :
   active_info_id == 23 ? (ui_lang == 1 ? zp_drawstr("MIN DUCK: minimum ducking when voice is present. Cannot exceed Max Duck.") : zp_drawstr("MIN DUCK: riduzione minima quando c'e' voce. Non puo' superare Max Duck (lo trascina con se').")) :
-  active_info_id == 24 ? (ui_lang == 1 ? zp_drawstr("MAX DUCK (Simple: DUCK): maximum music reduction. Orange mark on VCA meter.") : zp_drawstr("MAX DUCK (in Simple: DUCK): riduzione massima della musica. Segno arancio sul meter VCA.")) :
+  active_info_id == 24 ? (ui_lang == 1 ? zp_drawstr("MAX DUCK: maximum music reduction. Orange mark on VCA meter.") : zp_drawstr("MAX DUCK: riduzione massima della musica. Segno arancio sul meter VCA.")) :
   active_info_id == 25 ? (ui_lang == 1 ? zp_drawstr("PRIO: how strongly VCA pulls music towards Ceiling between Min and Max Duck.") : zp_drawstr("PRIO: quanto il VCA porta la musica verso il Ceiling, tra Min e Max Duck.")) :
   active_info_id == 26 ? (ui_lang == 1 ? zp_drawstr("VCA ATTACK: how quickly music ducks.") : zp_drawstr("VCA ATTACK: rapidita' con cui la musica si abbassa.")) :
   active_info_id == 27 ? (ui_lang == 1 ? zp_drawstr("HOLD: how long voice remains active across pauses and breaths.") : zp_drawstr("HOLD: quanto la voce resta 'accesa' tra parole, pause e respiri.")) :
-  active_info_id == 28 ? (ui_lang == 1 ? zp_drawstr("VCA RELEASE (Simple: RELEASE): how fast music recovers.") : zp_drawstr("VCA RELEASE (in Simple: RIENTRO): velocita' con cui la musica torna su.")) :
+  active_info_id == 28 ? (ui_lang == 1 ? zp_drawstr("VCA RELEASE: how fast music recovers.") : zp_drawstr("VCA RELEASE: velocita' con cui la musica torna su.")) :
   active_info_id == 31 ? (ui_lang == 1 ? zp_drawstr("AUDITION: OFF = normal out. CARVER / VCA / ALL audition removed material only.") : zp_drawstr("PREASCOLTO: OFF = uscita normale. CARVER / VCA / TUTTO fanno sentire solo cio' che viene tolto.")) :
   active_info_id == 32 ? (ui_lang == 1 ? zp_drawstr("VOICE RET: blends dry voice into output (OFF by default). Useful outside DAW.") : zp_drawstr("VOICE RET: aggiunge la voce all'uscita (OFF di serie). Utile solo fuori dalla DAW.")) :
   active_info_id == 33 ? (ui_lang == 1 ? zp_drawstr("GLUE: final voice-linked polish; rests at 0 dB.") : zp_drawstr("GLUE: rifinitura finale vincolata alla voce; a riposo resta a 0 dB.")) :
@@ -2309,6 +2535,7 @@ view_mode == 0 ? (
   active_info_id == 61 ? (ui_lang == 1 ? zp_drawstr("CUSTOM CUE HOLD: after the ramp, music stays open for this duration while ignoring voice.") : zp_drawstr("TENUTA CUE PERSONALIZZATA: dopo la rampa la musica resta aperta per questo tempo, ignorando la voce.")) :
   active_info_id == 80 ? (ui_lang == 1 ? zp_drawstr("CUE: ramp (saved per marker, up to 1200 ms) brings music back, then it stays open until the first sidechain sound after a silence.") : zp_drawstr("CUE: la rampa (per marker, fino a 1200 ms) riporta la musica, che resta aperta fino al primo suono del sidechain dopo un silenzio.")) :
   active_info_id == 81 ? (ui_lang == 1 ? zp_drawstr("LOCK: Carver attack and release follow the VCA (Voice Hold and GRADUAL recovery included).") : zp_drawstr("LOCK: attacco e rilascio del Carver seguono il VCA (compresi Voice Hold e rientro GRADUAL).")) :
+  active_info_id == 82 ? (ui_lang == 1 ? zp_drawstr("SC MODE: PRIO = exclusive 1>2>3 hierarchy, no summing (SC2/SC3 act only when SC1 is silent). FULL = sums all active inputs.") : zp_drawstr("MODALITA' SC: PRIO = gerarchia 1>2>3 senza somma (SC2/SC3 agiscono solo se SC1 tace). FULL = somma tutti gli ingressi accesi.")) :
   active_info_id == 65 ? zp_drawstr(#sc_msg0) : active_info_id == 66 ? zp_drawstr(#sc_msg1) : active_info_id == 67 ? zp_drawstr(#sc_msg2) :
   active_info_id == 68 ? (ui_lang == 1 ? zp_drawstr("VOICE INPUTS: visible when track has channels. Plugin I/O, Track channels 6 (SC2) or 8 (SC3).") : zp_drawstr("FONTI VOCE: compaiono quando la traccia ha i canali. Pulsante I/O del plugin, Track channels 6 (SC2) o 8 (SC3).")) :
   active_info_id == 63 ? (ui_lang == 1 ? zp_drawstr("LOOKAHEAD: 0 ms = zero latency (PDC 0). Active (>0 ms) fixes PDC at 20 ms and crossfades inside buffer so drags never click.") : zp_drawstr("ANTICIPO: a 0 ms nessuna latenza (PDC 0). Attivo (>0 ms) fissa il PDC a 20 ms e sposta il detector nel buffer senza click.")) :
@@ -2332,16 +2559,18 @@ view_mode == 0 ? (
   dbg_hover = (zp_mx >= dbg_bx && zp_mx <= dbg_bx + dbg_bw && zp_my >= dbg_by && zp_my <= dbg_by + dbg_bh);
   dbg_hover ? active_info_id = 53;
   dbg_hover && mouse_click ? ( slider(53) = 1 - floor(slider(53)); notify_slider(53); debug_enabled = slider(53) >= 0.5; );
-  debug_enabled ? ( gfx_r=0.24; gfx_g=0.78; gfx_b=0.90; gfx_a=0.95; ) : ( gfx_r=0.24; gfx_g=0.24; gfx_b=0.28; gfx_a=0.95; );
+  debug_enabled ? ( gfx_r=0.24; gfx_g=0.78; gfx_b=0.90; gfx_a=0.95; ) : ( ui_light ? (gfx_r=0.76; gfx_g=0.81; gfx_b=0.87; gfx_a=0.95;) : (gfx_r=0.24; gfx_g=0.24; gfx_b=0.28; gfx_a=0.95;) );
   zp_rect(dbg_bx, dbg_by, dbg_bw, dbg_bh);
-  gfx_r=0.40; gfx_g=0.40; gfx_b=0.46; gfx_a=1; zp_rect(dbg_bx, dbg_by, dbg_bw, 1);
+  ui_light ? (gfx_r=0.62; gfx_g=0.68; gfx_b=0.75;) : (gfx_r=0.40; gfx_g=0.40; gfx_b=0.46;);
+  gfx_a=1; zp_rect(dbg_bx, dbg_by, dbg_bw, 1);
   zp_setfont(5);
-  debug_enabled ? (gfx_r=0.05; gfx_g=0.05; gfx_b=0.06;) : (gfx_r=0.72; gfx_g=0.72; gfx_b=0.76;);
+  debug_enabled ? (gfx_r=0.05; gfx_g=0.05; gfx_b=0.06;) : ( ui_light ? (gfx_r=0.26; gfx_g=0.31; gfx_b=0.38;) : (gfx_r=0.72; gfx_g=0.72; gfx_b=0.76;) );
   (gfx_measurestr("DBG", tw, th); tw /= zp_sc; th /= zp_sc); zp_gx=dbg_bx+(dbg_bw-tw)*0.5; zp_gy=dbg_by+(dbg_bh-th)*0.5; zp_drawstr("DBG");
 
-  debug_enabled && !show_simple ? (
+  debug_enabled ? (
     zp_setfont(5);
-    gfx_r=0.62; gfx_g=0.66; gfx_b=0.74; zp_gx=15; zp_gy=footer_top + max(32, ui_font_base + 12); zp_drawstr(#vca_ctrl_txt);
+    ui_light ? (gfx_r=0.24; gfx_g=0.30; gfx_b=0.38;) : (gfx_r=0.62; gfx_g=0.66; gfx_b=0.74;);
+    zp_gx=15; zp_gy=footer_top + max(32, ui_font_base + 12); zp_drawstr(#vca_ctrl_txt);
     zp_gx=175; zp_drawstr(#vca_dbg);
   );
 );

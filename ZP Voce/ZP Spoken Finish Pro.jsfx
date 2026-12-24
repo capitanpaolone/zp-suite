@@ -1,6 +1,9 @@
 // @description ZP Spoken Finish Pro
-// @version 1.0.0
-// @author Paolo Balestri
+// @version 1.0.2
+// @author ZP Suite by Paolo Balestri
+// @changelog
+//   1.0.2: Switch unico tema Chiaro/Scuro con icona sole/luna, pulsanti COPIA/INCOLLA con icone, tooltip e mantenimento DELTA/vista locali su incolla.
+//   1.0.1: Pulsanti CPY / PST per copiare e incollare i parametri tra piu' istanze o sessioni aperte via gmem.
 // @about
 //   Nuova generazione dell'eccitatore e de-eccitatore armonico per voce parlata, podcast e doppiaggio,
 //   affiancata al classico ZP Spoken Finish (3.10.2) per non alterare le sessioni esistenti.
@@ -24,6 +27,7 @@
 //     - Generatore armonico Chebyshev normalizzato sull'inviluppo in banda (H2+H4 pari / H3+H5 dispari) con oversampling 2x sul solo residuo (0.00 dB perdita lineare fino a Nyquist) e architettura a 3 zone coerenti di fase.
 //     - Voice of God con rinforzo toracico 2a armonica, Cinema Air reale > 6.2 kHz, Gain Match (-6..+3 dB), DELTA puro con auto-off 30s, tema Chiaro/Scuro persistente, limiter True Peak 4x cubico e telemetria ZP Shared Bus v3.
 desc:ZP Spoken Finish Pro - Voice Harmonic Exciter / MAGIC · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
 options:gmem=ZPVoiceoverSharedBus
 tags: exciter utility harmonics harmonic paolo balestri lato cardioide voice tool VOG AIR
 //autror: Paolo Balestri · Lato Cardioide
@@ -2372,7 +2376,7 @@ zp_bus_master_conn==2 && zp_bus_probe_conn==2 ? (gfx_r=0.30;gfx_g=0.92;gfx_b=0.5
 zp_circle(head_x+220,head_y+22,5,1); zp_setfont(5); zp_gx=head_x+230; zp_gy=head_y+15; zp_drawstr("ZP");
 !head_ultra ? (
   zp_setfont(2); gfx_r = sub_r; gfx_g = sub_g; gfx_b = sub_b;
-  zp_gx = head_x + 16; zp_gy = head_y + 40; zp_drawstr("Voice Harmonic Exciter / De-Exciter + MAGIC  |  Pro v1.0.0 · latocardioide.it · dubbertools.com");
+  zp_gx = head_x + 16; zp_gy = head_y + 40; zp_drawstr("Voice Harmonic Exciter / De-Exciter + MAGIC  |  Pro v1.0.2 · latocardioide.it · dubbertools.com");
 );
 
 show_simple ? (
@@ -2399,7 +2403,14 @@ delta_mode >= 0.5 ? (
   (mouse_down || ui_drag_id > 0) ? sf_delta_arm_t = time_now;
   sf_d_rem = max(1, floor(30.9 - (time_now - sf_delta_arm_t)));
   sf_d_blk = sin(time_now * 7.0) > 0;
-  sf_d_x = head_x + head_w - 488; sf_d_y = head_y + 8; sf_d_w = 192; sf_d_h = 22;
+  head_w >= 896 ? (
+    sf_d_x = head_x + head_w - 636; sf_d_y = head_y + 8; sf_d_w = 186;
+  ) : head_w >= 820 ? (
+    sf_d_x = head_x + 254; sf_d_y = head_y + 8; sf_d_w = max(112, (head_x + head_w - 448) - sf_d_x);
+  ) : (
+    sf_d_x = head_x + head_w - 384; sf_d_y = head_y + 64; sf_d_w = 186;
+  );
+  sf_d_h = 22;
   sf_d_hv = hit(zp_mx, zp_my, sf_d_x, sf_d_y, sf_d_w, sf_d_h);
   sf_d_hv ? active_info_id = 108;
   sf_d_hv && mouse_click ? (
@@ -2408,19 +2419,139 @@ delta_mode >= 0.5 ? (
     sf_d_blk ? ( gfx_r = 0.96; gfx_g = 0.22; gfx_b = 0.44; ) : ( gfx_r = 1.0; gfx_g = 0.62; gfx_b = 0.14; );
     gfx_a = 0.96; zp_rect(sf_d_x, sf_d_y, sf_d_w, sf_d_h);
     zp_setfont(3); gfx_r = 0.04; gfx_g = 0.05; gfx_b = 0.07; gfx_a = 1;
-    sprintf(#sf_dpill, "DELTA (%ds) [OFF]", sf_d_rem);
+    sf_d_w < 150 ? sprintf(#sf_dpill, "DELTA %ds [X]", sf_d_rem) : sprintf(#sf_dpill, "DELTA (%ds) [OFF]", sf_d_rem);
     (gfx_measurestr(#sf_dpill, sf_dtw, sf_dth); sf_dtw /= zp_sc; sf_dth /= zp_sc);
     zp_gx = sf_d_x + (sf_d_w - sf_dtw) * 0.5; zp_gy = sf_d_y + (sf_d_h - sf_dth) * 0.5;
     zp_drawstr(#sf_dpill);
   );
 );
 
-sf_thm_lbl = sf_is_light ? (ui_lang == 1 ? "DARK" : "SCURO") : (ui_lang == 1 ? "LIGHT" : "CHIARO");
-ui_action_button(head_x + head_w - 288, head_y + 10, 60, 18, sf_thm_lbl, 0, 161, grp_eng_r, grp_eng_g, grp_eng_b) ? (
+function sf_draw_frame(fx0, fy0, fw0, fh0) (
+  zp_rect(fx0, fy0, fw0, 1); zp_rect(fx0, fy0 + fh0 - 1, fw0, 1);
+  zp_rect(fx0, fy0, 1, fh0); zp_rect(fx0 + fw0 - 1, fy0, 1, fh0);
+);
+function sf_icon_sun(icx, icy, icr) local(ick, ica, icc, ics) (
+  zp_circle(icx, icy, icr * 0.45, 1, 1);
+  ick = 0;
+  loop(8,
+    ica = ick * $pi * 0.25;
+    icc = cos(ica); ics = sin(ica);
+    zp_line(icx + icc * icr * 0.72, icy + ics * icr * 0.72, icx + icc * icr * 1.08, icy + ics * icr * 1.08);
+    ick += 1;
+  );
+);
+function sf_icon_moon(icx, icy, icr, mbr, mbg, mbb) (
+  zp_circle(icx, icy, icr * 0.85, 1, 1);
+  gfx_set(mbr, mbg, mbb, 1);
+  zp_circle(icx + icr * 0.36, icy - icr * 0.20, icr * 0.68, 1, 1);
+);
+function sf_icon_copy(icx, icy, mbr, mbg, mbb, ir0, ig0, ib0, ia0) (
+  gfx_set(ir0, ig0, ib0, ia0); sf_draw_frame(icx, icy, 5.5, 7);
+  gfx_set(mbr, mbg, mbb, 1); zp_rect(icx + 2.5, icy + 2, 5.5, 7);
+  gfx_set(ir0, ig0, ib0, ia0); sf_draw_frame(icx + 2.5, icy + 2, 5.5, 7);
+  gfx_set(ir0, ig0, ib0, ia0 * 0.85);
+  zp_line(icx + 3.8, icy + 4.3, icx + 6.7, icy + 4.3);
+  zp_line(icx + 3.8, icy + 6.3, icx + 6.7, icy + 6.3);
+);
+function sf_icon_paste(icx, icy) (
+  sf_draw_frame(icx + 1, icy + 1.2, 6.8, 7.8);
+  zp_rect(icx + 2.7, icy, 3.4, 2.0);
+  zp_line(icx + 2.6, icy + 4.4, icx + 6.2, icy + 4.4);
+  zp_line(icx + 2.6, icy + 6.4, icx + 6.2, icy + 6.4);
+);
+function sf_icon_check(icx, icy) (
+  zp_line(icx + 1.0, icy + 4.8, icx + 3.2, icy + 7.2);
+  zp_line(icx + 3.2, icy + 7.2, icx + 7.5, icy + 2.0);
+  zp_line(icx + 1.0, icy + 5.6, icx + 3.2, icy + 8.0);
+  zp_line(icx + 3.2, icy + 8.0, icx + 7.5, icy + 2.8);
+);
+
+_cp_x = head_x + head_w - 442; _cp_y = head_y + 10; _cp_wc = 62; _cp_wp = 70; _cp_h = 18; _cp_g = 4;
+_cp_now = time_precise();
+_cp_has = (gmem[60000] == 102 && gmem[60001] == 36);
+_cp_hc = (zp_mx >= _cp_x && zp_mx <= _cp_x + _cp_wc && zp_my >= _cp_y && zp_my <= _cp_y + _cp_h);
+_cp_hp = (zp_mx >= _cp_x + _cp_wc + _cp_g && zp_mx <= _cp_x + _cp_wc + _cp_g + _cp_wp && zp_my >= _cp_y && zp_my <= _cp_y + _cp_h);
+_cp_hc ? active_info_id = 162;
+_cp_hp ? active_info_id = 163;
+_cp_hc && mouse_click ? (
+  gmem[60000] = 102; gmem[60001] = 36;
+  _cp_i = 1; loop(36, gmem[60001 + _cp_i] = slider(_cp_i); _cp_i += 1; );
+  zp_cp_flash_t = _cp_now + 1.1;
+);
+_cp_hp && _cp_has && mouse_click ? (
+  // Non si incollano: 8 DELTA, 16..25 [Read], 26 View Mode, 27 Trailer Audition Solo, 29/30 trigger preset OSARA, 32 [Read] Limiter GR.
+  _cp_i = 1; loop(36, (_cp_i != 8 && (_cp_i < 16 || _cp_i > 27) && _cp_i != 29 && _cp_i != 30 && _cp_i != 32) ? ( slider(_cp_i) = gmem[60001 + _cp_i]; ); _cp_i += 1; );
+  osara_last_vb_preset = floor(slider29 + 0.5);
+  osara_last_tr_preset = floor(slider30 + 0.5);
+  prev_adv_profile = floor(slider10 + 0.5);
+  update_engine_params();
+  sliderchange(-1); slider_automate(-1);
+  zp_ps_flash_t = _cp_now + 1.1;
+);
+_cp_c_ok = _cp_now < zp_cp_flash_t;
+_cp_cbr = _cp_c_ok ? 0.14 : _cp_hc ? 0.24 : 0.15;
+_cp_cbg = _cp_c_ok ? 0.56 : _cp_hc ? 0.30 : 0.18;
+_cp_cbb = _cp_c_ok ? 0.34 : _cp_hc ? 0.38 : 0.23;
+gfx_set(_cp_cbr, _cp_cbg, _cp_cbb, 1); zp_rect(_cp_x, _cp_y, _cp_wc, _cp_h);
+gfx_set(_cp_c_ok ? 0.36 : 0.34, _cp_c_ok ? 0.88 : 0.44, _cp_c_ok ? 0.56 : 0.58, 0.92);
+sf_draw_frame(_cp_x, _cp_y, _cp_wc, _cp_h);
+_cp_clbl = _cp_c_ok ? "OK" : (ui_lang == 1 ? "COPY" : "COPIA");
+gfx_setfont(1, "Arial", max(8, floor(10 * zp_sc + 0.5)), 'b');
+(gfx_measurestr(_cp_clbl, _cp_tw, _cp_th); _cp_tw /= zp_sc; _cp_th /= zp_sc);
+_cp_isx = _cp_x + (_cp_wc - (9 + 4 + _cp_tw)) * 0.5;
+_cp_icy = _cp_y + _cp_h * 0.5;
+_cp_c_ok ? (
+  gfx_set(0.94, 1.0, 0.96, 1); sf_icon_check(_cp_isx, _cp_icy - 4.5);
+) : (
+  sf_icon_copy(_cp_isx, _cp_icy - 4.5, _cp_cbr, _cp_cbg, _cp_cbb, 0.92, 0.96, 1.0, 0.95);
+);
+gfx_set(0.94, 0.97, 1.0, 1);
+zp_gx = _cp_isx + 13; zp_gy = _cp_y + floor((_cp_h - _cp_th) * 0.5) + 0.5; zp_drawstr(_cp_clbl);
+
+_cp_px = _cp_x + _cp_wc + _cp_g;
+_cp_p_ok = _cp_now < zp_ps_flash_t;
+_cp_pbr = _cp_p_ok ? 0.14 : _cp_has ? (_cp_hp ? 0.18 : 0.13) : 0.11;
+_cp_pbg = _cp_p_ok ? 0.56 : _cp_has ? (_cp_hp ? 0.48 : 0.36) : 0.13;
+_cp_pbb = _cp_p_ok ? 0.34 : _cp_has ? (_cp_hp ? 0.34 : 0.26) : 0.16;
+gfx_set(_cp_pbr, _cp_pbg, _cp_pbb, 1); zp_rect(_cp_px, _cp_y, _cp_wp, _cp_h);
+_cp_has ? gfx_set(0.32, 0.80, 0.52, 0.95) : gfx_set(0.24, 0.28, 0.34, 0.60);
+sf_draw_frame(_cp_px, _cp_y, _cp_wp, _cp_h);
+_cp_plbl = _cp_p_ok ? "OK" : (ui_lang == 1 ? "PASTE" : "INCOLLA");
+(gfx_measurestr(_cp_plbl, _cp_tw, _cp_th); _cp_tw /= zp_sc; _cp_th /= zp_sc);
+_cp_isx = _cp_px + (_cp_wp - (9 + 4 + _cp_tw)) * 0.5;
+_cp_has || _cp_p_ok ? gfx_set(0.94, 1.0, 0.96, 1) : gfx_set(0.46, 0.50, 0.56, 0.80);
+_cp_p_ok ? sf_icon_check(_cp_isx, _cp_icy - 4.5) : sf_icon_paste(_cp_isx, _cp_icy - 4.5);
+zp_gx = _cp_isx + 13; zp_gy = _cp_y + floor((_cp_h - _cp_th) * 0.5) + 0.5; zp_drawstr(_cp_plbl);
+
+_sf_tx = head_x + head_w - 302; _sf_ty = head_y + 10; _sf_tw = 74; _sf_th = 18;
+_sf_thv = (zp_mx >= _sf_tx && zp_mx <= _sf_tx + _sf_tw && zp_my >= _sf_ty && zp_my <= _sf_ty + _sf_th);
+_sf_thv ? active_info_id = 161;
+_sf_thv && mouse_click ? (
   sf_light_theme = sf_is_light ? 0 : 1;
   sf_theme_init = 1;
   sliderchange(-1);
 );
+sf_is_light ? (
+  _sf_tbr = _sf_thv ? 0.82 : 0.88; _sf_tbg = _sf_thv ? 0.87 : 0.92; _sf_tbb = _sf_thv ? 0.93 : 0.97;
+  gfx_set(_sf_tbr, _sf_tbg, _sf_tbb, 1); zp_rect(_sf_tx, _sf_ty, _sf_tw, _sf_th);
+  gfx_set(_sf_thv ? 0.14 : 0.42, _sf_thv ? 0.62 : 0.56, _sf_thv ? 0.80 : 0.72, 0.95);
+) : (
+  _sf_tbr = _sf_thv ? 0.20 : 0.14; _sf_tbg = _sf_thv ? 0.22 : 0.16; _sf_tbb = _sf_thv ? 0.27 : 0.21;
+  gfx_set(_sf_tbr, _sf_tbg, _sf_tbb, 1); zp_rect(_sf_tx, _sf_ty, _sf_tw, _sf_th);
+  gfx_set(_sf_thv ? 0.98 : 0.74, _sf_thv ? 0.68 : 0.48, _sf_thv ? 0.28 : 0.20, 0.95);
+);
+sf_draw_frame(_sf_tx, _sf_ty, _sf_tw, _sf_th);
+sf_thm_lbl = sf_is_light ? (ui_lang == 1 ? "LIGHT" : "CHIARO") : (ui_lang == 1 ? "DARK" : "SCURO");
+(gfx_measurestr(sf_thm_lbl, _cp_tw, _cp_th); _cp_tw /= zp_sc; _cp_th /= zp_sc);
+_cp_isx = _sf_tx + (_sf_tw - (10 + 4 + _cp_tw)) * 0.5;
+sf_is_light ? (
+  gfx_set(0.84, 0.50, 0.06, 1); sf_icon_sun(_cp_isx + 4.8, _sf_ty + _sf_th * 0.5, 4.4);
+  gfx_set(0.10, 0.15, 0.22, 1);
+) : (
+  gfx_set(1.00, 0.72, 0.34, 1); sf_icon_moon(_cp_isx + 4.8, _sf_ty + _sf_th * 0.5, 4.2, _sf_tbr, _sf_tbg, _sf_tbb);
+  gfx_set(0.94, 0.96, 0.99, 1);
+);
+zp_gx = _cp_isx + 14; zp_gy = _sf_ty + floor((_sf_th - _cp_th) * 0.5) + 0.5; zp_drawstr(sf_thm_lbl);
 ui_help_button(head_x + head_w - 222, head_y + 10, 26, 18, 16);
 ui_tab_button(26, 0, head_x + head_w - 190, head_y + 10, 54, 18, "FULL", 160, grp_out_r, grp_out_g, grp_out_b);
 ui_tab_button(26, 1, head_x + head_w - 132, head_y + 10, 54, 18, "MINI", 160, grp_out_r, grp_out_g, grp_out_b);
@@ -2913,7 +3044,9 @@ view_mode == 0 ? (
   active_info_id == 140 ? (ui_lang == 1 ? zp_drawstr("INTERFACE PROFILE: SIMPLE for quick workflow, ADVANCED for full control.") : zp_drawstr("INTERFACE PROFILE: SIMPLE per workflow rapido, ADVANCED per controllo completo.")) :
   active_info_id == 141 ? (ui_lang == 1 ? zp_drawstr("PROCESSING PROFILE: VOICE BASE for natural speech, TRAILER for cinematic impact.") : zp_drawstr("PROCESSING PROFILE: VOICE BASE per parlato naturale, TRAILER per impatto cinematografico.")) :
   active_info_id == 160 ? (ui_lang == 1 ? zp_drawstr("VIEW MODE: FULL shows complete GUI, MINI compacts meters, JSFX reactivates standard sliders.") : zp_drawstr("VIEW MODE: FULL mostra tutta la GUI, MINI compatta il monitoraggio, JSFX riattiva i controlli standard JSFX.")) :
-  active_info_id == 161 ? (ui_lang == 1 ? zp_drawstr("THEME: switches Light / Dark color theme independently of Simple / Advanced mode.") : zp_drawstr("TEMA: alterna tema Chiaro / Scuro in modo indipendente dalla modalita' Simple / Advanced.")) :
+  active_info_id == 161 ? (sf_is_light ? (ui_lang == 1 ? zp_drawstr("LIGHT THEME active: click to switch to DARK theme (colors only, independently of Simple/Advanced).") : zp_drawstr("TEMA CHIARO attivo: clicca per passare al tema SCURO (solo colori, indipendente da Simple/Advanced).")) : (ui_lang == 1 ? zp_drawstr("DARK THEME active: click to switch to LIGHT theme (colors only, independently of Simple/Advanced).") : zp_drawstr("TEMA SCURO attivo: clicca per passare al tema CHIARO (solo colori, indipendente da Simple/Advanced)."))) :
+  active_info_id == 162 ? (ui_lang == 1 ? zp_drawstr("COPY: copies all audio parameters of this instance to the ZP clipboard for another instance or session.") : zp_drawstr("COPIA: copia tutti i parametri audio di questa istanza negli appunti ZP per incollarli altrove.")) :
+  active_info_id == 163 ? (_cp_has ? (ui_lang == 1 ? zp_drawstr("PASTE (ready): applies copied parameters from another Spoken Finish Pro instance (keeps local view, DELTA & Solo).") : zp_drawstr("INCOLLA (pronto): applica i parametri copiati da un'altra istanza di Spoken Finish Pro (mantiene vista, DELTA e Solo locali).")) : (ui_lang == 1 ? zp_drawstr("PASTE (empty): click COPY on a Spoken Finish Pro instance first.") : zp_drawstr("INCOLLA (vuoto): premi prima COPIA su un'istanza di Spoken Finish Pro."))) :
   active_info_id == 170 ? (ui_lang == 1 ? zp_drawstr("TRAILER AUDITION: FULL listens to all, HARM isolates harmonics, VOG+AIR plays cinematic layer over dry.") : zp_drawstr("TRAILER AUDITION: FULL ascolta tutto, HARM isola le armoniche, VOG+AIR tiene solo il gruppo cinematico sopra al dry.")) :
   active_info_id == 131 ? (ui_lang == 1 ? zp_drawstr("TRUE PEAK CEILING: maximum peak ceiling with 4x cubic True Peak detector and smooth 2x soft-knee.") : zp_drawstr("TRUE PEAK CEILING: tetto massimo con rilevatore True Peak 4x cubico e soft-knee 2x sul residuo.")) :
   active_info_id == 132 ? (ui_lang == 1 ? zp_drawstr("TP LIMITER: safety limiter after Dry/Wet. OFF leaves raw output for creative workflows.") : zp_drawstr("TP LIMITER: safety finale dopo Dry/Wet. OFF lascia passare l'uscita libera per uso creativo.")) :

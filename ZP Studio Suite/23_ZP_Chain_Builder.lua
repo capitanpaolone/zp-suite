@@ -701,6 +701,8 @@ local function run_ui()
 
   local report_text = PROFILES[profile_index].description
   local last_mouse_down = false
+  local confirm_modal = nil
+  local open_proj = reaper.EnumProjects(-1)   -- progetto di cui la finestra mostra il profilo
 
   -- toolbar: icona accesa finche' la finestra e' aperta; un altro clic sull'icona la chiude (REAPER 7.03+)
   if reaper.set_action_options then reaper.set_action_options(1 | 4); reaper.atexit(function() reaper.set_action_options(8) end) end
@@ -709,10 +711,26 @@ local function run_ui()
 
   local function loop()
     local ch = gfx.getchar()
-    if ch < 0 or ch == 27 then gfx.quit() return end
+    if ch < 0 or (ch == 27 and not confirm_modal) then gfx.quit() return end
+    -- Cambio di scheda progetto: profilo e conferme aperte sono del progetto di prima.
+    local cur_proj = reaper.EnumProjects(-1)
+    if cur_proj and cur_proj ~= open_proj then
+      open_proj = cur_proj
+      confirm_modal = nil
+      local _, st = reaper.GetProjExtState(0, "ZP_CHAIN_BUILDER", "delivery_profile")
+      local sid = tonumber(st)
+      profile_index = (sid and PROFILES[sid]) and sid or 1
+      report_text = "Progetto cambiato: profilo letto dal progetto attivo.\n\n" .. PROFILES[profile_index].description
+    end
 
     local mouse_down = (gfx.mouse_cap & 1) == 1
-    local clicked = mouse_down and not last_mouse_down
+    local pressed = mouse_down and not last_mouse_down
+    local modal_wheel = 0
+    if confirm_modal then
+      modal_wheel = gfx.mouse_wheel or 0
+      gfx.mouse_wheel = 0
+    end
+    local clicked = pressed and (confirm_modal == nil)
     last_mouse_down = mouse_down
 
     ZP_UI.fill_background()
@@ -782,18 +800,39 @@ local function run_ui()
       local profile = PROFILES[profile_index]
       local snapshot = inspect(profile)
       report_text = check_report(snapshot)
-      local answer = reaper.ShowMessageBox(
-        report_text .. "\n\nCreare o riparare gli elementi mancanti?",
-        TITLE, 4
-      )
-      if answer == 6 then
-        report_text = apply_profile(profile)
+      local rows = {}
+      for line in (report_text .. "\n"):gmatch("([^\n]*)\n") do
+        if line ~= "" then rows[#rows + 1] = line end
       end
+      confirm_modal = {
+        title    = TITLE .. " — Check / Repair",
+        subtitle = "Verifica dello stato del progetto rispetto al profilo «" .. profile.name .. "». Creare o riparare gli elementi mancanti?",
+        badge    = string.format("%d righe", #rows),
+        rows     = rows,
+        buttons  = {
+          { id = "cancel", label = "Chiudi", style = "default" },
+          { id = "repair", label = "Crea / Ripara mancanti", style = "green" },
+        },
+        on_choice = function(cid)
+          if cid == "repair" then
+            report_text = apply_profile(profile)
+          end
+        end,
+      }
     end
 
     if ZP_UI.draw_button({ x = gfx.w - 142, y = 570, w = 120, h = 40 }, "Chiudi", false, true, clicked) then
       gfx.quit()
       return
+    end
+
+    if confirm_modal then
+      local choice = ZP_UI.draw_confirm_modal(confirm_modal, pressed, modal_wheel, ch)
+      if choice then
+        local cb = confirm_modal.on_choice
+        confirm_modal = nil
+        if cb then cb(choice) end
+      end
     end
 
     gfx.update()

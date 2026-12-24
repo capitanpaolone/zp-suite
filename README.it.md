@@ -4,6 +4,15 @@ Una raccolta gratuita e open source di strumenti per REAPER, pensata per voiceov
 
 **Preferisci l’inglese?** Leggi il [README in English](README.md). La Suite è disponibile in italiano e in inglese.
 
+## 2.7.0 · novità dalla 2.6.9
+
+- **[46 ZP Glue Across Lanes](ZP%20Studio%20Suite/help/index.html#tool-46)** si trova in **ZP Strumenti** sulla toolbar 32. Seleziona gli item e, se serve, un intervallo. La somma resta sulla traccia. Su più tracce controlli la destinazione prima di confermare.
+- **[45 XML Sidecar](ZP%20Studio%20Suite/help/index.html#tool-45)** in **ZP Strumenti** esporta una scheda XML per progetto o per regione. I profili riutilizzabili restano sul computer.
+- **[47 ZP Spazia Item](ZP%20Studio%20Suite/help/index.html#tool-47)** in **ZP Strumenti** inserisce una distanza uniforme in secondi fra gli item selezionati (default 10 s), tenendo uniti i gruppi interi anche su più tracce.
+- La [toolbar](ZP%20Studio%20Suite/help/toolbar.html) parte dal progetto e dai gobbi. Tra i 18 pulsanti trovi **41 De-Breath**; **Actor / Note**, **Finestra Video**, **Video da tab in sfondo** e **42 Monitor Tally** si aprono da **43 ZP Strumenti**. De-Breath e Tally sono pacchetti separati.
+- I gobbi consentono la lettura manuale e la modifica della ricerca. **20 Importa cartelle** memorizza più cartelle per progetto. **30 SRT** chiede conferma delle operazioni. **37 Consolidate** cerca anche gli altri file spostati sotto la stessa cartella.
+- **44 Carica riferimento** analizza un file per BrownSlope Prism. Si aggiungono De-Breath Live, M-S Phase Matrix, Phase & Time Align e Reverb TSAR. Cambiano anche le catene vocali, i template VoiceOver e Mix-Spot e gli ascolti di controllo. [Tutte le modifiche e le versioni dei componenti](CHANGELOG.md).
+
 ## Scegliere la lingua
 
 Dopo l’installazione o un aggiornamento, apri **33 Benvenuto** dalla Action List di REAPER. Alla voce **Lingua della Suite**, scegli **Italiano** o **English**. La scelta viene salvata ed è indipendente dalla lingua di REAPER. I pulsanti `?` aprono la guida nella lingua selezionata.
@@ -18,6 +27,8 @@ Dopo l’installazione o un aggiornamento, apri **33 Benvenuto** dalla Action Li
 3. Scegli **Extensions → ReaPack → Browse packages**, cerca **ZP** e installa **ZP Studio Suite** e gli effetti ZP che ti servono.
 4. Sincronizza i pacchetti per ricevere gli aggiornamenti.
 
+> **Aggiornamento dalla 2.6.9:** la 2.7.0 introduce **10 nuovi pacchetti separati** (tra cui `41 ZP De-Breath`, `42 ZP Monitor Tally`, `ZP De-Breath Live`, `ZP M-S Phase Matrix`, `ZP Phase & Time Align` e la nuova categoria `ZP Reverb` con `ZP Reverb TSAR`). In ReaPack, `Synchronize packages` non scarica automaticamente i pacchetti nuovi: attiva **Install new packages when synchronizing** nelle opzioni del repository (oppure selezionali da **Browse packages** cercando `ZP`), poi rilancia **`32 Installa Toolbar ZP`** (18 pulsanti, con backup automatico del menu; catene e preset personali restano intatti) e aggiorna **ZP Speech** da **`33 Benvenuto`**.
+
 La Suite funziona anche con un’installazione pulita di REAPER. SWS, js_ReaScriptAPI e OSARA sono facoltativi: aggiungono funzioni quando disponibili.
 
 ## Contenuto
@@ -26,6 +37,7 @@ La Suite funziona anche con un’installazione pulita di REAPER. SWS, js_ReaScri
 - **ZP Voce** — catene vocali, strumenti per dialoghi e gestione voce/musica.
 - **ZP Master** — strumenti per mastering e confronto timbrico.
 - **ZP Misura** — loudness meter, oscilloscopio, sonde passive del segnale e ZP BrownSlope Prism, analizzatore passivo della pendenza brown.
+- **ZP Reverb** — ZP Reverb TSAR, riverbero algoritmico ispirato al Softube TSAR-1R (non affiliato a Softube), e l'azione che sostituisce i Softube TSAR-1R di un progetto (dalla 2.7.0).
 
 La 2.6.6 estende la copia automatica e Sincronizza ora di Render & Copy a Windows (serve js_ReaScriptAPI) e Linux (servono find e stat). La 2.6.5 aggiorna la guida del Solo Recorder per chiarire il collegamento tra i pacchetti creati con ZP Remote e Dubbertools. La 2.6.4 ha aggiunto Render & Copy, il collegamento Dubbertools in SOLO Web e il tool REAPER di ZP Remote per esportare pacchetti e importare consegne. Per l’export ZP Remote servono Python 3 e ffmpeg.
 

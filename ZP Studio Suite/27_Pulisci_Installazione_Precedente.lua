@@ -275,6 +275,10 @@ local KNOWN_CURRENT_RELATIVE = {
   join("Effects", join("ZP Suite", "ZP Master")),
   join("Effects", join("ZP Suite", "ZP Misura")),
   join("Effects", join("ZP Suite", "ZP Voce")),
+  join("Effects", join("ZP Suite", "ZP Reverb")),
+  join("Scripts", join("ZP Suite", "ZP Reverb")),
+  join("Effects", "ZP Reverb"), -- cartelle sciolte del riverbero prima della 2.7.0: le usano i progetti esistenti
+  join("Scripts", "ZP Reverb"),
   join("Effects", "ZP Master"),
   join("Effects", "ZP Misura"),
   join("Effects", "ZP Voce"),
@@ -837,11 +841,32 @@ L("Toolbar e menu personalizzati non rimossi.")
 write_all(log_path, table.concat(log, "\n") .. "\n")
 msg("Log: " .. log_path)
 
-reaper.ShowMessageBox(
-  "Pulizia completata.\n\n" ..
-  "1. Riavvia REAPER: la Action List si aggiorna al riavvio.\n" ..
-  "2. Le tue vecchie toolbar puntano ancora agli script rimossi. " ..
-  "Reimportale dal pacchetto: Options > Customize toolbars > Import, " ..
-  "e scegli il file toolbar/ZP_StudioSuite.ReaperMenu della Suite.\n\n" ..
-  "Niente e' stato cancellato senza prima uno ZIP verificato: lo trovi in\n" .. zip_path,
-  "ZP Studio Suite - Pulizia", 0)
+local _p27_dir = (debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*)[/\\]") or ".")
+local _ui_ok27, _ZP_UI27 = pcall(dofile, _p27_dir .. sep .. "ZP_UI.lua")
+if _ui_ok27 and _ZP_UI27 and _ZP_UI27.show_scrollable_dialog then
+  local rows = {
+    { idx = "1", left = "Riavvia REAPER", right = "La Action List si aggiorna al riavvio", right_tone = "green" },
+    { idx = "2", left = "Toolbar",        right = "Rilancia 32 Installa toolbar ZP", right_tone = "blue" },
+    { idx = "3", left = "ZIP verificato", right = tostring(zip_path), right_tone = "green" },
+    { idx = "4", left = "Log completo",   right = tostring(log_path), right_tone = "blue" },
+  }
+  for _, l in ipairs(removed_log or {}) do
+    rows[#rows + 1] = { idx = "•", left = tostring(l), right = "", right_tone = "blue" }
+  end
+  _ZP_UI27.show_scrollable_dialog({
+    title    = "ZP Studio Suite — Pulizia completata",
+    subtitle = "Pulizia completata. Niente è stato cancellato prima di aver creato e verificato lo ZIP di sicurezza.",
+    badge    = string.format("%d voci", #rows),
+    rows     = rows,
+    buttons  = { { id = "ok", label = "Chiudi", style = "green" } },
+  })
+else
+  reaper.ShowMessageBox(
+    "Pulizia completata.\n\n" ..
+    "1. Riavvia REAPER: la Action List si aggiorna al riavvio.\n" ..
+    "2. Le tue vecchie toolbar puntano ancora agli script rimossi. " ..
+    "Rilancia 32 Installa toolbar ZP dalla Action List: riscrive la toolbar " ..
+    "con gli identificativi del tuo REAPER.\n\n" ..
+    "Niente e' stato cancellato senza prima uno ZIP verificato: lo trovi in\n" .. zip_path,
+    "ZP Studio Suite - Pulizia", 0)
+end

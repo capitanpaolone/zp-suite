@@ -92,7 +92,7 @@ i cue devono restare fermi e diventare rossi se perdono il riferimento. Scelta: 
 della voce sotto il cue, non la timeline e non la regione.
 
 - **Tracce voce** (1.5): quelle che arrivano ai pin delle fonti SC accese (invii, figlie del folder, a
-  ritroso). Azione "ZP HSC - Mostra tracce voce" per vederle. Verificato da Paolo sul progetto dei Guardiani.
+  ritroso). Azione "ZP HSC - Mostra tracce voce" per vederle. Verificato da Paolo su un suo progetto reale.
 - **Ancora** (1.6): file della voce e punto nel file (`src = offs + (pos - item_pos) * rate`). Voce sotto il
   cue; se non c'e', quella finita da meno di 5 s; se no quella che parte entro 2 s; se no cue libero.
   Salvate nel progetto (`ProjExtState ZP_HSC/anchors`), per numero di marker.

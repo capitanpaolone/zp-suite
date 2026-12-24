@@ -1,0 +1,725 @@
+// @description ZP M/S Phase Matrix (MSED + Vocal Cut)
+// @version 1.0.0
+// @author ZP Suite by Paolo Balestri
+// @license GPL-3.0-or-later
+// @about
+//   ### ZP M/S Phase Matrix
+//   Matrice Mid/Side e controllo fase a latenza zero (alternativa nativa a Voxengo MSED) con strumento dedicato
+//   Vocal Cut Linkwitz-Riley 24 dB/oct a somma coerente di fase per attenuare o rimuovere voci centrali da tracce
+//   stereo/video preservando bassi e ambiente. Modalita' Inline, Encode e Decode; guadagni Mid/Side (-48..+12 dB)
+//   con Mute, Solo e Ø Fase; ingresso Ø L / Ø R, Swap L/R e Center Balance Trim (±6 dB); doppio clic su manopole
+//   e pulsante FLAT per reset immediato; Vectorscope stereo live + meter IN/OUT Mid/Side + Correlation Meter.
+//
+//   Zero-latency Mid/Side & Phase matrix (native Voxengo MSED alternative) with phase-coherent 24 dB/oct LR4
+//   Vocal Cut for muting center vocals in stereo/video mixes while preserving low-end and stereo ambience.
+//   Supports Inline/Encode/Decode, Mid/Side Gain+Mute+Solo+Ø, Input Ø L/R, Swap, Center Balance Trim,
+//   double-click reset & FLAT button, live Stereo Vectorscope + IN/OUT Mid/Side & Correlation metering.
+//
+//   Sviluppata su un'idea di Paolo Balestri · Lato Cardioide (latocardioide.it)
+// @changelog
+//   1.0.0: Prima release — Inline/Encode/Decode, Mid/Side Gain+Mute+Solo+Ø, Input ØL/ØR/Swap/Balance Trim,
+//     Vocal Cut LR4 24 dB/oct a somma esatta di fase, doppio clic reset + tasto FLAT, Vectorscope stereo live,
+//     barre IN vs OUT Mid/Side, Correlation Meter e GUI hardware stile ZP Magic Voice LAB.
+
+desc:ZP M/S Phase Matrix (MSED + Vocal Cut) · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
+tags: mid side ms msed phase stereo width vocal cut cancel vectorscope matrix zp paolo balestri
+options:gmem=ZPVoiceoverSharedBus
+
+slider1:ms_mode=0<0,2,1{Inline (L/R),Encode (L/R -> M/S),Decode (M/S -> L/R)}>-Mode
+slider2:in_inv_l=0<0,1,1{Off,Invert L}>-Input Phase Flip L
+slider3:in_inv_r=0<0,1,1{Off,Invert R}>-Input Phase Flip R
+slider4:in_swap=0<0,1,1{Off,Swap L/R}>-Swap L/R
+slider5:in_bal_db=0<-6,6,0.05>-Center Balance Trim (dB)
+slider6:mid_gain_db=0<-48,12,0.1>-Mid Gain (dB)
+slider7:mid_mute=0<0,1,1{Off,Mute}>-Mid Mute
+slider8:mid_solo=0<0,1,1{Off,Solo}>-Mid Solo
+slider9:mid_inv=0<0,1,1{Off,Invert}>-Mid Phase Flip
+slider10:side_gain_db=0<-48,12,0.1>-Side Gain (dB)
+slider11:side_mute=0<0,1,1{Off,Mute}>-Side Mute
+slider12:side_solo=0<0,1,1{Off,Solo}>-Side Solo
+slider13:side_inv=0<0,1,1{Off,Invert}>-Side Phase Flip
+slider14:vcut_on=0<0,1,1{Off,On}>-Vocal Cut (Band Mid Cut)
+slider15:vcut_depth=100<0,100,1>-Vocal Cut Depth (%)
+slider16:vcut_lo=80<40,500,5>-Vocal Band Low (Hz)
+slider17:vcut_hi=6500<2000,16000,50>-Vocal Band High (Hz)
+slider18:gfx_view=0<0,1,1{GUI,JSFX}>-View Mode
+
+@init
+ext_noinit = 1;
+zp_sc = 1.0; zp_ox = 0.0; zp_vw = 700.0; zp_vh = 434.0; zp_gx = 0.0; zp_gy = 0.0; zp_mx = 0.0; zp_my = 0.0;
+function zp_rect(x, y, w, h) (
+  (x <= 0 && y <= 0 && w >= zp_vw && h >= zp_vh - 1) ? gfx_rect(0, 0, gfx_w, gfx_h) :
+  gfx_rect(floor(zp_ox + (x) * zp_sc + 0.5), floor((y) * zp_sc + 0.5), max(1, floor((w) * zp_sc + 0.5)), max(1, floor((h) * zp_sc + 0.5)));
+);
+function zp_circle(x, y, r, fill) (
+  gfx_circle(zp_ox + (x) * zp_sc, (y) * zp_sc, max(1, (r) * zp_sc), fill, 1);
+);
+function zp_line(x1, y1, x2, y2) (
+  gfx_line(zp_ox + (x1) * zp_sc, (y1) * zp_sc, zp_ox + (x2) * zp_sc, (y2) * zp_sc, 1);
+);
+function zp_arc(cx, cy, r, a1, a2) (
+  gfx_arc(zp_ox + (cx) * zp_sc, (cy) * zp_sc, max(1, (r) * zp_sc), a1, a2, 1);
+);
+function zp_setfont(idx, fname, sz) ( gfx_setfont(idx, fname, max(7, floor((sz) * zp_sc + 0.5))); );
+function zp_setfont(idx, fname, sz, flg) ( gfx_setfont(idx, fname, max(7, floor((sz) * zp_sc + 0.5)), flg); );
+function zp_drawstr(s) (
+  gfx_x = floor(zp_ox + zp_gx * zp_sc + 0.5);
+  gfx_y = floor(zp_gy * zp_sc + 0.5);
+  gfx_drawstr(s);
+  zp_gx = (gfx_x - zp_ox) / zp_sc;
+  zp_gy = gfx_y / zp_sc;
+);
+
+function clamp(v, lo, hi) ( v < lo ? lo : (v > hi ? hi : v); );
+function db2lin(d) ( exp(d * 0.11512925464970229); );
+function lin2db(x) ( 20 * log(max(x, 0.000000000001)) / log(10); );
+
+// Biquad Butterworth 2° ordine (usati in coppia = Linkwitz-Riley 4° ordine a somma coerente di fase!)
+function ms_bq_reset() ( this.x1 = 0; this.x2 = 0; this.y1 = 0; this.y2 = 0; );
+function ms_bq_hp(freq, qv) local(sr, w0, cw, sw, al, a0) (
+  sr = max(8000, srate);
+  w0 = 2 * $pi * min(sr * 0.45, max(15, freq)) / sr;
+  cw = cos(w0); sw = sin(w0); al = sw / (2 * max(0.1, qv));
+  a0 = 1 + al;
+  this.b0 = (1 + cw) * 0.5 / a0;
+  this.b1 = -(1 + cw) / a0;
+  this.b2 = this.b0;
+  this.a1 = -2 * cw / a0;
+  this.a2 = (1 - al) / a0;
+);
+function ms_bq_lp(freq, qv) local(sr, w0, cw, sw, al, a0) (
+  sr = max(8000, srate);
+  // Stesso limite basso del passa-alto (prima 100 Hz): con Vocal Low sotto 100 Hz le due meta' del
+  // crossover erano tagliate a frequenze diverse (+1,3 dB a 80 Hz, -3,7 dB a 40 Hz con Vocal Cut acceso).
+  w0 = 2 * $pi * min(sr * 0.45, max(15, freq)) / sr;
+  cw = cos(w0); sw = sin(w0); al = sw / (2 * max(0.1, qv));
+  a0 = 1 + al;
+  this.b0 = (1 - cw) * 0.5 / a0;
+  this.b1 = (1 - cw) / a0;
+  this.b2 = this.b0;
+  this.a1 = -2 * cw / a0;
+  this.a2 = (1 - al) / a0;
+);
+// Passa-tutto 2° ordine (Q 0.7071) = somma LP+HP di un LR4 alla stessa frequenza.
+function ms_bq_ap(freq, qv) local(sr, w0, cw, sw, al, a0) (
+  sr = max(8000, srate);
+  w0 = 2 * $pi * min(sr * 0.45, max(15, freq)) / sr;
+  cw = cos(w0); sw = sin(w0); al = sw / (2 * max(0.1, qv));
+  a0 = 1 + al;
+  this.b0 = (1 - al) / a0;
+  this.b1 = -2 * cw / a0;
+  this.b2 = 1;
+  this.a1 = -2 * cw / a0;
+  this.a2 = (1 - al) / a0;
+);
+function ms_bq_proc(xin) local(yout) (
+  yout = this.b0 * xin + this.b1 * this.x1 + this.b2 * this.x2 - this.a1 * this.y1 - this.a2 * this.y2;
+  this.x2 = this.x1; this.x1 = xin; this.y2 = this.y1; this.y1 = yout;
+  yout;
+);
+
+// Ring buffer Vectorscope stereo (256 punti L/R in memoria 1024..1535)
+vs_buf_l = 1024;
+vs_buf_r = 1280;
+vs_n = 256;
+vs_w = 0;
+vs_dec = 0;
+
+in_mid_env = 0.000000000001;
+in_side_env = 0.000000000001;
+mid_rms_env = 0.000000000001;
+side_rms_env = 0.000000000001;
+corr_xy = 0; corr_xx = 0.000000000001; corr_yy = 0.000000000001;
+ui_in_mid_db = -90; ui_in_side_db = -90;
+ui_mid_db = -90; ui_side_db = -90; ui_corr = 1.0; ui_width_pct = 0;
+last_cap = 0; drag_id = 0; drag_y0 = 0; drag_v0 = 0; ui_lang = 0;
+dbl_t = 0; dbl_id = 0; help_open = 0; hov_id = 0;
+
+function reset_all_flat() (
+  ms_mode = 0; in_inv_l = 0; in_inv_r = 0; in_swap = 0; in_bal_db = 0;
+  mid_gain_db = 0; mid_mute = 0; mid_solo = 0; mid_inv = 0;
+  side_gain_db = 0; side_mute = 0; side_solo = 0; side_inv = 0;
+  vcut_on = 0; vcut_depth = 100; vcut_lo = 80; vcut_hi = 6500;
+  sliderchange(-1);
+);
+
+function reset_lr4() (
+  lo_lp1.ms_bq_reset(); lo_lp2.ms_bq_reset();
+  lo_hp1.ms_bq_reset(); lo_hp2.ms_bq_reset();
+  hi_lp1.ms_bq_reset(); hi_lp2.ms_bq_reset();
+  hi_hp1.ms_bq_reset(); hi_hp2.ms_bq_reset();
+  hi_ap.ms_bq_reset();
+);
+
+function update_dsp() local(sr, lo_f, hi_f) (
+  sr = max(8000, srate);
+  c_meter = exp(-1 / (0.220 * sr));
+  c_sm = exp(-1 / (0.010 * sr));
+  cur_mode = clamp(floor(ms_mode + 0.5), 0, 2);
+  bal_l = db2lin(-in_bal_db * 0.5);
+  bal_r = db2lin( in_bal_db * 0.5);
+
+  _mg = (mid_gain_db <= -47.9) ? 0.0 : db2lin(mid_gain_db);
+  _sg = (side_gain_db <= -47.9) ? 0.0 : db2lin(side_gain_db);
+  _msolo = mid_solo >= 0.5 ? 1 : 0;
+  _ssolo = side_solo >= 0.5 ? 1 : 0;
+  _mmute = (mid_mute >= 0.5 || (_ssolo && !_msolo)) ? 1 : 0;
+  _smute = (side_mute >= 0.5 || (_msolo && !_ssolo)) ? 1 : 0;
+
+  tgt_mid_g = _mmute ? 0.0 : (_mg * (mid_inv >= 0.5 ? -1.0 : 1.0));
+  tgt_side_g = _smute ? 0.0 : (_sg * (side_inv >= 0.5 ? -1.0 : 1.0));
+  tgt_vcut = (vcut_on >= 0.5) ? clamp(vcut_depth * 0.01, 0.0, 1.0) : 0.0;
+  tgt_vc_w = (vcut_on >= 0.5) ? 1.0 : 0.0; // dissolvenza segnale diretto <-> crossover
+
+  lo_f = clamp(vcut_lo, 40, 500);
+  hi_f = clamp(vcut_hi, max(lo_f * 2.0, 1000), 16000);
+  // Linkwitz-Riley 4° ordine (due Butterworth Q=0.7071 in cascata): LP + HP sommano a 1.000 in fase!
+  lo_lp1.ms_bq_lp(lo_f, 0.70710678); lo_lp2.ms_bq_lp(lo_f, 0.70710678);
+  lo_hp1.ms_bq_hp(lo_f, 0.70710678); lo_hp2.ms_bq_hp(lo_f, 0.70710678);
+  hi_lp1.ms_bq_lp(hi_f, 0.70710678); hi_lp2.ms_bq_lp(hi_f, 0.70710678);
+  hi_hp1.ms_bq_hp(hi_f, 0.70710678); hi_hp2.ms_bq_hp(hi_f, 0.70710678);
+  // La banda bassa non passa dal secondo crossover: le si da' lo stesso spostamento di fase,
+  // cosi' basso + voce + aria si ricompongono esattamente (prima fino a -0,75 dB con bande vicine).
+  hi_ap.ms_bq_ap(hi_f, 0.70710678);
+);
+
+sm_mid_g = 1.0; sm_side_g = 1.0; sm_vcut = 0.0; sm_vc_w = 0.0;
+dsp_sig_last = -1;
+reset_lr4();
+update_dsp();
+last_srate = srate;
+
+@slider
+update_dsp();
+
+@block
+srate != last_srate ? (
+  reset_lr4();
+  update_dsp();
+  last_srate = srate;
+);
+// Ricalcola i coefficienti solo se uno slider e' cambiato (prima a ogni blocco).
+_sig = 0; _si = 1;
+loop(17, _sig = _sig * 1.0001 + slider(_si) * (_si + 0.37); _si += 1;);
+_sig != dsp_sig_last ? ( update_dsp(); dsp_sig_last = _sig; );
+
+// Letture dei meter: una volta per blocco invece che a ogni campione.
+ui_in_mid_db = lin2db(sqrt(max(in_mid_env, 0.000000000001)));
+ui_in_side_db = lin2db(sqrt(max(in_side_env, 0.000000000001)));
+ui_mid_db = lin2db(sqrt(max(mid_rms_env, 0.000000000001)));
+ui_side_db = lin2db(sqrt(max(side_rms_env, 0.000000000001)));
+_tot_ms = sqrt(max(mid_rms_env, 0.000000000001)) + sqrt(max(side_rms_env, 0.000000000001));
+ui_width_pct = clamp(100.0 * sqrt(max(side_rms_env, 0.000000000001)) / max(_tot_ms, 0.000000000001), 0, 100);
+_cden = sqrt(max(corr_xx * corr_yy, 0.000000000000000001));
+ui_corr = (corr_xx + corr_yy) * 0.5 > 0.000000001 ? clamp(corr_xy / _cden, -1.0, 1.0) : (1.0 - (1.0 - ui_corr) * (0.999 ^ samplesblock));
+
+@sample
+sm_mid_g  = tgt_mid_g  + c_sm * (sm_mid_g  - tgt_mid_g);
+sm_side_g = tgt_side_g + c_sm * (sm_side_g - tgt_side_g);
+sm_vcut   = tgt_vcut   + c_sm * (sm_vcut   - tgt_vcut);
+sm_vc_w   = tgt_vc_w   + c_sm * (sm_vc_w   - tgt_vc_w);
+
+// 1. Stadio Ingresso: Swap, Polarita' L/R e Balance Trim
+_in0 = in_swap >= 0.5 ? spl1 : spl0;
+_in1 = in_swap >= 0.5 ? spl0 : spl1;
+in_inv_l >= 0.5 ? (_in0 = -_in0;);
+in_inv_r >= 0.5 ? (_in1 = -_in1;);
+abs(in_bal_db) > 0.01 ? (_in0 *= bal_l; _in1 *= bal_r;);
+
+// 2. Codifica M/S
+cur_mode == 2 ? (
+  _m = _in0;
+  _s = _in1;
+) : (
+  _m = 0.5 * (_in0 + _in1);
+  _s = 0.5 * (_in0 - _in1);
+);
+
+// Misura Mid/Side PRIMA dell'elaborazione (riferimento visivo IN vs OUT)
+_imp = _m * _m; _isp = _s * _s;
+in_mid_env  = _imp + c_meter * (in_mid_env  - _imp);
+in_side_env = _isp + c_meter * (in_side_env - _isp);
+
+// 3. Vocal Cut LR4 24 dB/oct a somma coerente di fase sul solo Mid.
+// I filtri girano sempre (nessuno stato vecchio all'accensione) e si passa dal segnale diretto al
+// crossover con una dissolvenza di ~10 ms: prima il Mid saltava di colpo e poteva scattare un click.
+// A Vocal Cut spento e dissolvenza finita il Mid resta il segnale diretto, identico a prima.
+_m_low   = hi_ap.ms_bq_proc(lo_lp2.ms_bq_proc(lo_lp1.ms_bq_proc(_m)));
+_m_midhi = lo_hp2.ms_bq_proc(lo_hp1.ms_bq_proc(_m));
+_m_vox   = hi_lp2.ms_bq_proc(hi_lp1.ms_bq_proc(_m_midhi));
+_m_air   = hi_hp2.ms_bq_proc(hi_hp1.ms_bq_proc(_m_midhi));
+sm_vc_w > 0.000001 ? (
+  _m = _m + sm_vc_w * ((_m_low + _m_vox * (1.0 - sm_vcut) + _m_air) - _m);
+);
+
+// 4. Guadagno, Mute/Solo e Fase Mid/Side
+_m *= sm_mid_g;
+_s *= sm_side_g;
+
+// Telemetria reale Mid/Side DOPO l'elaborazione
+_mp = _m * _m; _sp = _s * _s;
+mid_rms_env  = _mp + c_meter * (mid_rms_env  - _mp);
+side_rms_env = _sp + c_meter * (side_rms_env - _sp);
+
+// 5. Uscita
+cur_mode == 1 ? (
+  spl0 = _m;
+  spl1 = _s;
+) : (
+  spl0 = _m + _s;
+  spl1 = _m - _s;
+);
+
+// Campiona Vectorscope (decimato 1:4 per scia fluida)
+vs_dec += 1;
+vs_dec >= 4 ? (
+  vs_dec = 0;
+  vs_buf_l[vs_w] = spl0;
+  vs_buf_r[vs_w] = spl1;
+  vs_w = (vs_w + 1) & 255;
+);
+
+// Correlazione reale in uscita (il rapporto e le letture in dB si calcolano in @block)
+_oL = spl0; _oR = spl1;
+corr_xy = (_oL * _oR) + c_meter * (corr_xy - (_oL * _oR));
+corr_xx = (_oL * _oL) + c_meter * (corr_xx - (_oL * _oL));
+corr_yy = (_oR * _oR) + c_meter * (corr_yy - (_oR * _oR));
+
+@gfx 700 434
+_is_jsfx = floor(gfx_view + 0.5) == 1 ? 1 : 0;
+gfx_ext_flags = _is_jsfx ? 0 : (1|2|4|8);
+slider_show(131071, _is_jsfx);
+
+zp_dw = 700.0; zp_dh = 434.0;
+zp_sc = max(0.55, min(2.8, min(gfx_w / zp_dw, gfx_h / zp_dh)));
+zp_ox = max(0, (gfx_w - zp_dw * zp_sc) * 0.5);
+zp_vw = zp_dw; zp_vh = max(zp_dh, gfx_h / zp_sc);
+zp_mx = (mouse_x - zp_ox) / zp_sc; zp_my = mouse_y / zp_sc;
+ui_lang = (gmem[3901] == 1) ? 1 : 0;
+btn_down = mouse_cap & 1;
+raw_click = btn_down && !(last_cap & 1);
+click = help_open ? 0 : raw_click;
+rclick = help_open ? 0 : ((mouse_cap & 2) && !(last_cap & 2));
+!btn_down ? drag_id = 0;
+last_cap = mouse_cap;
+_now_t = time_precise();
+hov_id = 0;
+
+function hit(x, y, w, h) ( zp_mx >= x && zp_mx <= x + w && zp_my >= y && zp_my <= y + h; );
+function hit_c(cx, cy, r) local(dx, dy) ( dx = zp_mx - cx; dy = zp_my - cy; (dx * dx + dy * dy) <= (r * r); );
+
+// Rilevazione doppio clic (340 ms) su un ID controllo
+function check_dbl(cid) local(is_d) (
+  is_d = (dbl_id == cid && (_now_t - dbl_t) < 0.34) ? 1 : 0;
+  is_d ? (dbl_id = 0; dbl_t = 0;) : (dbl_id = cid; dbl_t = _now_t;);
+  is_d;
+);
+
+function ms_border(x, y, w, h) (
+  zp_rect(x, y, w, 1); zp_rect(x, y + h - 1, w, 1);
+  zp_rect(x, y, 1, h); zp_rect(x + w - 1, y, 1, h);
+);
+
+function ms_draw_c(x, y, w, str) local(tw, th) (
+  gfx_measurestr(str, tw, th); tw /= zp_sc;
+  zp_gx = x + max(2, floor((w - tw) * 0.5));
+  zp_gy = y; zp_drawstr(str);
+);
+
+function ms_panel(x, y, w, h, title, ar, ag, ab) (
+  gfx_set(0.095, 0.11, 0.14, 1); zp_rect(x, y, w, h);
+  gfx_set(ar, ag, ab, 0.80); zp_rect(x, y, w, 2);
+  gfx_set(0.18, 0.21, 0.27, 1); ms_border(x, y, w, h);
+  zp_setfont(1, "Arial", 9, 'b'); gfx_set(0.60, 0.68, 0.80, 1);
+  zp_gx = x + 10; zp_gy = y + 7; zp_drawstr(title);
+);
+
+// Pulsante hardware serigrafato con bevel, ombra e LED opzionale
+function ms_push(x, y, w, h, lbl, is_on, ar, ag, ab) local(hov, led_on) (
+  hov = !help_open && hit(x, y, w, h);
+  led_on = w >= 66 ? 1 : 0;
+  is_on ? (
+    gfx_set(ar * 0.28, ag * 0.28, ab * 0.30, 1); zp_rect(x, y, w, h);
+    gfx_set(ar, ag, ab, 0.60); zp_rect(x + 1, y + 1, w - 2, 1);
+    gfx_set(0.03, 0.04, 0.05, 0.85); zp_rect(x + 1, y + h - 2, w - 2, 1);
+    gfx_set(ar, ag, ab, 0.95); ms_border(x, y, w, h);
+    led_on ? (
+      gfx_set(ar, ag, ab, 0.28); zp_circle(x + 10, y + h * 0.5, 5, 1);
+      gfx_set(ar, ag, ab, 1.0);  zp_circle(x + 10, y + h * 0.5, 2.7, 1);
+    );
+  ) : hov ? (
+    gfx_set(0.18, 0.21, 0.28, 1); zp_rect(x, y, w, h);
+    gfx_set(0.34, 0.40, 0.50, 0.65); zp_rect(x + 1, y + 1, w - 2, 1);
+    gfx_set(0.04, 0.05, 0.07, 0.85); zp_rect(x + 1, y + h - 2, w - 2, 1);
+    gfx_set(0.36, 0.42, 0.52, 1); ms_border(x, y, w, h);
+    led_on ? (gfx_set(0.38, 0.44, 0.54, 1); zp_circle(x + 10, y + h * 0.5, 2.5, 1););
+  ) : (
+    gfx_set(0.125, 0.145, 0.185, 1); zp_rect(x, y, w, h);
+    gfx_set(0.24, 0.27, 0.34, 0.55); zp_rect(x + 1, y + 1, w - 2, 1);
+    gfx_set(0.04, 0.05, 0.07, 0.85); zp_rect(x + 1, y + h - 2, w - 2, 1);
+    gfx_set(0.22, 0.25, 0.32, 1); ms_border(x, y, w, h);
+    led_on ? (gfx_set(0.28, 0.32, 0.39, 1); zp_circle(x + 10, y + h * 0.5, 2.3, 1););
+  );
+  zp_setfont(1, "Arial", 9, 'b');
+  is_on ? gfx_set(0.99, 0.99, 1.0, 1) : gfx_set(0.78, 0.84, 0.92, 1);
+  led_on ? ms_draw_c(x + 13, y + floor((h - 10) * 0.5), w - 15, lbl) : ms_draw_c(x, y + floor((h - 10) * 0.5), w, lbl);
+);
+
+function ms_knob(cx, cy, r, norm, zero_norm, ar, ag, ab, lbl, val_str) local(a0, a1, ang, az, px, py) (
+  a0 = -2.3561945; a1 = 2.3561945;
+  gfx_set(0.18, 0.21, 0.28, 1); zp_arc(cx, cy, r + 5, a0, a1);
+  zero_norm >= 0 ? (
+    az = a0 + zero_norm * (a1 - a0);
+    ang = a0 + norm * (a1 - a0);
+    gfx_set(ar, ag, ab, 0.95);
+    ang >= az ? zp_arc(cx, cy, r + 5, az, ang) : zp_arc(cx, cy, r + 5, ang, az);
+  ) : (
+    gfx_set(ar, ag, ab, 0.95);
+    zp_arc(cx, cy, r + 5, a0, a0 + norm * (a1 - a0));
+  );
+  gfx_set(0.05, 0.06, 0.08, 1); zp_circle(cx, cy, r + 1.5, 1);
+  gfx_set(0.24, 0.27, 0.34, 1); zp_circle(cx, cy, r, 1);
+  gfx_set(0.13, 0.15, 0.19, 1); zp_circle(cx, cy, r - 2.5, 1);
+  ang = a0 + norm * (a1 - a0) - $pi * 0.5;
+  px = cx + cos(ang) * (r - 4); py = cy + sin(ang) * (r - 4);
+  gfx_set(ar, ag, ab, 1);
+  zp_line(cx + cos(ang) * 4, cy + sin(ang) * 4, px, py);
+  zp_circle(px, py, 2.2, 1);
+  zp_setfont(1, "Arial", 8.5, 'b'); gfx_set(0.62, 0.70, 0.80, 1);
+  ms_draw_c(cx - 48, cy - r - 18, 96, lbl);
+  zp_setfont(1, "Arial", 10, 'b'); gfx_set(0.95, 0.97, 1.0, 1);
+  ms_draw_c(cx - 48, cy + r + 10, 96, val_str);
+);
+
+// Chassis
+gfx_set(0.055, 0.065, 0.085, 1); zp_rect(0, 0, zp_vw, zp_vh);
+
+// Header hardware stile Magic Voice LAB
+gfx_set(0.085, 0.095, 0.12, 1); zp_rect(0, 0, zp_vw, 46);
+gfx_set(0.20, 0.76, 0.72, 0.9); zp_rect(0, 0, zp_vw, 2);
+gfx_set(0.18, 0.21, 0.27, 1); zp_rect(0, 45, zp_vw, 1);
+
+zp_setfont(1, "Arial", 16, 'b'); gfx_set(0.94, 0.96, 0.99, 1);
+zp_gx = 14; zp_gy = 13; zp_drawstr("ZP M/S PHASE MATRIX");
+
+gfx_set(0.14, 0.19, 0.26, 1); zp_rect(206, 15, 36, 16);
+gfx_set(0.26, 0.74, 0.70, 0.8); ms_border(206, 15, 36, 16);
+zp_setfont(1, "Arial", 8.5, 'b'); gfx_set(0.62, 0.94, 0.90, 1);
+ms_draw_c(206, 18, 36, "v1.0");
+
+// Selettore Mode (INLINE / ENCODE / DECODE) + Tasto FLAT (doppio clic o clic per reset totale)
+_mdx = 256; _mdy = 13;
+ms_push(_mdx,       _mdy, 60, 21, "INLINE", cur_mode == 0, 0.24, 0.82, 0.56);
+click && hit(_mdx, _mdy, 60, 21) ? (ms_mode = 0; sliderchange(slider1); update_dsp(););
+ms_push(_mdx + 63,  _mdy, 64, 21, "ENCODE", cur_mode == 1, 0.24, 0.62, 0.96);
+click && hit(_mdx + 63, _mdy, 64, 21) ? (ms_mode = 1; sliderchange(slider1); update_dsp(););
+ms_push(_mdx + 130, _mdy, 64, 21, "DECODE", cur_mode == 2, 0.94, 0.58, 0.18);
+click && hit(_mdx + 130, _mdy, 64, 21) ? (ms_mode = 2; sliderchange(slider1); update_dsp(););
+
+// Pulsante FLAT (reset totale a bypass neutro)
+_is_flat = (cur_mode == 0 && in_inv_l < 0.5 && in_inv_r < 0.5 && in_swap < 0.5 && abs(in_bal_db) < 0.02 && abs(mid_gain_db) < 0.05 && abs(side_gain_db) < 0.05 && mid_mute < 0.5 && mid_solo < 0.5 && mid_inv < 0.5 && side_mute < 0.5 && side_solo < 0.5 && side_inv < 0.5 && vcut_on < 0.5);
+_flx = 458;
+ms_push(_flx, _mdy, 92, 21, _is_flat ? "FLAT" : "RESET FLAT", _is_flat, 0.26, 0.84, 0.56);
+hit(_flx, _mdy, 92, 21) ? (hov_id = 4; !help_open && click ? (reset_all_flat(); update_dsp();););
+
+// Tasto ? (Guida rapida integrata) + GUI / JSFX
+_hqx = zp_vw - 114; _hqy = 13;
+ms_push(_hqx, _hqy, 24, 21, "?", help_open, 0.26, 0.72, 0.96);
+hit(_hqx, _hqy, 24, 21) ? (hov_id = 15; raw_click ? (help_open = 1 - help_open; raw_click = 0; click = 0;););
+
+_vx = zp_vw - 86; _vy = 13;
+ms_push(_vx, _vy, 34, 21, "GUI", !_is_jsfx, 0.22, 0.56, 0.94);
+!help_open && click && hit(_vx, _vy, 34, 21) ? (gfx_view = 0; sliderchange(slider18););
+ms_push(_vx + 36, _vy, 36, 21, "JSFX", _is_jsfx, 0.22, 0.56, 0.94);
+!help_open && click && hit(_vx + 36, _vy, 36, 21) ? (gfx_view = 1; sliderchange(slider18););
+
+// ── 3 MODULI AFFIANCATI (y=56..272) ──────────────────────────────
+// Modulo 1: INPUT & FASE (x=14..178, w=164)
+ms_panel(14, 56, 164, 216, ui_lang == 0 ? "1 · INPUT & FASE" : "1 · INPUT & PHASE", 0.94, 0.34, 0.30);
+
+ms_push(24, 82, 68, 24, in_inv_l >= 0.5 ? "Ø L ON" : "Ø L", in_inv_l >= 0.5, 0.96, 0.28, 0.26);
+click && hit(24, 82, 68, 24) ? (in_inv_l = 1 - (in_inv_l >= 0.5 ? 1 : 0); sliderchange(slider2); update_dsp(););
+
+ms_push(98, 82, 70, 24, in_inv_r >= 0.5 ? "Ø R ON" : "Ø R", in_inv_r >= 0.5, 0.96, 0.28, 0.26);
+click && hit(98, 82, 70, 24) ? (in_inv_r = 1 - (in_inv_r >= 0.5 ? 1 : 0); sliderchange(slider3); update_dsp(););
+
+ms_push(24, 112, 144, 24, in_swap >= 0.5 ? "SWAP L/R ON" : "SWAP L/R", in_swap >= 0.5, 0.58, 0.48, 0.96);
+click && hit(24, 112, 144, 24) ? (in_swap = 1 - (in_swap >= 0.5 ? 1 : 0); sliderchange(slider4); update_dsp(););
+
+sprintf(#_bal_s, "%+.2f dB", in_bal_db);
+ms_knob(96, 204, 24, (in_bal_db + 6.0) / 12.0, 0.5, 0.96, 0.68, 0.24, "CENTER TRIM", #_bal_s);
+click && hit_c(96, 204, 34) ? (
+  check_dbl(1) ? (in_bal_db = 0; sliderchange(slider5); update_dsp();) : (drag_id = 1; drag_y0 = zp_my; drag_v0 = in_bal_db;);
+);
+rclick && hit_c(96, 204, 34) ? (in_bal_db = 0; sliderchange(slider5); update_dsp(););
+drag_id == 1 && btn_down ? (
+  _s = (mouse_cap & 8) ? 0.01 : 0.05;
+  in_bal_db = clamp(floor((drag_v0 + (drag_y0 - zp_my) * _s) * 20 + 0.5) * 0.05, -6, 6);
+  sliderchange(slider5); update_dsp();
+);
+
+// Modulo 2: M/S MATRIX (MSED) (x=186..456, w=270)
+ms_panel(186, 56, 270, 216, "2 · M/S MATRIX (MSED)", 0.24, 0.66, 0.96);
+
+mid_gain_db <= -47.9 ? strcpy(#_mg_s, "-inf dB") : sprintf(#_mg_s, "%+.1f dB", mid_gain_db);
+ms_knob(254, 134, 28, (mid_gain_db + 48.0) / 60.0, 48.0 / 60.0, 0.24, 0.84, 0.58, "MID GAIN", #_mg_s);
+click && hit_c(254, 134, 38) ? (
+  check_dbl(2) ? (mid_gain_db = 0; sliderchange(slider6); update_dsp();) : (drag_id = 2; drag_y0 = zp_my; drag_v0 = mid_gain_db;);
+);
+rclick && hit_c(254, 134, 38) ? (mid_gain_db = 0; sliderchange(slider6); update_dsp(););
+drag_id == 2 && btn_down ? (
+  _s = (mouse_cap & 8) ? 0.05 : 0.25;
+  mid_gain_db = clamp(floor((drag_v0 + (drag_y0 - zp_my) * _s) * 10 + 0.5) * 0.1, -48, 12);
+  sliderchange(slider6); update_dsp();
+);
+
+ms_push(198, 198, 54, 22, "MUTE", mid_mute >= 0.5, 0.94, 0.30, 0.26);
+click && hit(198, 198, 54, 22) ? (mid_mute = 1 - (mid_mute >= 0.5 ? 1 : 0); sliderchange(slider7); update_dsp(););
+ms_push(256, 198, 54, 22, "SOLO", mid_solo >= 0.5, 0.96, 0.74, 0.20);
+click && hit(256, 198, 54, 22) ? (mid_solo = 1 - (mid_solo >= 0.5 ? 1 : 0); sliderchange(slider8); update_dsp(););
+ms_push(198, 226, 112, 22, mid_inv >= 0.5 ? "MID Ø ON" : "MID Ø", mid_inv >= 0.5, 0.96, 0.36, 0.28);
+click && hit(198, 226, 112, 22) ? (mid_inv = 1 - (mid_inv >= 0.5 ? 1 : 0); sliderchange(slider9); update_dsp(););
+
+gfx_set(0.18, 0.21, 0.27, 1); zp_rect(321, 82, 1, 174);
+
+side_gain_db <= -47.9 ? strcpy(#_sg_s, "-inf dB") : sprintf(#_sg_s, "%+.1f dB", side_gain_db);
+ms_knob(388, 134, 28, (side_gain_db + 48.0) / 60.0, 48.0 / 60.0, 0.96, 0.58, 0.20, "SIDE GAIN", #_sg_s);
+click && hit_c(388, 134, 38) ? (
+  check_dbl(3) ? (side_gain_db = 0; sliderchange(slider10); update_dsp();) : (drag_id = 3; drag_y0 = zp_my; drag_v0 = side_gain_db;);
+);
+rclick && hit_c(388, 134, 38) ? (side_gain_db = 0; sliderchange(slider10); update_dsp(););
+drag_id == 3 && btn_down ? (
+  _s = (mouse_cap & 8) ? 0.05 : 0.25;
+  side_gain_db = clamp(floor((drag_v0 + (drag_y0 - zp_my) * _s) * 10 + 0.5) * 0.1, -48, 12);
+  sliderchange(slider10); update_dsp();
+);
+
+ms_push(332, 198, 54, 22, "MUTE", side_mute >= 0.5, 0.94, 0.30, 0.26);
+click && hit(332, 198, 54, 22) ? (side_mute = 1 - (side_mute >= 0.5 ? 1 : 0); sliderchange(slider11); update_dsp(););
+ms_push(390, 198, 54, 22, "SOLO", side_solo >= 0.5, 0.96, 0.74, 0.20);
+click && hit(390, 198, 54, 22) ? (side_solo = 1 - (side_solo >= 0.5 ? 1 : 0); sliderchange(slider12); update_dsp(););
+ms_push(332, 226, 112, 22, side_inv >= 0.5 ? "SIDE Ø ON" : "SIDE Ø", side_inv >= 0.5, 0.96, 0.36, 0.28);
+click && hit(332, 226, 112, 22) ? (side_inv = 1 - (side_inv >= 0.5 ? 1 : 0); sliderchange(slider13); update_dsp(););
+
+// Modulo 3: VOCAL CUT (VIDEO / BAND MID CUT LR4) (x=464..686, w=222)
+ms_panel(464, 56, 222, 216, "3 · VOCAL CUT (VIDEO LR4)", 0.94, 0.48, 0.18);
+
+ms_push(476, 82, 198, 26, vcut_on >= 0.5 ? "VOCAL CUT ATTIVO" : "VOCAL CUT OFF", vcut_on >= 0.5, 0.96, 0.44, 0.18);
+click && hit(476, 82, 198, 26) ? (vcut_on = 1 - (vcut_on >= 0.5 ? 1 : 0); sliderchange(slider14); update_dsp(););
+
+sprintf(#_vc_d, "%.0f%%", vcut_depth);
+ms_knob(575, 152, 22, vcut_depth / 100.0, -1, 0.96, 0.52, 0.20, "CENTER CUT", #_vc_d);
+click && hit_c(575, 152, 30) ? (
+  check_dbl(4) ? (vcut_depth = 100; sliderchange(slider15); update_dsp();) : (drag_id = 4; drag_y0 = zp_my; drag_v0 = vcut_depth;);
+);
+rclick && hit_c(575, 152, 30) ? (vcut_depth = 100; sliderchange(slider15); update_dsp(););
+drag_id == 4 && btn_down ? (
+  _s = (mouse_cap & 8) ? 0.15 : 0.60;
+  vcut_depth = clamp(floor(drag_v0 + (drag_y0 - zp_my) * _s + 0.5), 0, 100);
+  sliderchange(slider15); update_dsp();
+);
+
+sprintf(#_vc_l, "%.0f Hz", vcut_lo);
+ms_knob(518, 224, 18, (vcut_lo - 40.0) / 460.0, -1, 0.28, 0.72, 0.96, "LOW CUT", #_vc_l);
+click && hit_c(518, 224, 26) ? (
+  check_dbl(5) ? (vcut_lo = 130; sliderchange(slider16); update_dsp();) : (drag_id = 5; drag_y0 = zp_my; drag_v0 = vcut_lo;);
+);
+rclick && hit_c(518, 224, 26) ? (vcut_lo = 130; sliderchange(slider16); update_dsp(););
+drag_id == 5 && btn_down ? (
+  _s = (mouse_cap & 8) ? 0.5 : 2.5;
+  vcut_lo = clamp(floor((drag_v0 + (drag_y0 - zp_my) * _s) / 5 + 0.5) * 5, 40, 500);
+  sliderchange(slider16); update_dsp();
+);
+
+sprintf(#_vc_h, "%.1f k", vcut_hi * 0.001);
+ms_knob(632, 224, 18, (vcut_hi - 2000.0) / 14000.0, -1, 0.28, 0.72, 0.96, "HIGH CUT", #_vc_h);
+click && hit_c(632, 224, 26) ? (
+  check_dbl(6) ? (vcut_hi = 6500; sliderchange(slider17); update_dsp();) : (drag_id = 6; drag_y0 = zp_my; drag_v0 = vcut_hi;);
+);
+rclick && hit_c(632, 224, 26) ? (vcut_hi = 6500; sliderchange(slider17); update_dsp(););
+drag_id == 6 && btn_down ? (
+  _s = (mouse_cap & 8) ? 20 : 80;
+  vcut_hi = clamp(floor((drag_v0 + (drag_y0 - zp_my) * _s) / 50 + 0.5) * 50, 2000, 16000);
+  sliderchange(slider17); update_dsp();
+);
+
+// ── TELEMETRIA VISIVA: VECTORSCOPE + METER IN/OUT + CORR (y=282..406) ─
+ms_panel(14, 282, zp_vw - 28, 124, ui_lang == 0 ? "ANALISI LIVE (VECTORSCOPE · MID/SIDE IN vs OUT · CORRELAZIONE)" : "LIVE ANALYSIS (VECTORSCOPE · MID/SIDE IN vs OUT · CORRELATION)", 0.24, 0.80, 0.72);
+
+// Vectorscope stereo (x=24..148, y=304..396, 124x92)
+_vsx = 24; _vsy = 304; _vsw = 132; _vsh = 92;
+_vscx = _vsx + _vsw * 0.5; _vscy = _vsy + _vsh * 0.5;
+gfx_set(0.045, 0.055, 0.075, 1); zp_rect(_vsx, _vsy, _vsw, _vsh);
+gfx_set(0.20, 0.24, 0.32, 1); ms_border(_vsx, _vsy, _vsw, _vsh);
+// Assi M (verticale), S (orizzontale), L e R (diagonali)
+gfx_set(0.18, 0.22, 0.28, 0.7);
+zp_line(_vscx, _vsy + 4, _vscx, _vsy + _vsh - 4);
+zp_line(_vsx + 6, _vscy, _vsx + _vsw - 6, _vscy);
+zp_line(_vscx - 40, _vscy - 40, _vscx + 40, _vscy + 40);
+zp_line(_vscx + 40, _vscy - 40, _vscx - 40, _vscy + 40);
+zp_setfont(1, "Arial", 7.5, 'b'); gfx_set(0.46, 0.54, 0.64, 0.9);
+zp_gx = _vscx - 3; zp_gy = _vsy + 3; zp_drawstr("M");
+zp_gx = _vsx + 4; zp_gy = _vsy + 3; zp_drawstr("L");
+zp_gx = _vsx + _vsw - 11; zp_gy = _vsy + 3; zp_drawstr("R");
+zp_gx = _vsx + _vsw - 11; zp_gy = _vscy - 10; zp_drawstr("S");
+
+// Punti Lissajous reali (x = Side = (L-R)*0.7, y = -Mid = -(L+R)*0.7)
+_vi = 0;
+loop(vs_n,
+  _vl = vs_buf_l[_vi]; _vr = vs_buf_r[_vi];
+  _vx_p = clamp((_vl - _vr) * 0.707, -1, 1);
+  _vy_p = clamp((_vl + _vr) * 0.707, -1, 1);
+  _px_v = _vscx + _vx_p * (_vsw * 0.44);
+  _py_v = _vscy - _vy_p * (_vsh * 0.44);
+  vcut_on >= 0.5 ? gfx_set(0.98, 0.58, 0.24, 0.55) : gfx_set(0.28, 0.92, 0.72, 0.55);
+  zp_rect(_px_v, _py_v, 1.5, 1.5);
+  _vi += 1;
+);
+
+// Barre IN (grigio/ghost) vs OUT (colore) per MID e SIDE (x=170..438)
+_mbx = 170; _mbw = 196;
+zp_setfont(1, "Arial", 8.5, 'b'); gfx_set(0.60, 0.68, 0.80, 1);
+zp_gx = _mbx; zp_gy = 306; zp_drawstr("MID  IN / OUT");
+gfx_set(0.05, 0.06, 0.08, 1); zp_rect(_mbx, 320, _mbw, 16);
+gfx_set(0.20, 0.24, 0.30, 1); ms_border(_mbx, 320, _mbw, 16);
+_imf = clamp((ui_in_mid_db + 60) / 60, 0, 1);
+_omf = clamp((ui_mid_db + 60) / 60, 0, 1);
+gfx_set(0.38, 0.44, 0.52, 0.75); _imf > 0.01 ? zp_rect(_mbx + 1, 322, (_mbw - 2) * _imf, 5);
+gfx_set(0.24, 0.88, 0.58, 1);    _omf > 0.01 ? zp_rect(_mbx + 1, 328, (_mbw - 2) * _omf, 6);
+sprintf(#_ml, "%.1f dB", ui_mid_db); zp_gx = _mbx + _mbw + 8; zp_gy = 322; gfx_set(0.90, 0.96, 0.99, 1); zp_drawstr(#_ml);
+
+zp_setfont(1, "Arial", 8.5, 'b'); gfx_set(0.60, 0.68, 0.80, 1);
+zp_gx = _mbx; zp_gy = 346; zp_drawstr("SIDE IN / OUT");
+gfx_set(0.05, 0.06, 0.08, 1); zp_rect(_mbx, 360, _mbw, 16);
+gfx_set(0.20, 0.24, 0.30, 1); ms_border(_mbx, 360, _mbw, 16);
+_isf = clamp((ui_in_side_db + 60) / 60, 0, 1);
+_osf = clamp((ui_side_db + 60) / 60, 0, 1);
+gfx_set(0.38, 0.44, 0.52, 0.75); _isf > 0.01 ? zp_rect(_mbx + 1, 362, (_mbw - 2) * _isf, 5);
+gfx_set(0.96, 0.58, 0.20, 1);    _osf > 0.01 ? zp_rect(_mbx + 1, 368, (_mbw - 2) * _osf, 6);
+sprintf(#_sl, "%.1f dB", ui_side_db); zp_gx = _mbx + _mbw + 8; zp_gy = 362; gfx_set(0.90, 0.96, 0.99, 1); zp_drawstr(#_sl);
+
+// Delta dB Mid (fa vedere subito quanti dB stai togliendo al centro!)
+_mdelta = ui_mid_db - ui_in_mid_db;
+zp_setfont(1, "Arial", 8.5, 'b');
+abs(_mdelta) > 0.5 ? gfx_set(0.98, 0.72, 0.28, 1) : gfx_set(0.52, 0.60, 0.70, 1);
+sprintf(#_mdl, "MID Δ: %+.1f dB   ·   WIDTH: %.0f%%", _mdelta, ui_width_pct);
+zp_gx = _mbx; zp_gy = 384; zp_drawstr(#_mdl);
+
+// Correlation Meter a destra (x=446..676)
+_bx0 = 446; _by0 = 322; _bw0 = 226; _bh0 = 14;
+zp_setfont(1, "Arial", 8.5, 'b'); gfx_set(0.60, 0.68, 0.80, 1);
+zp_gx = _bx0; zp_gy = 306; zp_drawstr(ui_lang == 0 ? "CORRELAZIONE FASE" : "PHASE CORRELATION");
+gfx_set(0.05, 0.06, 0.08, 1); zp_rect(_bx0, _by0, _bw0, _bh0);
+gfx_set(0.22, 0.26, 0.34, 1); ms_border(_bx0, _by0, _bw0, _bh0);
+_bmid = _bx0 + _bw0 * 0.5;
+gfx_set(0.32, 0.36, 0.44, 0.85);
+zp_rect(_bx0 + _bw0 * 0.25, _by0, 1, _bh0);
+zp_rect(_bmid, _by0 - 1, 1, _bh0 + 2);
+zp_rect(_bx0 + _bw0 * 0.75, _by0, 1, _bh0);
+
+_cval = clamp(ui_corr, -1.0, 1.0);
+_cval < -0.1 ? gfx_set(0.94, 0.26, 0.24, 1) : _cval < 0.3 ? gfx_set(0.96, 0.72, 0.22, 1) : gfx_set(0.26, 0.90, 0.56, 1);
+_cval >= 0 ? (
+  zp_rect(_bmid, _by0 + 2, max(2, _cval * (_bw0 * 0.5)), _bh0 - 4);
+) : (
+  _cw = max(2, (-_cval) * (_bw0 * 0.5));
+  zp_rect(_bmid - _cw, _by0 + 2, _cw, _bh0 - 4);
+);
+
+zp_setfont(1, "Arial", 8); gfx_set(0.50, 0.56, 0.66, 0.9);
+zp_gx = _bx0; zp_gy = _by0 + 18; zp_drawstr("-1");
+zp_gx = _bmid - 3; zp_gy = _by0 + 18; zp_drawstr("0");
+zp_gx = _bx0 + _bw0 - 10; zp_gy = _by0 + 18; zp_drawstr("+1");
+
+zp_setfont(1, "Arial", 14, 'b');
+_cval < -0.1 ? gfx_set(0.98, 0.34, 0.30, 1) : _cval < 0.3 ? gfx_set(0.98, 0.76, 0.28, 1) : gfx_set(0.34, 0.94, 0.62, 1);
+sprintf(#_cr_lbl, "%+.2f", _cval);
+zp_gx = _bx0; zp_gy = 358; zp_drawstr(#_cr_lbl);
+zp_setfont(1, "Arial", 9.5, 'b');
+zp_gx = _bx0 + 62; zp_gy = 362;
+_cval < -0.1 ? zp_drawstr(ui_lang == 0 ? "CONTROFASE!" : "OUT OF PHASE!") :
+_cval < 0.3 ? zp_drawstr(ui_lang == 0 ? "LARGO / MISTO" : "WIDE / MIXED") :
+              zp_drawstr(ui_lang == 0 ? "IN FASE OK" : "PHASE OK");
+
+// Hover contestuale sui moduli (per barra aiuto dinamica in basso)
+!help_open ? (
+  hit(_mdx, _mdy, 60, 21) ? hov_id = 1 :
+  hit(_mdx + 63, _mdy, 64, 21) ? hov_id = 2 :
+  hit(_mdx + 130, _mdy, 64, 21) ? hov_id = 3 :
+  hit(24, 82, 144, 24) ? hov_id = 5 :
+  hit(24, 112, 144, 24) ? hov_id = 6 :
+  hit_c(96, 204, 36) ? hov_id = 7 :
+  hit_c(254, 134, 38) ? hov_id = 8 :
+  hit(198, 198, 112, 50) ? hov_id = 9 :
+  hit_c(388, 134, 38) ? hov_id = 10 :
+  hit(332, 198, 112, 50) ? hov_id = 11 :
+  hit(476, 82, 198, 26) ? hov_id = 12 :
+  hit_c(575, 152, 30) ? hov_id = 13 :
+  (hit_c(518, 224, 26) || hit_c(632, 224, 26)) ? hov_id = 14 :
+  hit(24, 304, 132, 92) ? hov_id = 16;
+);
+
+// Footer dinamico (tooltip contestuale del controllo sotto il mouse)
+zp_setfont(1, "Arial", 8.5, hov_id > 0 ? 'b' : 0);
+hov_id > 0 ? gfx_set(0.76, 0.88, 0.98, 1) : gfx_set(0.50, 0.58, 0.68, 1);
+zp_gx = 16; zp_gy = 414;
+hov_id == 1 ? zp_drawstr("INLINE: elabora L/R -> M/S -> L/R direttamente sul canale (uso standard stile MSED).") :
+hov_id == 2 ? zp_drawstr("ENCODE: esce MID sul canale L e SIDE sul canale R (per inserire EQ/Comp separati su Mid e Side).") :
+hov_id == 3 ? zp_drawstr("DECODE: ricodifica un segnale M/S (L=Mid, R=Side) di nuovo in stereo L/R.") :
+hov_id == 4 ? zp_drawstr("FLAT / RESET: riporta tutti i controlli del Matrix a bypass neutro (0 dB, Inline, tutto OFF).") :
+hov_id == 5 ? zp_drawstr("Ø L / Ø R: inverte la polarita' del canale sinistro o destro prima della matrice M/S.") :
+hov_id == 6 ? zp_drawstr("SWAP L/R: scambia il canale sinistro e destro in ingresso.") :
+hov_id == 7 ? zp_drawstr("CENTER TRIM (±6 dB): bilancia L/R prima dell'M/S per centrare al millimetro una voce decentrata nei video.") :
+hov_id == 8 ? zp_drawstr("MID GAIN: regola il volume del centro (voce, cassa, basso). Doppio clic o clic dx = 0 dB.") :
+hov_id == 9 ? zp_drawstr("MID MUTE / SOLO / Ø: MUTE elimina completamente la voce centrale (0 Hz-20 kHz); SOLO isola il centro.") :
+hov_id == 10 ? zp_drawstr("SIDE GAIN: regola l'ampiezza stereo (ambiente, riverberi, musica laterale). Doppio clic = 0 dB.") :
+hov_id == 11 ? zp_drawstr("SIDE MUTE / SOLO / Ø: SOLO lascia solo il laterale (perfetto per togliere la voce); MUTE = mono puro.") :
+hov_id == 12 ? zp_drawstr("VOCAL CUT (LR4 24 dB/oct): cancella il centro solo nella banda vocale (LOW..HIGH), salvando i bassi sotto LOW.") :
+hov_id == 13 ? zp_drawstr("CENTER CUT (0-100%): profondita' dell'attenuazione del Mid nella banda vocale. Doppio clic = 100%.") :
+hov_id == 14 ? zp_drawstr("LOW / HIGH CUT: confini della banda Vocal Cut. Abbassa LOW (es. 60-80 Hz) se resta petto di voci profonde.") :
+hov_id == 15 ? zp_drawstr("GUIDA RAPIDA (?): apre/chiude il pannello istruzioni e ricette pratiche (MSED, Video Vocal Mute, Vocal Cut).") :
+hov_id == 16 ? zp_drawstr("VECTORSCOPE: asse verticale = MID (centro/voce), orizzontale = SIDE (stereo). Con MID MUTE resta solo l'orizzontale.") :
+zp_drawstr(ui_lang == 0 ? "Passa il mouse sui controlli per la guida rapida · Clicca ? per le ricette d'uso · Doppio clic manopola = reset" : "Hover any control for quick help · Click ? for practical recipes · Double-click knob = reset");
+
+// ── OVERLAY GUIDA RAPIDA (?) ─────────────────────────────────────
+help_open ? (
+  gfx_set(0.03, 0.04, 0.06, 0.92); zp_rect(14, 52, zp_vw - 28, zp_vh - 64);
+  gfx_set(0.24, 0.76, 0.72, 0.95); ms_border(14, 52, zp_vw - 28, zp_vh - 64);
+  gfx_set(0.24, 0.76, 0.72, 0.95); zp_rect(14, 52, zp_vw - 28, 3);
+
+  zp_setfont(1, "Arial", 14, 'b'); gfx_set(0.95, 0.98, 1.0, 1);
+  zp_gx = 30; zp_gy = 66; zp_drawstr("ZP M/S PHASE MATRIX — GUIDA RAPIDA D'USO");
+
+  ms_push(zp_vw - 98, 63, 70, 22, "CHIUDI", 1, 0.94, 0.34, 0.28);
+
+  zp_setfont(1, "Arial", 10.5, 'b'); gfx_set(0.32, 0.90, 0.66, 1);
+  zp_gx = 30; zp_gy = 98; zp_drawstr("1. TOGLIERE COMPLETAMENTE LA VOCE DA UN VIDEO (MUTE TOTALE)");
+  zp_setfont(1, "Arial", 9.5); gfx_set(0.84, 0.89, 0.95, 1);
+  zp_gx = 30; zp_gy = 115; zp_drawstr("· Premi MID MUTE (oppure SIDE SOLO): azzera tutto il centro da 0 Hz a 20 kHz, lasciando solo l'ambiente/musica stereo.");
+  zp_gx = 30; zp_gy = 130; zp_drawstr("· Se la voce resta leggermente udibile perche' non e' perfettamente al centro, muovi piano CENTER TRIM (±6 dB) finche' sparisce.");
+
+  zp_setfont(1, "Arial", 10.5, 'b'); gfx_set(0.98, 0.64, 0.26, 1);
+  zp_gx = 30; zp_gy = 156; zp_drawstr("2. TOGLIERE LA VOCE SALVANDO CASSA E BASSI (VOCAL CUT LR4)");
+  zp_setfont(1, "Arial", 9.5); gfx_set(0.84, 0.89, 0.95, 1);
+  zp_gx = 30; zp_gy = 173; zp_drawstr("· Attiva VOCAL CUT (con MID non mutato): taglia il centro solo tra LOW CUT (80 Hz) e HIGH CUT (6.5 kHz) a 24 dB/oct.");
+  zp_gx = 30; zp_gy = 188; zp_drawstr("· Su voci molto profonde abbassa LOW CUT a 50-70 Hz; usa CENTER CUT (0-100%) per dosare quanto ridurre la voce.");
+
+  zp_setfont(1, "Arial", 10.5, 'b'); gfx_set(0.36, 0.74, 0.98, 1);
+  zp_gx = 30; zp_gy = 214; zp_drawstr("3. USO MSED IN MIX E MASTERING (INLINE / ENCODE / DECODE)");
+  zp_setfont(1, "Arial", 9.5); gfx_set(0.84, 0.89, 0.95, 1);
+  zp_gx = 30; zp_gy = 231; zp_drawstr("· INLINE: allarga/stringi lo stereo con MID GAIN e SIDE GAIN, controlla la fase con Ø L / Ø R / MID Ø / SIDE Ø.");
+  zp_gx = 30; zp_gy = 246; zp_drawstr("· ENCODE -> plugin -> DECODE: metti un Matrix in ENCODE prima di un EQ/Comp (L=Mid, R=Side) e un secondo Matrix in DECODE dopo.");
+
+  zp_setfont(1, "Arial", 10.5, 'b'); gfx_set(0.76, 0.66, 0.98, 1);
+  zp_gx = 30; zp_gy = 272; zp_drawstr("4. LETTURA STRUMENTI & SCORCIATOIE");
+  zp_setfont(1, "Arial", 9.5); gfx_set(0.84, 0.89, 0.95, 1);
+  zp_gx = 30; zp_gy = 289; zp_drawstr("· Vectorscope: verticale = centro/voce (M), orizzontale = stereo/ambiente (S). Barre grigie = IN, barre colorate = OUT.");
+  zp_gx = 30; zp_gy = 304; zp_drawstr("· Correlazione: +1 = mono/in fase, 0 = stereo largo, negativo = controfase (rischio cancellazione in mono).");
+  zp_gx = 30; zp_gy = 319; zp_drawstr("· Doppio clic o clic destro su qualsiasi manopola = reset singolo · Shift + trascina = regolazione fine · FLAT = azzera tutto.");
+
+  zp_setfont(1, "Arial", 9, 'b'); gfx_set(0.56, 0.68, 0.80, 1);
+  ms_draw_c(14, zp_vh - 34, zp_vw - 28, "Clicca ovunque o premi ? per tornare al pannello");
+
+  raw_click && hit(14, 52, zp_vw - 28, zp_vh - 64) ? (help_open = 0;);
+);

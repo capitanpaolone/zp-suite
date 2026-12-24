@@ -1,7 +1,7 @@
 -- @noindex
 -- @description ZP Clean & Paint — Restauro CoreML, Riverniciatura e Voice Morphing RVC per REAPER 7
 -- @version 1.0.1
--- @author Paolo Balestri / Antigravity
+-- @author ZP Suite by Paolo Balestri
 -- @about
 --   Pannello operativo offline (zero CPU/RAM a riposo) collegato a ZP Voice Model Lab:
 --   - Modalità SOLO CLEAN: De-Reverb + Bandwidth Extension CoreML (per interviste/ospiti)

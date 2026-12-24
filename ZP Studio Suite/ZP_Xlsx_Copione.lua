@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 -- ZP Studio Suite: copione Excel (.xlsx) con timecode -> battute SRT.
 -- Stesse regole di SRT Tools (tools/srt_tools.html, "TXT / Excel -> SRT"):
 -- colonne riconosciute dalle intestazioni, personaggio davanti alla battuta,

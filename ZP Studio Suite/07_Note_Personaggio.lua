@@ -247,6 +247,54 @@ local function point_in_rect(px, py, x, y, w, h)
   return px >= x and px <= x + w and py >= y and py <= y + h
 end
 
+local function utf8_prev(s, pos)
+  pos = math.max(1, math.min(pos or (#s + 1), #s + 1))
+  if pos <= 1 then return 1 end
+  local i = pos - 1
+  while i > 1 do
+    local b = s:byte(i)
+    if not b or b < 128 or b >= 192 then break end
+    i = i - 1
+  end
+  return i
+end
+
+local function utf8_next(s, pos)
+  pos = math.max(1, math.min(pos or 1, #s + 1))
+  if pos > #s then return #s + 1 end
+  local i = pos + 1
+  while i <= #s do
+    local b = s:byte(i)
+    if not b or b < 128 or b >= 192 then break end
+    i = i + 1
+  end
+  return i
+end
+
+local function get_clip()
+  if reaper.CF_GetClipboard then
+    local _, clip = reaper.CF_GetClipboard("")
+    if clip then return clip end
+  end
+  if (reaper.GetOS and reaper.GetOS() or ""):find("OSX") then
+    local p = io.popen("pbpaste 2>/dev/null", "r")
+    if p then local s = p:read("*a"); p:close(); return s or "" end
+  end
+  return ""
+end
+
+local function set_clip(s)
+  s = tostring(s or "")
+  if reaper.CF_SetClipboard then
+    reaper.CF_SetClipboard(s)
+    return
+  end
+  if (reaper.GetOS and reaper.GetOS() or ""):find("OSX") then
+    local p = io.popen("pbcopy 2>/dev/null", "w")
+    if p then p:write(s); p:close() end
+  end
+end
+
 local function draw_button(rect, label, active, enabled, clicked, style)
   if style == "ok" then style = "save" end
   return ZP_UI.draw_button(rect, label, active, enabled, clicked, style)
@@ -358,8 +406,8 @@ local function prompt_roles_visual(default_role, on_done)
       local input_rect = { x = 34, y = 150, w = 592, h = 34 }
       if point_in_rect(gfx.mouse_x, gfx.mouse_y, input_rect.x, input_rect.y, input_rect.w, input_rect.h) then
         local now = reaper.time_precise()
-        if active_input and (now - input_last_click_time) < 0.35 then
-          input_select_all = true
+        if (now - input_last_click_time) < 0.45 then
+          input_select_all = (text ~= "")
           input_cursor = #text + 1
         else
           input_select_all = false
@@ -374,34 +422,61 @@ local function prompt_roles_visual(default_role, on_done)
     end
 
     if active_input and char > 0 then
+      local mod = ((gfx.mouse_cap & 4) ~= 0) or ((gfx.mouse_cap & 32) ~= 0)
       if char == 27 then
         close_dialog(false)
         return
       elseif char == 13 then
         close_dialog(true)
         return
+      elseif char == 1 or (mod and (char == 97 or char == 65)) then
+        input_select_all = (text ~= "")
+        input_cursor = #text + 1
+      elseif char == 3 or (mod and (char == 99 or char == 67)) then
+        if text ~= "" then set_clip(text) end
+      elseif char == 24 or (mod and (char == 120 or char == 88)) then
+        if text ~= "" then
+          set_clip(text)
+          text = ""
+          input_cursor = 1
+          input_select_all = false
+        end
+      elseif char == 22 or (mod and (char == 118 or char == 86)) then
+        local clip = get_clip()
+        if input_select_all then
+          text = ""
+          input_cursor = 1
+          input_select_all = false
+        end
+        local paste = tostring(clip or ""):gsub("[\r\n;]+", ", ")
+        if paste ~= "" then
+          text = text:sub(1, input_cursor - 1) .. paste .. text:sub(input_cursor)
+          input_cursor = input_cursor + #paste
+        end
       elseif char == 8 then
         if input_select_all then
           text = ""
           input_cursor = 1
           input_select_all = false
         elseif input_cursor > 1 then
-          text = text:sub(1, input_cursor - 2) .. text:sub(input_cursor)
-          input_cursor = input_cursor - 1
+          local p = utf8_prev(text, input_cursor)
+          text = text:sub(1, p - 1) .. text:sub(input_cursor)
+          input_cursor = p
         end
-      elseif char == 6579564 then
+      elseif char == 6579564 or char == 127 then
         if input_select_all then
           text = ""
           input_cursor = 1
           input_select_all = false
         elseif input_cursor <= #text then
-          text = text:sub(1, input_cursor - 1) .. text:sub(input_cursor + 1)
+          local nx = utf8_next(text, input_cursor)
+          text = text:sub(1, input_cursor - 1) .. text:sub(nx)
         end
       elseif char == 1818584692 then
-        input_cursor = math.max(1, input_cursor - 1)
+        input_cursor = input_select_all and 1 or utf8_prev(text, input_cursor)
         input_select_all = false
       elseif char == 1919379572 then
-        input_cursor = math.min(#text + 1, input_cursor + 1)
+        input_cursor = input_select_all and (#text + 1) or utf8_next(text, input_cursor)
         input_select_all = false
       elseif char == 1752132965 then
         input_cursor = 1
@@ -409,26 +484,11 @@ local function prompt_roles_visual(default_role, on_done)
       elseif char == 6647396 then
         input_cursor = #text + 1
         input_select_all = false
-      elseif char == 1 then
-        input_select_all = true
-        input_cursor = #text + 1
-      elseif char == 22 and reaper.CF_GetClipboard then
-        local _, clip = reaper.CF_GetClipboard("")
-        if input_select_all then
-          text = ""
-          input_cursor = 1
-          input_select_all = false
-        end
-        local paste = (clip or ""):gsub("[\r\n;]+", ", ")
-        text = text:sub(1, input_cursor - 1) .. paste .. text:sub(input_cursor)
-        input_cursor = input_cursor + #paste
-      elseif char >= 32 and char <= 1114111 then
+      elseif not mod and char >= 32 then
         if (caps_lock_on() or (gfx.mouse_cap & 8) == 8) and char >= 97 and char <= 122 then
           char = char - 32
         end
-        local ok_char, typed = false, nil
-        if utf8 and utf8.char then ok_char, typed = pcall(utf8.char, char) end
-        if not ok_char and char <= 255 then typed = string.char(char) end
+        local typed = ZP_UI.char_from_code(char)
         if typed and typed ~= "\n" and typed ~= "\r" and #text < 240 then
           if input_select_all then
             text = ""
@@ -687,7 +747,11 @@ end
 local function main()
   local default_role = next_default_role()
   prompt_roles_visual(default_role, function(ok, roles_text)
-    if ok then create_roles_from_text(roles_text) end
+    if not ok then return end
+    -- Se nel frattempo si e' cambiata scheda e il nome e' ancora quello suggerito all'apertura,
+    -- lo si ricalcola sul progetto attivo: il suggerimento veniva dall'altro progetto.
+    if trim(roles_text) == default_role then roles_text = next_default_role() end
+    create_roles_from_text(roles_text)
   end)
 end
 

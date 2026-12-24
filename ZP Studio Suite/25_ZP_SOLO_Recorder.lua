@@ -224,6 +224,7 @@ local function load_state()
     state.target = (reaper.CountTracks(0) == 0 or has_solo) and "solo" or "progetto"
   end
   state.take_counter = tonumber(proj_get("take_counter", "")) or state.take_counter
+  state.proj = reaper.EnumProjects(-1)   -- progetto a cui appartengono contatore, traccia e destinazione
 end
 
 local function save_state()
@@ -381,7 +382,7 @@ local AIUTI = {
   ["Effetti"] = "Cursori: sessione SOLO con le catene ZP sul bus voci e sul master. Azzurro = acceso. Attenuato in Telecomando.",
   ["Pin"] = "Puntina: dritta e azzurra = finestra sempre sopra; inclinata = libera. Clic: cambia.",
   ["Toolbar"] = "Mostra o nasconde la fila di comandi REAPER in fondo, con i secondi del pre-roll (in ogni vista, anche Mini).",
-  ["Video"] = "Cinepresa: apre e chiude la finestra video di REAPER. Azzurro = aperta.",
+  ["Video"] = "Video: apre e chiude la finestra video di REAPER. Azzurro = aperta.",
   ["Zoom"] = "Quanto tempo mostra il navigatore: da tutto il progetto a 10 secondi.",
   ["1/3"] = "Testina a un terzo da sinistra: vedi di piu' di quello che arriva.",
   ["centro"] = "Testina al centro della striscia.",
@@ -1307,6 +1308,66 @@ local function undo_last_take()
     warn("Nessun take di questa sessione da togliere. Per quelli di prima usa l'Undo di REAPER.")
     return
   end
+  local function execute_undo_take()
+    reaper.Undo_BeginBlock()
+    local cercati = {}
+    for _, g in ipairs(lt.guids) do cercati[g] = true end
+    local tolti = 0
+    for i = reaper.CountMediaItems(0) - 1, 0, -1 do
+      local item = reaper.GetMediaItem(0, i)
+      local guid = item and item_guid(item)
+      if guid and cercati[guid] then
+        local tr = reaper.GetMediaItemTrack(item)
+        if tr and reaper.DeleteTrackMediaItem(tr, item) then tolti = tolti + 1 end
+      end
+    end
+    if lt.region then
+      local i = 0
+      while true do
+        local retval, isrgn, _, _, nome, idx = reaper.EnumProjectMarkers(i)
+        if retval == 0 then break end
+        if isrgn and nome == lt.region then
+          reaper.DeleteProjectMarker(0, idx, true)
+          break
+        end
+        i = i + 1
+      end
+    end
+    if state.take_counter > 1 then
+      state.take_counter = state.take_counter - 1
+      proj_set("take_counter", state.take_counter)
+    end
+    if lt.start then reaper.SetEditCurPos(lt.start, true, false) end
+    reaper.UpdateArrange()
+    reaper.Undo_EndBlock("ZP SOLO: tolto " .. (lt.region or "l'ultimo take") .. " dalla timeline", -1)
+    state.last_take = nil
+    if tolti == 0 then
+      warn("Non ho trovato gli item di quel take: forse li hai gia' spostati o tolti a mano.")
+      return
+    end
+    state.status = (lt.region or "Ultimo take") ..
+      " tolto dalla timeline, cursore all'inizio. Il file resta nella cartella del progetto; Ctrl+Z lo rimette."
+  end
+  if ZP_UI and ZP_UI.draw_confirm_modal then
+    state.confirm_modal = {
+      title    = "ZP SOLO Recorder — Togli ultimo take",
+      subtitle = "Tolgo " .. (lt.region or "l'ultimo take") .. " dalla timeline e riporto il cursore al punto di partenza.",
+      badge    = lt.region or "Take",
+      rows     = {
+        { idx = "1", left = "File audio su disco", right = "NON viene cancellato (resta in Media/)", right_tone = "green" },
+        { idx = "2", left = "Ripristino",          right = "Ctrl/Cmd+Z rimette tutto com'era",       right_tone = "blue" },
+      },
+      buttons  = {
+        { id = "cancel", label = "Annulla", style = "default" },
+        { id = "ok",     label = "Togli dalla timeline", style = "green" },
+      },
+      on_choice = function(cid)
+        if cid == "ok" then execute_undo_take()
+        else state.status = "Non ho toccato niente." end
+      end,
+    }
+    return
+  end
   local risposta = reaper.ShowMessageBox(
     "Tolgo " .. (lt.region or "l'ultimo take") .. " dalla timeline e riporto il cursore" ..
     " al punto di partenza.\n\nIl file audio NON viene cancellato: resta nella cartella" ..
@@ -1316,44 +1377,7 @@ local function undo_last_take()
     state.status = "Non ho toccato niente."
     return
   end
-  reaper.Undo_BeginBlock()
-  local cercati = {}
-  for _, g in ipairs(lt.guids) do cercati[g] = true end
-  local tolti = 0
-  for i = reaper.CountMediaItems(0) - 1, 0, -1 do
-    local item = reaper.GetMediaItem(0, i)
-    local guid = item and item_guid(item)
-    if guid and cercati[guid] then
-      local tr = reaper.GetMediaItemTrack(item)
-      if tr and reaper.DeleteTrackMediaItem(tr, item) then tolti = tolti + 1 end
-    end
-  end
-  if lt.region then
-    local i = 0
-    while true do
-      local retval, isrgn, _, _, nome, idx = reaper.EnumProjectMarkers(i)
-      if retval == 0 then break end
-      if isrgn and nome == lt.region then
-        reaper.DeleteProjectMarker(0, idx, true)
-        break
-      end
-      i = i + 1
-    end
-  end
-  if state.take_counter > 1 then
-    state.take_counter = state.take_counter - 1
-    proj_set("take_counter", state.take_counter)
-  end
-  if lt.start then reaper.SetEditCurPos(lt.start, true, false) end
-  reaper.UpdateArrange()
-  reaper.Undo_EndBlock("ZP SOLO: tolto " .. (lt.region or "l'ultimo take") .. " dalla timeline", -1)
-  state.last_take = nil
-  if tolti == 0 then
-    warn("Non ho trovato gli item di quel take: forse li hai gia' spostati o tolti a mano.")
-    return
-  end
-  state.status = (lt.region or "Ultimo take") ..
-    " tolto dalla timeline, cursore all'inizio. Il file resta nella cartella del progetto; Ctrl+Z lo rimette."
+  execute_undo_take()
 end
 
 local function finalize_recording(session)
@@ -1398,14 +1422,26 @@ local function rename_last_take_region()
   if #regions == 0 then warn("Nessuna regione da rinominare."); return end
   local r = regions[#regions]
   local current_name = r.name ~= "" and r.name or "Take"
+  local function commit_rename(value)
+    value = trim(value)
+    if value == "" then return end
+    reaper.SetProjectMarker3(0, r.idx, true, r.pos, r.end_pos, value, r.color)
+    reaper.UpdateArrange()
+    state.status = "Ultima regione: " .. value
+  end
+  if ZP_UI and ZP_UI.draw_input_modal then
+    state.input_modal = {
+      title    = "ZP SOLO Recorder — Nome / nota take",
+      label    = "Nome o nota per l'ultima registrazione:",
+      value    = current_name,
+      ok_label = "Salva nome",
+      on_submit = commit_rename,
+    }
+    return
+  end
   local ok, value = reaper.GetUserInputs("Nome / nota ultima registrazione", 1,
     "Nome o nota,extrawidth=520", current_name)
-  if not ok then return end
-  value = trim(value)
-  if value == "" then return end
-  reaper.SetProjectMarker3(0, r.idx, true, r.pos, r.end_pos, value, r.color)
-  reaper.UpdateArrange()
-  state.status = "Ultima regione: " .. value
+  if ok then commit_rename(value) end
 end
 
 local function process_pending()
@@ -1717,8 +1753,9 @@ end
 local function toggle_overlay()
   state.overlay = not state.overlay
   state.overlay_pick = nil
+  state.overlay_scroll = 0
   if state.overlay then
-    speak("Guida rapida: passa con il mouse su un comando per sapere cosa fa; clic per fissarlo. Esc o ? per chiudere.")
+    speak("Guida rapida aperta. Scorri le sezioni oppure premi Guida completa per la pagina nel browser. Esc o ? per chiudere.")
   else
     state.status = "Guida chiusa"
   end
@@ -2793,91 +2830,127 @@ local function draw_zones(clicked)
   end
 end
 
--- GUIDA RAPIDA (overlay) --------------------------------------------------
--- Scurisce la finestra, numera le zone e spiega il comando sotto il mouse.
--- Un clic su un comando non lo esegue: fissa la sua spiegazione (e la legge OSARA).
+-- GUIDA RAPIDA (finestra flottante fissa, centrata e scorrevole) ------------
 local function draw_overlay(clicked)
-  gfx.set(0, 0, 0, 0.66)
+  gfx.set(0, 0, 0, 0.68)
   gfx.rect(0, 0, gfx.w, gfx.h, true)
-  local hit
-  for i = #state.ctrls, 1, -1 do
-    local c = state.ctrls[i]
-    if c.key ~= "?" and sotto_il_mouse(c.rect) then hit = c; break end
-  end
-  local zone_hit
-  for _, z in ipairs(state.zones) do
-    local r = z.rect
-    gfx.set(0.30, 0.68, 1.0, 0.75)
-    gfx.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, false)
-    gfx.setfont(1, "Arial", 12, "b")
-    local z_title = _G.T and _G.T(z.title) or z.title
-    local tw = gfx.measurestr(z_title)
-    gfx.set(0.04, 0.07, 0.12, 1)
-    gfx.rect(r.x + 2, r.y + 2, tw + 36, 19, true)
-    gfx.set(0.30, 0.68, 1.0, 1)
-    gfx.circle(r.x + 13, r.y + 11, 8, true, true)
-    gfx.setfont(1, "Arial", 11, "b")
-    gfx.set(0.02, 0.08, 0.16, 1)
-    local s = tostring(z.n)
-    local sw = gfx.measurestr(s)
-    gfx.x, gfx.y = r.x + 13 - sw / 2, r.y + 5
-    gfx.drawstr(s)
-    gfx.setfont(1, "Arial", 12, "b")
-    gfx.set(0.86, 0.93, 1, 1)
-    gfx.x, gfx.y = r.x + 26, r.y + 5
-    gfx.drawstr(z_title)
-    if sotto_il_mouse(r) then zone_hit = z end
-  end
-  if hit then
-    gfx.set(1, 0.85, 0.30, 1)
-    gfx.rect(hit.rect.x - 2, hit.rect.y - 2, hit.rect.w + 4, hit.rect.h + 4, false)
-    gfx.rect(hit.rect.x - 3, hit.rect.y - 3, hit.rect.w + 6, hit.rect.h + 6, false)
-    if clicked then
-      state.overlay_pick = { key = hit.key, text = aiuto_per(hit.key, true) or hit.text or "" }
-      speak(hit.key .. ": " .. state.overlay_pick.text)
-    end
-  end
 
-  -- riquadro della spiegazione: comando sotto il mouse, oppure quello fissato, oppure la zona
-  local title, text
-  if hit then
-    title, text = hit.key, aiuto_per(hit.key, true) or hit.text or ""
-  elseif state.overlay_pick then
-    title, text = state.overlay_pick.key, state.overlay_pick.text
-  elseif zone_hit then
-    title, text = zone_hit.n .. "  " .. (_G.T and _G.T(zone_hit.title) or zone_hit.title), (_G.T and _G.T(ZONE_AIUTO[zone_hit.id]) or ZONE_AIUTO[zone_hit.id] or "")
-  else
-    title = _G.T and _G.T("Guida rapida") or "Guida rapida"
-    text = _G.T and _G.T("Passa con il mouse su un comando per sapere cosa fa; clic per fissare la spiegazione (OSARA la legge). Le zone sono numerate. Esc o ? per chiudere; Guida completa apre l'help nel browser.") or "Passa con il mouse su un comando per sapere cosa fa; clic per fissare la spiegazione (OSARA la legge). Le zone sono numerate. Esc o ? per chiudere; Guida completa apre l'help nel browser."
-  end
+  local top_y = head_h()
   local bw = math.min(gfx.w - 32, 640)
-  gfx.setfont(1, "Arial", 14)
-  local lines = ZP_UI.wrap_text(text, bw - 28)
-  local bh = 40 + #lines * 18 + 10
+  local bh = math.min(gfx.h - top_y - 24, 420)
   local bx = math.floor((gfx.w - bw) / 2)
-  local by = (gfx.mouse_y > gfx.h / 2) and (head_h() + 8) or (gfx.h - bh - 12)
-  gfx.set(0.10, 0.11, 0.145, 0.98)
+  local by = top_y + math.floor((gfx.h - top_y - bh) / 2)
+  local head_box_h = 46
+  local foot_box_h = 48
+  local body_y = by + head_box_h
+  local body_h = math.max(80, bh - head_box_h - foot_box_h)
+  local body_w = bw - 34
+
+  -- Card principale
+  gfx.set(0.10, 0.11, 0.145, 0.99)
   ZP_UI.fill_round(bx, by, bw, bh, 8)
   gfx.set(0.30, 0.68, 1.0, 1)
   if gfx.roundrect then gfx.roundrect(bx, by, bw - 1, bh - 1, 8, true) else gfx.rect(bx, by, bw, bh, false) end
-  gfx.setfont(1, "Arial", 15, "b")
+
+  -- Intestazione fissa
+  gfx.setfont(1, "Arial", 16, "b")
   gfx.set(1, 0.88, 0.45, 1)
-  gfx.x, gfx.y = bx + 14, by + 12
-  gfx.drawstr(fit_text(title, bw - 28))
-  gfx.setfont(1, "Arial", 14)
-  gfx.set(0.92, 0.93, 0.96, 1)
-  for i, l in ipairs(lines) do
-    gfx.x, gfx.y = bx + 14, by + 36 + (i - 1) * 18
-    gfx.drawstr(l)
+  gfx.x, gfx.y = bx + 16, by + 14
+  gfx.drawstr(fit_text(_G.T and _G.T("Guida rapida — SOLO Recorder / Telecomando") or "Guida rapida — SOLO Recorder / Telecomando", bw - 32))
+  gfx.set(0.24, 0.28, 0.36, 1)
+  gfx.rect(bx + 12, body_y - 1, bw - 24, 1, true)
+
+  -- Righe delle sezioni (sempre in ordine fisso, niente saltelli col mouse)
+  local sections = {
+    { "1 · Testata", "testata" },
+    { "2 · Trasporto", "trasporto" },
+    { "3 · Ingresso e Ritorno", "ingresso" },
+    { "4 · Traccia", "traccia" },
+    { "5 · Vai / Marker", "vai" },
+    { "6 · Take", "take" },
+    { "7 · Etichette", "etichette" },
+    { "8 · Navigatore", "navigatore" },
+  }
+  local lines = {}
+  local function push_line(kind, txt)
+    lines[#lines + 1] = { kind = kind, text = txt }
+  end
+  push_line("note", _G.T and _G.T("Suggerimento: passando il mouse sui comandi a finestra chiusa, la barra in basso spiega ogni pulsante.") or "Suggerimento: passando il mouse sui comandi a finestra chiusa, la barra in basso spiega ogni pulsante.")
+  push_line("gap", "")
+  for _, sec in ipairs(sections) do
+    push_line("title", _G.T and _G.T(sec[1]) or sec[1])
+    local raw = _G.T and _G.T(ZONE_AIUTO[sec[2]]) or ZONE_AIUTO[sec[2]] or ""
+    gfx.setfont(1, "Arial", 13)
+    for _, wl in ipairs(ZP_UI.wrap_text(raw, body_w)) do
+      push_line("text", wl)
+    end
+    push_line("gap", "")
   end
 
-  -- comandi della guida, sopra lo scuro: "?" chiude, accanto la guida completa
+  local line_h = 18
+  local vis_rows = math.max(1, math.floor(body_h / line_h))
+  local max_scroll = math.max(0, #lines - vis_rows)
+  state.overlay_scroll = state.overlay_scroll or 0
+  if gfx.mouse_wheel ~= 0 then
+    state.overlay_scroll = state.overlay_scroll - (gfx.mouse_wheel > 0 and 3 or -3)
+    gfx.mouse_wheel = 0
+  end
+  state.overlay_scroll = math.max(0, math.min(max_scroll, state.overlay_scroll))
+
+  for i = 1, vis_rows do
+    local entry = lines[i + state.overlay_scroll]
+    if not entry then break end
+    local ly = body_y + 4 + (i - 1) * line_h
+    if entry.kind == "title" then
+      gfx.setfont(1, "Arial", 13, "b")
+      gfx.set(0.45, 0.80, 1.0, 1)
+      gfx.x, gfx.y = bx + 16, ly; gfx.drawstr(entry.text)
+    elseif entry.kind == "note" then
+      gfx.setfont(1, "Arial", 12, "b")
+      gfx.set(1, 0.88, 0.45, 1)
+      gfx.x, gfx.y = bx + 16, ly; gfx.drawstr(fit_text(entry.text, body_w))
+    elseif entry.kind == "text" then
+      gfx.setfont(1, "Arial", 13)
+      gfx.set(0.90, 0.92, 0.96, 1)
+      gfx.x, gfx.y = bx + 16, ly; gfx.drawstr(entry.text)
+    end
+  end
+
+  if max_scroll > 0 then
+    local sbx = bx + bw - 12
+    local sby = body_y + 6
+    local sbh = body_h - 12
+    local thumb_h = math.max(20, math.floor(sbh * vis_rows / #lines))
+    gfx.set(0.20, 0.23, 0.30, 0.8)
+    gfx.rect(sbx, sby, 5, sbh, true)
+    gfx.set(0.30, 0.68, 1.0, 0.95)
+    gfx.rect(sbx, sby + math.floor((sbh - thumb_h) * state.overlay_scroll / max_scroll), 5, thumb_h, true)
+  end
+
+  -- Piede fisso con Guida completa e Chiudi
+  local fy = by + bh - foot_box_h
+  gfx.set(0.24, 0.28, 0.36, 1)
+  gfx.rect(bx + 12, fy, bw - 24, 1, true)
+  local gr = { x = bx + 16, y = fy + 9, w = 154, h = 30 }
+  if ZP_UI.draw_button(gr, _G.T and _G.T("Guida completa") or "Guida completa", false, true, clicked, "play_select") then
+    apri_help_solo()
+  end
+  local cr = { x = bx + bw - 116, y = fy + 9, w = 100, h = 30 }
+  if ZP_UI.draw_button(cr, _G.T and _G.T("Chiudi") or "Chiudi", true, true, clicked, "play_select") then
+    toggle_overlay()
+    return
+  end
+
+  -- Clic su "?" in testata oppure fuori dal riquadro chiude la guida
   local hr = state.help_rect
+  local on_help = hr and sotto_il_mouse(hr)
   if hr then
-    if draw_cell(hr, {icon = "help", active = true}) and clicked then toggle_overlay() end
+    if draw_cell(hr, {icon = "help", active = true}) and clicked then toggle_overlay(); return end
     gfx.set(0.34, 0.36, 0.43, 1); gfx.rect(hr.x, hr.y, hr.w, hr.h, false)
-    local gr = {x=hr.x - 136, y=hr.y, w=130, h=hr.h}
-    if ZP_UI.draw_button(gr, _G.T and _G.T("Guida completa") or "Guida completa", false, true, clicked, "play_select") then apri_help_solo() end
+  end
+  local inside_card = gfx.mouse_x >= bx and gfx.mouse_x <= bx + bw and gfx.mouse_y >= by and gfx.mouse_y <= by + bh
+  if clicked and not inside_card and not on_help then
+    toggle_overlay()
   end
 end
 
@@ -2916,7 +2989,7 @@ local function draw_gui()
   state.ctrls = {}
   -- con la guida aperta i comandi si vedono ma non si azionano
   local real_click = mouse_clicked()
-  local clicked = real_click and not state.overlay
+  local clicked = real_click and not state.overlay and not state.confirm_modal and not state.input_modal
   -- il clic che apre la guida non deve anche richiuderla nello stesso giro
   local overlay_era_aperta = state.overlay
   draw_status_header(clicked)
@@ -2939,6 +3012,27 @@ local function draw_gui()
   -- la rotella vale solo sopra un pomello: quello che nessuno ha usato si butta
   gfx.mouse_wheel = 0
   if (gfx.mouse_cap & 1) == 0 then ZP_UI._knob.drag = nil end
+  if state.confirm_modal or state.input_modal then
+    local pressed = ((gfx.mouse_cap & 1) == 1) and not state.mouse_was_down
+    local mwheel = gfx.mouse_wheel or 0
+    gfx.mouse_wheel = 0
+    if state.confirm_modal and ZP_UI and ZP_UI.draw_confirm_modal then
+      local cid = ZP_UI.draw_confirm_modal(state.confirm_modal, pressed, mwheel, state.modal_char or 0)
+      if cid then
+        local cb = state.confirm_modal.on_choice
+        state.confirm_modal = nil
+        if cb then cb(cid) end
+      end
+    elseif state.input_modal and ZP_UI and ZP_UI.draw_input_modal then
+      local act, val = ZP_UI.draw_input_modal(state.input_modal, pressed, state.modal_char or 0)
+      if act then
+        local cb = state.input_modal.on_submit
+        state.input_modal = nil
+        if act == "ok" and cb then cb(val) end
+      end
+    end
+  end
+  state.modal_char = 0
   gfx.update()
 end
 
@@ -2956,40 +3050,55 @@ local function init_gui()
 end
 
 local function main_loop()
+  -- Cambio di scheda progetto (mai durante il REC o una sessione in corso): contatore delle take,
+  -- traccia attiva e destinazione si rileggono dal progetto attivo, invece di scriverci quelli di prima.
+  local cur_proj = reaper.EnumProjects(-1)
+  if cur_proj and cur_proj ~= state.proj and reaper.GetPlayState() & 4 == 0
+     and not state.record_session and not state.pending then
+    -- valori predefiniti prima di rileggere: un progetto che non li ha salvati non eredita quelli di prima
+    state.active_track_key, state.take_counter = "main", 1
+    load_state()
+    state.last_take = nil
+    state.status = "Progetto cambiato: take, traccia e destinazione lette dal progetto attivo."
+  end
   local char = gfx.getchar()
   if char < 0 then
     save_window_state()
-    save_state()
+    if state.proj == reaper.EnumProjects(-1) then save_state() end
     restore_reaper_on_exit()
     return
   end
-  -- Casella del marker attiva: i tasti (barra e ? compresi) sono testo. Leggo tutta la coda,
-  -- cosi' chi scrive veloce non perde lettere.
-  while char > 0 and state.mark_focus and not state.overlay do
-    mark_field_key(char)
-    char = gfx.getchar()
-  end
-  if char <= 0 then
-  elseif char == 27 and state.overlay then
-    toggle_overlay()
-  elseif char == 63 then
-    toggle_overlay()
-  elseif char == 27 then
-    -- Esc non chiude: evita chiusure accidentali durante sessione.
-    state.status = "Esc ignorato: chiudi dalla X finestra se necessario."
-  elseif char == 32 then
-    -- Barra: come in REAPER (avvia / ferma). Durante il REC, con Lock REC acceso, non ferma.
-    local ps = reaper.GetPlayState()
-    if ps & 4 == 4 then
-      if state.rec_lock then
-        state.status = "REC protetto (Lock REC): per fermare premi STOP."
-      else
+  if state.confirm_modal or state.input_modal then
+    state.modal_char = char
+  else
+    -- Casella del marker attiva: i tasti (barra e ? compresi) sono testo. Leggo tutta la coda,
+    -- cosi' chi scrive veloce non perde lettere.
+    while char > 0 and state.mark_focus and not state.overlay do
+      mark_field_key(char)
+      char = gfx.getchar()
+    end
+    if char <= 0 then
+    elseif char == 27 and state.overlay then
+      toggle_overlay()
+    elseif char == 63 then
+      toggle_overlay()
+    elseif char == 27 then
+      -- Esc non chiude: evita chiusure accidentali durante sessione.
+      state.status = "Esc ignorato: chiudi dalla X finestra se necessario."
+    elseif char == 32 then
+      -- Barra: come in REAPER (avvia / ferma). Durante il REC, con Lock REC acceso, non ferma.
+      local ps = reaper.GetPlayState()
+      if ps & 4 == 4 then
+        if state.rec_lock then
+          state.status = "REC protetto (Lock REC): per fermare premi STOP."
+        else
+          stop_transport()
+        end
+      elseif ps & 1 == 1 then
         stop_transport()
+      else
+        play_transport()
       end
-    elseif ps & 1 == 1 then
-      stop_transport()
-    else
-      play_transport()
     end
   end
 

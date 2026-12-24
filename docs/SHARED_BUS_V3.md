@@ -28,9 +28,13 @@ Superare i tre limiti storici dello Shared Bus v2.20 (slot unici fissi con colli
 | `3072..3583` | **Shared Bus v3 Track Directory (opzionale)** | 64 tracce × 8 float pubblicati da Cue Navigator (o da Telemetry Engine se Cue Navigator è spento) |
 | `3600..3663` | **ZP Telemetry Engine Summary (v3.1)** | Riassunto verdetti, metro di riferimento attivo, scostamenti medi e segnalazione principale |
 | `3670..3683` | **Monitor FX Audition Noise Bridge (v3.1)** | Telecomando da `ZP Master Pro` (`3670..3676`, magic `905367`, `gmem[3674]` SNR `-24..+6 dB`) e heartbeat/stato da `ZP Audition Noise Monitor` in Monitor FX (`3678..3683`, magic `905368`) |
+| `3684..3689` | **Monitor FX: modo ascolto e fase (2.7.0)** | `ZP Master Pro` → Audition Noise (`3684` modo, `3685` magic `905369`); Audition Noise → Master Pro e Monitor Tally (`3686..3689`). Vedi §8 |
+| `3690..3694` | **De-Breath Live → 41 ZP De-Breath (2.7.0)** | Passaggio parametri del tasto ADVANCED (LUA), magic `905369` in `3690`. Vedi §8 |
+| `3695..3700` | **Monitor Tally → Audition Noise (2.7.0)** | Comandi FLAT / ripristino A-B, heartbeat della spia, profilo da ripristinare. Vedi §8 |
 | `3800..3899` | HSC Carver Command Mailbox | Invariato |
 | `3900..3984` | Ponte Help/Lingua + HSC Pref Bank | Invariato |
 | `4032..8378476` | HSC Carver slot e maschere cue | Invariato |
+| `60000..60119` | **Appunti CPY / PST (2.7.0)** | Copia/incolla parametri tra istanze. Cade dentro l'intervallo dichiarato del Carver: vedi §9 |
 
 ---
 
@@ -170,3 +174,50 @@ Pubblicato da `39_ZP_Telemetry_Engine.lua` (~`4 Hz`) e letto da `ZP Master Pro` 
 | `3617` | `te_lufs_err` | Media scostamento loudness vs target (`LU`) |
 | `3618` | `te_conflict_count` | Numero opposizioni senza non-linearità intermedia |
 | `3619` | `te_preemph_count` | Numero pre-enfasi/recuperi con non-linearità intermedia riconosciuta (informativi) |
+
+---
+
+## 8. Zone di servizio 2.7.0 (`gmem[3684..3700]`)
+
+Tutte le celle sono scritte e lette con valori grezzi; i magic number servono a riconoscere una scrittura valida.
+
+| Cella | Chi scrive | Chi legge | Significato |
+|---|---|---|---|
+| `3684` | Master Pro | Audition Noise | Modo di ascolto richiesto `0..6` (valido solo se `3685 = 905369`) |
+| `3685` | Master Pro | Audition Noise | Magic `905369`: Master Pro ≥ 2.53 pubblica il campo modo |
+| `3686` | Audition Noise | Monitor Tally | Profilo diffusori in uso `0..3` (FLAT, AUTO/FURGONE, SOFFITTO, CUFFIETTE) |
+| `3687` | Audition Noise | Master Pro, Monitor Tally | Modo di ascolto in uso `0..6` |
+| `3688` | Audition Noise | Master Pro, Monitor Tally | Magic `905369`: `3686..3689` validi |
+| `3689` | Audition Noise | Master Pro, Monitor Tally | Correlazione di fase `-1..+1` |
+| `3690` | De-Breath Live | 41 ZP De-Breath | Magic `905369` = parametri pronti; il 41 lo azzera dopo averli letti |
+| `3691` | De-Breath Live | 41 ZP De-Breath | Reduction in dB |
+| `3692` | De-Breath Live | 41 ZP De-Breath | Sensibilità `15..95` (dalla soglia in uso, anche con AUTO VOCE) |
+| `3693` | De-Breath Live | 41 ZP De-Breath | Fade/Smooth in ms |
+| `3694` | De-Breath Live | 41 ZP De-Breath | Gate Pause `0/1` |
+| `3695` | Monitor Tally | Audition Noise | Comando: `905370` = FLAT, `905371` = ripristina profilo A/B; Audition Noise lo azzera |
+| `3696` | Monitor Tally | Audition Noise | Heartbeat della spia (`time_precise`), `0` alla chiusura |
+| `3697` | Monitor Tally | Audition Noise | Profilo diffusori da ripristinare `0..3` |
+| `3698` | Monitor Tally | Audition Noise | Modo di ascolto da ripristinare `0..6` |
+| `3699` | Monitor Tally | Audition Noise | Rumore acceso `0/1` da ripristinare |
+| `3700` | Monitor Tally | Audition Noise | Profilo rumore da ripristinare `0..3` |
+
+Il De-Breath Live usa anche il ponte Help/Lingua (`3900` heartbeat, `3901` lingua, `3902..3903` richiesta di apertura
+script al Cue Navigator), già documentato nella riga `3900..3984`.
+
+## 9. Appunti CPY / PST (`gmem[60000..60119]`)
+
+| Cella | Significato |
+|---|---|
+| `60000` | ID del plugin che ha copiato: `101` BUS Chain, `102` Spoken Finish Pro, `106` Magic Voice LAB, `110` Master Pro |
+| `60001` | Numero di slider copiati (`83`, `36`, `58`, `74`); l'incolla avviene solo se ID e numero coincidono |
+| `60002..` | Valori degli slider `1..N` (`60001 + indice`) |
+| `60076..60082` | Solo Master Pro: `60076` magic `905510`, `60077` = `5` valori, `60078..60082` stato non-slider (Tone Guard DIN, EQ DIN, LINK uscita, preset uscita, profilo matrice target) |
+| `60085..60119` | Solo BUS Chain: `60085` magic `905501`, `60086` = `33` valori, `60087..60119` stato non-slider (attacco MajorTom, AMU, DIN, punti EQ Brown, preset uscita, valori interni del preset Brown) |
+
+Le zone estese si sovrappongono agli slider degli altri plugin, ma l'ID in `60000` decide chi può incollare e i magic
+number impediscono di leggere uno stato esteso lasciato da un'altra copia.
+
+**Convivenza con il Carver.** `60000..60119` cade dentro l'intervallo `4032..8378476` dichiarato per gli slot del Carver.
+Con l'indirizzamento legacy del Cue Navigator (`4096 + (traccia+2)·4096 + fx·72`) la sovrapposizione richiede un Carver
+sulla traccia 12 in posizione FX ≥ 37: caso che non si presenta in pratica. Un nuovo uso di `gmem` deve comunque
+scegliere celle fuori da entrambe le zone.

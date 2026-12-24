@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 -- ZP Remote: dove cercare FFmpeg. Unica fonte per il Benvenuto (33) e per Crea pacchetto;
 -- zp_remote_esporta.py usa lo stesso ordine (FFMPEG_CANDIDATI) e un test controlla che coincida.
 -- Ordine: FFmpeg scelto dall'utente ("Scegli FFmpeg...") -> PATH -> /usr/local/bin -> /opt/homebrew/bin -> /opt/local/bin

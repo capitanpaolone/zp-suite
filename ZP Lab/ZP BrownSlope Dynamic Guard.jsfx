@@ -1,8 +1,11 @@
 desc:ZP BrownSlope Dynamic Guard · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
 // @description ZP BrownSlope Dynamic Guard
-// @version 0.5.2-assist-dev
-// @author Paolo Balestri
+// @version 0.6.0-assist-dev
+// @author ZP Suite by Paolo Balestri
 // @changelog
+//   v0.6.0-assist-dev: Restyling grafico ispirato a ZP BrownSlope Prism (grafico centrato su 0 dB ±12 dB con corridoio verde ±TOL, riempimento differenziale +Eccesso/-Carenza, 2 tracce pulite Segnale + EQ attiva senza linee incrociate) e comandi raggruppati con etichette esplicite in italiano. DSP e slider invariati.
+//   v0.5.3-assist-dev: Sviluppatore dichiarato: ZP Suite by Paolo Balestri (riga author: letta da REAPER). DSP e grafica invariati.
 //   v0.5.1-assist-dev: telemetria ZP Shared Bus v3 multi-istanza verso Master Pro (correzioni dinamiche 4 bande, trim e bypass).
 // @about
 //   Dynamic four-band tonal guard for voice/music chains.
@@ -190,6 +193,8 @@ last_mouse_cap = 0;
 ui_drag_id = 0;
 ui_drag_start_y = 0;
 ui_drag_start_v = 0;
+ui_dbl_id = 0;
+ui_dbl_t = -10;
 ui_host_visibility_state = -1;
 ui_hover_id = 0;
 last_preset = -100;
@@ -232,6 +237,102 @@ function slider_mask(sl_id) (
   2 ^ (sl_id - 1);
 );
 
+function apply_host_slider_visibility(show_host)
+local(i) (
+  ui_host_visibility_state != show_host ? (
+    i = 1;
+    loop(48,
+      slider_show(slider_mask(i), 0);
+      i += 1;
+    );
+
+    show_host ? (
+      i = 1;
+      loop(26,
+        slider_show(slider_mask(i), 1);
+        i += 1;
+      );
+    );
+
+    // Read-only telemetry sliders stay out of the native host control list.
+    i = 41;
+    loop(8,
+      slider_show(slider_mask(i), 0);
+      i += 1;
+    );
+
+    ui_host_visibility_state = show_host;
+  );
+);
+
+function onepole_coef(freq) local(f) (
+  f = clamp(freq, 5, srate * 0.45);
+  1 - exp(-two_pi * f / srate);
+);
+
+function oct_from_1k(freq) (
+  log(max(freq, 1) / 1000) / log2c;
+);
+
+function deadband_error(err, tol) (
+  err > tol ? err - tol :
+  err < -tol ? err + tol : 0;
+);
+
+// Ricalcola tutti i coefficienti DSP in tempo reale (chiamata da @slider, @block, set_ui_slider e preset)
+function update_dsp_params() (
+  bypass = slider22;
+  in_gain = db2amp(slider2);
+  slope = slider3;
+  amount = slider4 <= 100 ? slider4 / 100 : 1 + (slider4 - 100) * 0.02;
+  amount_cap = slider4 <= 100 ? 1 : 1 + (slider4 - 100) * 0.02;
+  max_cut = slider7 * amount_cap;
+  max_boost = slider8 * amount_cap;
+  low_protect = slider9 / 100;
+  out_gain = db2amp(slider17);
+  wet = slider18 / 100;
+  dry = 1 - wet;
+  static_match = slider23 / 100;
+  guard_tol = slider24;
+  bias_mode = floor(slider25 + 0.5);
+  boost_bias = bias_mode == 0 ? 0 : (bias_mode == 2 ? 0.45 : 1);
+  mid_focus = slider26 / 100;
+  apply_host_slider_visibility(floor(slider21 + 0.5) == 1 ? 1 : 0);
+
+  f1 = min(slider10, srate * 0.18);
+  f2 = min(max(slider11, f1 + 40), srate * 0.30);
+  f3 = min(max(slider12, f2 + 80), srate * 0.42);
+
+  c1 = onepole_coef(f1);
+  c2 = onepole_coef(f2);
+  c3 = onepole_coef(f3);
+  hp_c = onepole_coef(slider13);
+  lp_c = onepole_coef(slider15);
+
+  attack_coef = exp(-1 / (max(1, slider5) * 0.001 * srate));
+  release_coef = exp(-1 / (max(1, slider6) * 0.001 * srate));
+  env_attack = exp(-1 / (0.100 * srate));
+  env_release = exp(-1 / (1.200 * srate));
+  graph_coef = exp(-detect_div / (max(0.05, slider20) * srate));
+
+  fc1 = sqrt(20 * f1);
+  fc2 = sqrt(f1 * f2);
+  fc3 = sqrt(f2 * f3);
+
+  // FIX Bug 2: fc4 indipendente dal LPF, arriva fino a 18 kHz.
+  fc4 = sqrt(f3 * min(18000, srate * 0.45));
+
+  t1 = -slope * oct_from_1k(fc1);
+  t2 = -slope * oct_from_1k(fc2);
+  t3 = -slope * oct_from_1k(fc3);
+  t4 = -slope * oct_from_1k(fc4);
+
+  sg1 = db2amp(clamp(t1 * static_match, -6, 6));
+  sg2 = db2amp(clamp(t2 * static_match, -6, 6));
+  sg3 = db2amp(clamp(t3 * static_match, -6, 6));
+  sg4 = db2amp(clamp(t4 * static_match, -6, 6));
+);
+
 function set_ui_slider(sl_idx, new_val)
 local(mask) (
   preset_guard == 0 && ((sl_idx >= 2 && sl_idx <= 18) || (sl_idx >= 23 && sl_idx <= 26)) && floor(slider(1) + 0.5) > 0 ? (
@@ -244,6 +345,7 @@ local(mask) (
   mask = slider_mask(sl_idx);
   sliderchange(mask);
   slider_automate(mask);
+  update_dsp_params();
 );
 
 function preset_set(sl_idx, new_val)
@@ -350,48 +452,7 @@ function apply_brown_preset(preset_idx) (
 
   store_preset_snapshot();
   preset_guard = 0;
-);
-
-function apply_host_slider_visibility(show_host)
-local(i) (
-  ui_host_visibility_state != show_host ? (
-    i = 1;
-    loop(48,
-      slider_show(slider_mask(i), 0);
-      i += 1;
-    );
-
-    show_host ? (
-      i = 1;
-      loop(26,
-        slider_show(slider_mask(i), 1);
-        i += 1;
-      );
-    );
-
-    // Read-only telemetry sliders stay out of the native host control list.
-    i = 41;
-    loop(8,
-      slider_show(slider_mask(i), 0);
-      i += 1;
-    );
-
-    ui_host_visibility_state = show_host;
-  );
-);
-
-function onepole_coef(freq) local(f) (
-  f = clamp(freq, 5, srate * 0.45);
-  1 - exp(-two_pi * f / srate);
-);
-
-function oct_from_1k(freq) (
-  log(max(freq, 1) / 1000) / log2c;
-);
-
-function deadband_error(err, tol) (
-  err > tol ? err - tol :
-  err < -tol ? err + tol : 0;
+  update_dsp_params();
 );
 
 // ---- ZP Shared Bus v3 (telemetria multi-istanza a monte -> Master Pro) ----
@@ -482,60 +543,10 @@ preset_i != last_preset ? (
   );
 );
 
-bypass = slider22;
-in_gain = db2amp(slider2);
-slope = slider3;
-amount = slider4 <= 100 ? slider4 / 100 : 1 + (slider4 - 100) * 0.02;
-amount_cap = slider4 <= 100 ? 1 : 1 + (slider4 - 100) * 0.02;
-max_cut = slider7 * amount_cap;
-max_boost = slider8 * amount_cap;
-low_protect = slider9 / 100;
-out_gain = db2amp(slider17);
-wet = slider18 / 100;
-dry = 1 - wet;
-static_match = slider23 / 100;
-guard_tol = slider24;
-bias_mode = floor(slider25 + 0.5);
-boost_bias = bias_mode == 0 ? 0 : (bias_mode == 2 ? 0.45 : 1);
-mid_focus = slider26 / 100;
-apply_host_slider_visibility(floor(slider21 + 0.5) == 1 ? 1 : 0);
-
-f1 = min(slider10, srate * 0.18);
-f2 = min(max(slider11, f1 + 40), srate * 0.30);
-f3 = min(max(slider12, f2 + 80), srate * 0.42);
-
-c1 = onepole_coef(f1);
-c2 = onepole_coef(f2);
-c3 = onepole_coef(f3);
-hp_c = onepole_coef(slider13);
-lp_c = onepole_coef(slider15);
-
-attack_coef = exp(-1 / (max(1, slider5) * 0.001 * srate));
-release_coef = exp(-1 / (max(1, slider6) * 0.001 * srate));
-env_attack = exp(-1 / (0.100 * srate));
-env_release = exp(-1 / (1.200 * srate));
-graph_coef = exp(-detect_div / (max(0.05, slider20) * srate));
-
-fc1 = sqrt(20 * f1);
-fc2 = sqrt(f1 * f2);
-fc3 = sqrt(f2 * f3);
-
-// FIX Bug 2: fc4 era sqrt(f3 * min(slider15, ...)) - il LPF non deve
-// influenzare il centro della banda alta ne' il suo target.
-// La banda alta arriva fino a 18kHz indipendentemente da dove taglia il LPF.
-fc4 = sqrt(f3 * min(18000, srate * 0.45));
-
-t1 = -slope * oct_from_1k(fc1);
-t2 = -slope * oct_from_1k(fc2);
-t3 = -slope * oct_from_1k(fc3);
-t4 = -slope * oct_from_1k(fc4);
-
-sg1 = db2amp(clamp(t1 * static_match, -6, 6));
-sg2 = db2amp(clamp(t2 * static_match, -6, 6));
-sg3 = db2amp(clamp(t3 * static_match, -6, 6));
-sg4 = db2amp(clamp(t4 * static_match, -6, 6));
+update_dsp_params();
 
 @block
+update_dsp_params();
 zp3_b = zp3_claim(7);
 zp3_b >= 0 ? (
   zp3_rms = max(ui_L_db, ui_R_db);
@@ -781,47 +792,73 @@ ui_hover_id = 0;
 apply_host_slider_visibility(floor(slider(21) + 0.5) == 1 ? 1 : 0);
 
 function gx(freq) (
-  graph_x + (log(freq) - log(20)) / (log(20000) - log(20)) * graph_w;
+  graph_x + (log(clamp(freq, 20, 20000)) - log(20)) / (log(20000) - log(20)) * graph_w;
 );
 
 function gy(db) (
-  graph_y + (graph_top_db - db) / (graph_top_db - graph_bot_db) * graph_h;
+  graph_y + (graph_top_db - clamp(db, graph_bot_db, graph_top_db)) / max(0.001, graph_top_db - graph_bot_db) * graph_h;
 );
 
-function line_to_band(fa, va, fb, vb) (
-  zp_line(gx(fa), gy(va), gx(fb), gy(vb), 1);
+function zp_quad(x1, y1, x2, y2, x3, y3, x4, y4) (
+  zp_triangle(x1, y1, x2, y2, x3, y3);
+  zp_triangle(x1, y1, x3, y3, x4, y4);
 );
 
-function draw_curve(v1, v2, v3, v4) (
-  line_to_band(fc1, v1, fc2, v2);
-  line_to_band(fc2, v2, fc3, v3);
-  line_to_band(fc3, v3, fc4, v4);
+function draw_dashed_vline(dx, dy0, dy1) local(yy, steps) (
+  steps = max(0, ceil((dy1 - dy0) / 10));
+  yy = dy0;
+  loop(steps,
+    zp_line(dx, yy, dx, min(dy1, yy + 5));
+    yy += 10;
+  );
 );
 
-function interp4(freq, v1, v2, v3, v4) local(lf, l1, l2, l3, l4, t) (
+function interp4(freq, v1, v2, v3, v4) local(lf, l1, l2, l3, l4, t, s) (
   lf = log(freq);
   l1 = log(fc1); l2 = log(fc2); l3 = log(fc3); l4 = log(fc4);
   lf <= l1 ? v1 :
-  lf < l2 ? (t = (lf - l1) / max(0.0001, l2 - l1); v1 + (v2 - v1) * t) :
-  lf < l3 ? (t = (lf - l2) / max(0.0001, l3 - l2); v2 + (v3 - v2) * t) :
-  lf < l4 ? (t = (lf - l3) / max(0.0001, l4 - l3); v3 + (v4 - v3) * t) : v4;
+  lf < l2 ? (t = (lf - l1) / max(0.0001, l2 - l1); s = t*t*(3 - 2*t); v1 + (v2 - v1) * s) :
+  lf < l3 ? (t = (lf - l2) / max(0.0001, l3 - l2); s = t*t*(3 - 2*t); v2 + (v3 - v2) * s) :
+  lf < l4 ? (t = (lf - l3) / max(0.0001, l4 - l3); s = t*t*(3 - 2*t); v3 + (v4 - v3) * s) : v4;
 );
 
-function brown_display_db(freq) local(db, oct, hp, lp, low_oct, high_oct, ripple) (
-  oct = log(max(20, freq) / 1000) / log2c;
-  db = -50 - oct * slope * 0.18;
-  hp = max(20, slider13);
-  lp = min(max(slider15, 1000), 22000);
-  freq < hp ? (
-    low_oct = log(hp / max(1, freq)) / log2c;
-    db -= low_oct * (slider14 == 0 ? 10 : 14 + slider14 * 7);
+function draw_smooth_4band(v1, v2, v3, v4, mode_fill, rr, gg, bb, alp, thick)
+local(nseg, i, frac, x0, x1, f0, f1, y0, y1, yz, d0, d1, dm, px_i) (
+  // Interpolazione morbida su scala log-frequenza tra i 4 centri banda (fc1..fc4), estesa dolcemente ai bordi
+  nseg = 64;
+  i = 0;
+  loop(nseg,
+    frac = i / nseg;
+    x0 = graph_x + frac * graph_w;
+    x1 = graph_x + ((i + 1) / nseg) * graph_w;
+    f0 = exp(log(20) + (log(20000) - log(20)) * frac);
+    f1 = exp(log(20) + (log(20000) - log(20)) * ((i + 1) / nseg));
+    d0 = interp4(f0, v1, v2, v3, v4);
+    d1 = interp4(f1, v1, v2, v3, v4);
+    y0 = gy(d0); y1 = gy(d1); yz = gy(0);
+    mode_fill == 1 ? (
+      dm = 0.5 * (d0 + d1);
+      abs(dm) <= slider24 ? (
+        gfx_r = 0.24; gfx_g = 0.80; gfx_b = 0.52; gfx_a = 0.14;
+      ) : dm > 0 ? (
+        gfx_r = 0.96; gfx_g = 0.58; gfx_b = 0.20; gfx_a = 0.24;
+      ) : (
+        gfx_r = 0.28; gfx_g = 0.72; gfx_b = 0.96; gfx_a = 0.22;
+      );
+      zp_quad(x0, y0, x1, y1, x1, yz, x0, yz);
+    ) : mode_fill == 2 ? (
+      gfx_r = rr; gfx_g = gg; gfx_b = bb; gfx_a = 0.12;
+      zp_quad(x0, y0, x1, y1, x1, yz, x0, yz);
+    );
+    gfx_r = rr; gfx_g = gg; gfx_b = bb; gfx_a = alp;
+    zp_line(x0, y0, x1, y1, 1);
+    thick >= 2 ? (
+      zp_line(x0, max(graph_y, y0 - 0.9), x1, max(graph_y, y1 - 0.9), 1);
+      gfx_a = alp * 0.30;
+      zp_line(x0, min(graph_y + graph_h, y0 + 1.0), x1, min(graph_y + graph_h, y1 + 1.0), 1);
+    );
+    i += 1;
   );
-  freq > lp ? (
-    high_oct = log(freq / lp) / log2c;
-    db -= high_oct * (slider16 == 0 ? 8 : 12 + slider16 * 6);
-  );
-  ripple = sin(log(freq) * 3.7) * 2.0 + sin(log(freq) * 8.1) * 1.1;
-  clamp(db + ripple, graph_bot_db + 4, graph_top_db - 6);
 );
 
 function draw_panel(x, y, w, h, rr, gg, bb) (
@@ -829,6 +866,14 @@ function draw_panel(x, y, w, h, rr, gg, bb) (
   gfx_r = 0.28; gfx_g = 0.29; gfx_b = 0.34; gfx_a = 0.95;
   zp_rect(x, y, w, 1); zp_rect(x, y + h - 1, w, 1);
   zp_rect(x, y, 1, h); zp_rect(x + w - 1, y, 1, h);
+);
+
+function draw_group_box(x, y, w, h, title, rr, gg, bb) (
+  draw_panel(x, y, w, h, 0.088, 0.095, 0.125);
+  gfx_r = rr; gfx_g = gg; gfx_b = bb; gfx_a = 0.95; zp_rect(x, y, w, 3);
+  zp_setfont(3);
+  gfx_r = min(1, rr * 0.65 + 0.42); gfx_g = min(1, gg * 0.65 + 0.42); gfx_b = min(1, bb * 0.65 + 0.42); gfx_a = 1;
+  zp_gx = x + 10; zp_gy = y + 7; zp_drawstr(title);
 );
 
 function draw_title_strip(x, y, w, label, rr, gg, bb) (
@@ -856,40 +901,40 @@ local(row_y, row_gap, bar_h, label_x, bar_x, bar_w, val_x, n, tw, th) (
   gfx_r = 0.72; gfx_g = 0.55; gfx_b = 1.00; gfx_a = 0.95; zp_rect(x, y, w, 4);
 
   zp_setfont(3);
-  gfx_r = 0.86; gfx_g = 0.88; gfx_b = 0.94; zp_gx = x + 12; zp_gy = y + 12; zp_drawstr("STEREO / M-S");
+  gfx_r = 0.90; gfx_g = 0.92; gfx_b = 0.96; zp_gx = x + 12; zp_gy = y + 12; zp_drawstr("STEREO / M-S");
   zp_setfont(2);
-  gfx_r = 0.62; gfx_g = 0.65; gfx_b = 0.72; zp_gx = x + 12; zp_gy = y + 36; zp_drawstr("linked audio, visible channels");
+  gfx_r = 0.74; gfx_g = 0.78; gfx_b = 0.85; zp_gx = x + 12; zp_gy = y + 36; zp_drawstr("canali audio in ingresso");
 
-  label_x = x + 12; bar_x = x + 54; bar_w = w - 132; val_x = x + w - 66;
+  label_x = x + 12; bar_x = x + 54; bar_w = w - 134; val_x = x + w - 68;
   row_gap = h >= 220 ? 32 : 20;
   bar_h = h >= 220 ? 16 : 12;
 
   row_y = h >= 220 ? y + 72 : y + 42;
-  zp_setfont(3); gfx_r = 0.78; gfx_g = 0.82; gfx_b = 0.90; zp_gx = label_x; zp_gy = row_y - 2; zp_drawstr("L");
+  zp_setfont(3); gfx_r = 0.88; gfx_g = 0.90; gfx_b = 0.95; zp_gx = label_x; zp_gy = row_y - 2; zp_drawstr("L");
   n = meter_norm_db(ui_L_db); draw_h_meter(bar_x, row_y, bar_w, bar_h, n, 0.14, 0.72, 0.83);
-  gfx_r = 0.86; gfx_g = 0.88; gfx_b = 0.92; zp_gx = val_x; zp_gy = row_y - 2; zp_drawnumber(ui_L_db, 1);
+  gfx_r = 0.92; gfx_g = 0.94; gfx_b = 0.98; zp_gx = val_x; zp_gy = row_y - 2; zp_drawnumber(ui_L_db, 1);
 
   row_y += row_gap;
-  gfx_r = 0.78; gfx_g = 0.82; gfx_b = 0.90; zp_gx = label_x; zp_gy = row_y - 2; zp_drawstr("R");
+  gfx_r = 0.88; gfx_g = 0.90; gfx_b = 0.95; zp_gx = label_x; zp_gy = row_y - 2; zp_drawstr("R");
   n = meter_norm_db(ui_R_db); draw_h_meter(bar_x, row_y, bar_w, bar_h, n, 0.18, 0.52, 0.93);
-  gfx_r = 0.86; gfx_g = 0.88; gfx_b = 0.92; zp_gx = val_x; zp_gy = row_y - 2; zp_drawnumber(ui_R_db, 1);
+  gfx_r = 0.92; gfx_g = 0.94; gfx_b = 0.98; zp_gx = val_x; zp_gy = row_y - 2; zp_drawnumber(ui_R_db, 1);
 
   row_y += row_gap;
-  gfx_r = 0.78; gfx_g = 0.82; gfx_b = 0.90; zp_gx = label_x; zp_gy = row_y - 2; zp_drawstr("M");
+  gfx_r = 0.88; gfx_g = 0.90; gfx_b = 0.95; zp_gx = label_x; zp_gy = row_y - 2; zp_drawstr("M");
   n = meter_norm_db(ui_M_db); draw_h_meter(bar_x, row_y, bar_w, bar_h, n, 0.18, 0.88, 0.48);
-  gfx_r = 0.86; gfx_g = 0.88; gfx_b = 0.92; zp_gx = val_x; zp_gy = row_y - 2; zp_drawnumber(ui_M_db, 1);
+  gfx_r = 0.92; gfx_g = 0.94; gfx_b = 0.98; zp_gx = val_x; zp_gy = row_y - 2; zp_drawnumber(ui_M_db, 1);
 
   row_y += row_gap;
-  gfx_r = 0.78; gfx_g = 0.82; gfx_b = 0.90; zp_gx = label_x; zp_gy = row_y - 2; zp_drawstr("S");
+  gfx_r = 0.88; gfx_g = 0.90; gfx_b = 0.95; zp_gx = label_x; zp_gy = row_y - 2; zp_drawstr("S");
   n = meter_norm_db(ui_S_db); draw_h_meter(bar_x, row_y, bar_w, bar_h, n, 0.72, 0.55, 1.00);
-  gfx_r = 0.86; gfx_g = 0.88; gfx_b = 0.92; zp_gx = val_x; zp_gy = row_y - 2; zp_drawnumber(ui_S_db, 1);
+  gfx_r = 0.92; gfx_g = 0.94; gfx_b = 0.98; zp_gx = val_x; zp_gy = row_y - 2; zp_drawnumber(ui_S_db, 1);
 
   zp_setfont(2);
-  gfx_r = 0.62; gfx_g = 0.65; gfx_b = 0.72; zp_gx = x + 12; zp_gy = y + h - 28; zp_drawstr("WIDTH S-M ");
-  ui_width_db > -9 ? (gfx_r = 0.95; gfx_g = 0.62; gfx_b = 0.15;) : (gfx_r = 0.72; gfx_g = 0.55; gfx_b = 1.00;);
+  gfx_r = 0.76; gfx_g = 0.80; gfx_b = 0.86; zp_gx = x + 12; zp_gy = y + h - 28; zp_drawstr("WIDTH S-M ");
+  ui_width_db > -9 ? (gfx_r = 0.98; gfx_g = 0.68; gfx_b = 0.22;) : (gfx_r = 0.80; gfx_g = 0.66; gfx_b = 1.00;);
   zp_drawnumber(ui_width_db, 1); zp_drawstr(" dB");
-  gfx_r = 0.62; gfx_g = 0.65; gfx_b = 0.72; zp_gx = x + w * 0.55; zp_gy = y + h - 28; zp_drawstr("DELTA L-R ");
-  abs(ui_lr_delta) > 1.5 ? (gfx_r = 0.95; gfx_g = 0.62; gfx_b = 0.15;) : (gfx_r = 0.86; gfx_g = 0.88; gfx_b = 0.92;);
+  gfx_r = 0.76; gfx_g = 0.80; gfx_b = 0.86; zp_gx = x + w * 0.54; zp_gy = y + h - 28; zp_drawstr("DELTA L-R ");
+  abs(ui_lr_delta) > 1.5 ? (gfx_r = 0.98; gfx_g = 0.68; gfx_b = 0.22;) : (gfx_r = 0.92; gfx_g = 0.94; gfx_b = 0.98;);
   zp_drawnumber(ui_lr_delta, 1); zp_drawstr(" dB");
 );
 
@@ -910,12 +955,21 @@ function draw_control_tile(x, y, w, h, label, val, unit, rr, gg, bb) (
 );
 
 function ui_knob(sl_idx, kx, ky, r, min_v, max_v, def_v, label, unit, rr, gg, bb)
-local(val, norm, ang_min, ang_max, ang, hover, hover_mul, dy, sens, tw, th) (
+local(val, norm, ang_min, ang_max, ang, hover, hover_mul, dy, sens, tw, th, now) (
   val = slider(sl_idx);
-  hover = zp_mx >= kx-r-10 && zp_mx <= kx+r+10 && zp_my >= ky-r-20 && zp_my <= ky+r+24;
+  hover = zp_mx >= kx-r-14 && zp_mx <= kx+r+14 && zp_my >= ky-r-22 && zp_my <= ky+r+24;
   hover ? ui_hover_id = 1000 + sl_idx;
-  hover && mouse_click ? (ui_drag_id = sl_idx; ui_drag_start_y = zp_my; ui_drag_start_v = val;);
-  hover && mouse_right_click ? (set_ui_slider(sl_idx, def_v); val = def_v;);
+  hover && mouse_click ? (
+    now = time_precise();
+    ui_dbl_id == sl_idx && (now - ui_dbl_t) < 0.35 ? (
+      set_ui_slider(sl_idx, def_v); val = def_v;
+      ui_drag_id = 0; ui_dbl_id = 0;
+    ) : (
+      ui_drag_id = sl_idx; ui_drag_start_y = zp_my; ui_drag_start_v = val;
+      ui_dbl_id = sl_idx; ui_dbl_t = now;
+    );
+  );
+  hover && mouse_right_click ? (set_ui_slider(sl_idx, def_v); val = def_v; ui_drag_id = 0;);
 
   ui_drag_id == sl_idx && mouse_down ? (
     sens = ((max_v - min_v) / 150.0) * fine_tune;
@@ -924,39 +978,55 @@ local(val, norm, ang_min, ang_max, ang, hover, hover_mul, dy, sens, tw, th) (
     set_ui_slider(sl_idx, val);
   ) : (ui_drag_id == sl_idx ? ui_drag_id = 0;);
 
-  hover_mul = (hover || ui_drag_id == sl_idx) ? 1.35 : 0.82;
+  hover_mul = (hover || ui_drag_id == sl_idx) ? 1.35 : 0.96;
   ang_min = 2.356; ang_max = 7.068;
   norm = (val - min_v) / max(0.0001, max_v - min_v);
   ang = ang_min + clamp(norm, 0, 1) * (ang_max - ang_min);
 
   hover || ui_drag_id == sl_idx ? (
-    gfx_r = rr; gfx_g = gg; gfx_b = bb; gfx_a = 0.09; zp_circle(kx, ky, r+7, 1, 1);
+    gfx_r = rr; gfx_g = gg; gfx_b = bb; gfx_a = 0.14; zp_circle(kx, ky, r+6, 1, 1);
   );
-  gfx_r = 0.13; gfx_g = 0.14; gfx_b = 0.18; gfx_a = 1; zp_circle(kx, ky, r, 1, 1);
+  gfx_r = 0.15; gfx_g = 0.17; gfx_b = 0.21; gfx_a = 1; zp_circle(kx, ky, r, 1, 1);
   gfx_r = min(1, rr * hover_mul); gfx_g = min(1, gg * hover_mul); gfx_b = min(1, bb * hover_mul); gfx_a = 1;
   zp_arc(kx, ky, r-2, ang_min, ang, 3);
   zp_arc(kx, ky, r-3, ang_min, ang, 2);
-  gfx_r = 0.86; gfx_g = 0.88; gfx_b = 0.92; gfx_a = 1;
+  gfx_r = 0.94; gfx_g = 0.96; gfx_b = 0.98; gfx_a = 1;
   zp_line(kx, ky, kx + cos(ang) * (r - 1), ky + sin(ang) * (r - 1));
 
+  zp_setfont(3);
+  gfx_r = 0.88; gfx_g = 0.90; gfx_b = 0.95; gfx_a = 1;
+  (gfx_measurestr(label, tw, th); tw /= zp_sc; th /= zp_sc); zp_gx = kx - tw/2; zp_gy = ky - r - 16; zp_drawstr(label);
   zp_setfont(2);
-  gfx_r = 0.72; gfx_g = 0.74; gfx_b = 0.80; gfx_a = 1;
-  (gfx_measurestr(label, tw, th); tw /= zp_sc; th /= zp_sc); zp_gx = kx - tw/2; zp_gy = ky - r - 15; zp_drawstr(label);
-  gfx_r = min(1, rr * hover_mul); gfx_g = min(1, gg * hover_mul); gfx_b = min(1, bb * hover_mul);
-  abs(val - floor(val + 0.5)) < 0.05 ? sprintf(#knob_v, "%.0f%s", val, unit) : sprintf(#knob_v, "%.1f%s", val, unit);
-  (gfx_measurestr(#knob_v, tw, th); tw /= zp_sc; th /= zp_sc); zp_gx = kx - tw/2; zp_gy = ky + r + 5; zp_drawstr(#knob_v);
+  gfx_r = min(1, rr * 0.72 + 0.34); gfx_g = min(1, gg * 0.72 + 0.34); gfx_b = min(1, bb * 0.72 + 0.34); gfx_a = 1;
+  sl_idx == 25 ? (
+    floor(val + 0.5) == 0 ? strcpy(#knob_v, "Solo tagli") :
+    floor(val + 0.5) == 1 ? strcpy(#knob_v, "Bilanciato") :
+                            strcpy(#knob_v, "Boost+");
+  ) : (
+    abs(val - floor(val + 0.5)) < 0.05 ? sprintf(#knob_v, "%.0f%s", val, unit) : sprintf(#knob_v, "%.1f%s", val, unit);
+  );
+  (gfx_measurestr(#knob_v, tw, th); tw /= zp_sc; th /= zp_sc); zp_gx = kx - tw/2; zp_gy = ky + r + 3; zp_drawstr(#knob_v);
 );
 
 function ui_raw_slider(sl_idx, x, y, w, h, min_v, max_v, def_v, label, unit, rr, gg, bb)
-local(val, norm, hover, knob_x, val_x) (
+local(val, norm, hover, knob_x, val_x, now) (
   val = slider(sl_idx);
   hover = zp_mx >= x && zp_mx <= x+w && zp_my >= y && zp_my <= y+h;
   hover ? ui_hover_id = 2000 + sl_idx;
-  hover && mouse_right_click ? (set_ui_slider(sl_idx, def_v); val = def_v;);
-  (hover && mouse_down) || ui_drag_id == (1000 + sl_idx) ? (
-    mouse_down ? (
+  hover && mouse_right_click ? (set_ui_slider(sl_idx, def_v); val = def_v; ui_drag_id = 0;);
+  hover && mouse_click ? (
+    now = time_precise();
+    ui_dbl_id == (1000 + sl_idx) && (now - ui_dbl_t) < 0.35 ? (
+      set_ui_slider(sl_idx, def_v); val = def_v;
+      ui_drag_id = 0; ui_dbl_id = 0;
+    ) : (
       ui_drag_id = 1000 + sl_idx;
-      norm = clamp((zp_mx - (x + 142)) / max(1, w - 242), 0, 1);
+      ui_dbl_id = 1000 + sl_idx; ui_dbl_t = now;
+    );
+  );
+  ui_drag_id == (1000 + sl_idx) ? (
+    mouse_down ? (
+      norm = clamp((zp_mx - (x + 148)) / max(1, w - 252), 0, 1);
       val = min_v + norm * (max_v - min_v);
       set_ui_slider(sl_idx, val);
     ) : (
@@ -965,20 +1035,20 @@ local(val, norm, hover, knob_x, val_x) (
   );
 
   norm = clamp((val - min_v) / max(0.0001, max_v - min_v), 0, 1);
-  knob_x = x + 142 + norm * (w - 242);
-  gfx_r = hover ? 0.12 : 0.10; gfx_g = hover ? 0.13 : 0.11; gfx_b = hover ? 0.17 : 0.14; gfx_a = 1; zp_rect(x, y, w, h);
-  gfx_r = 0.20; gfx_g = 0.21; gfx_b = 0.26; zp_rect(x, y+h-1, w, 1);
+  knob_x = x + 148 + norm * (w - 252);
+  gfx_r = hover ? 0.13 : 0.10; gfx_g = hover ? 0.14 : 0.11; gfx_b = hover ? 0.18 : 0.14; gfx_a = 1; zp_rect(x, y, w, h);
+  gfx_r = 0.22; gfx_g = 0.24; gfx_b = 0.30; zp_rect(x, y+h-1, w, 1);
   gfx_r = rr; gfx_g = gg; gfx_b = bb; gfx_a = 0.95; zp_rect(x, y, 4, h);
   zp_setfont(2);
-  gfx_r = 0.48; gfx_g = 0.50; gfx_b = 0.58; zp_gx = x + 12; zp_gy = y + 7; zp_drawstr("S"); zp_drawnumber(sl_idx, 0);
-  gfx_r = 0.80; gfx_g = 0.82; gfx_b = 0.88; zp_gx = x + 52; zp_gy = y + 7; zp_drawstr(label);
-  gfx_r = 0.08; gfx_g = 0.09; gfx_b = 0.12; zp_rect(x + 142, y + 9, w - 242, 6);
-  gfx_r = rr; gfx_g = gg; gfx_b = bb; gfx_a = 0.95; zp_rect(x + 142, y + 9, knob_x - (x + 142), 6);
-  gfx_r = 0.88; gfx_g = 0.90; gfx_b = 0.94; zp_rect(knob_x - 2, y + 6, 4, 12);
-  val_x = x + w - 88;
-  gfx_r = rr; gfx_g = gg; gfx_b = bb; zp_gx = val_x; zp_gy = y + 7;
+  gfx_r = 0.68; gfx_g = 0.72; gfx_b = 0.80; zp_gx = x + 12; zp_gy = y + 6; zp_drawstr("S"); zp_drawnumber(sl_idx, 0);
+  gfx_r = 0.90; gfx_g = 0.92; gfx_b = 0.96; zp_gx = x + 50; zp_gy = y + 6; zp_drawstr(label);
+  gfx_r = 0.08; gfx_g = 0.09; gfx_b = 0.12; zp_rect(x + 148, y + 10, w - 252, 6);
+  gfx_r = rr; gfx_g = gg; gfx_b = bb; gfx_a = 0.95; zp_rect(x + 148, y + 10, knob_x - (x + 148), 6);
+  gfx_r = 0.94; gfx_g = 0.96; gfx_b = 0.98; zp_rect(knob_x - 2, y + 7, 4, 12);
+  val_x = x + w - 92;
+  gfx_r = min(1, rr * 0.72 + 0.34); gfx_g = min(1, gg * 0.72 + 0.34); gfx_b = min(1, bb * 0.72 + 0.34); zp_gx = val_x; zp_gy = y + 6;
   zp_drawnumber(val, abs(val - floor(val + 0.5)) < 0.05 ? 0 : 1);
-  gfx_r = 0.54; gfx_g = 0.56; gfx_b = 0.62; zp_gx += 4; zp_drawstr(unit);
+  gfx_r = 0.74; gfx_g = 0.78; gfx_b = 0.84; zp_gx += 4; zp_drawstr(unit);
 );
 
 function draw_view_tab(x, y, w, h, label, target)
@@ -1069,56 +1139,60 @@ function draw_band_tile(x, y, w, h, label, actual_db, gain_db, rr, gg, bb, info_
 local(hover, cx, track_y, track_w, half_w, cut_norm, boost_norm, fill_w, status_y, tw, th) (
   hover = zp_mx >= x && zp_mx <= x + w && zp_my >= y && zp_my <= y + h;
   hover ? ui_hover_id = info_id;
-  draw_panel(x, y, w, h, 0.09, 0.09, 0.12);
+  draw_panel(x, y, w, h, 0.095, 0.105, 0.135);
   gfx_r = rr; gfx_g = gg; gfx_b = bb; gfx_a = 0.95; zp_rect(x, y, w, 4);
   zp_setfont(3);
-  gfx_r = 0.72; gfx_g = 0.74; gfx_b = 0.80; gfx_a = 1; zp_gx = x + 10; zp_gy = y + 14; zp_drawstr(label);
+  gfx_r = 0.86; gfx_g = 0.89; gfx_b = 0.94; gfx_a = 1; zp_gx = x + 12; zp_gy = y + 9; zp_drawstr(label);
 
-  status_y = y + 34;
-  zp_setfont(2);
-  abs(gain_db) < 0.7 ? (
-    gfx_r = 0.18; gfx_g = 0.88; gfx_b = 0.48; zp_gx = x + 10; zp_gy = status_y; zp_drawstr("OK");
-  ) : gain_db < 0 ? (
-    gfx_r = 0.95; gfx_g = 0.28; gfx_b = 0.40; zp_gx = x + 10; zp_gy = status_y; zp_drawstr("TOO MUCH");
-  ) : (
-    gfx_r = 0.18; gfx_g = 0.88; gfx_b = 0.48; zp_gx = x + 10; zp_gy = status_y; zp_drawstr("LOW");
-  );
-
-  gfx_r = 0.82; gfx_g = 0.84; gfx_b = 0.90;
+  status_y = y + 29;
+  zp_setfont(5);
+  abs(gain_db) < 0.7 ? (gfx_r = 0.34; gfx_g = 0.90; gfx_b = 0.60;) :
+  gain_db < 0 ? (gfx_r = 0.98; gfx_g = 0.66; gfx_b = 0.28;) :
+                (gfx_r = 0.38; gfx_g = 0.80; gfx_b = 0.98;);
   gain_db >= 0 ? sprintf(#band_corr, "+%.1f dB", gain_db) : sprintf(#band_corr, "%.1f dB", gain_db);
-  (gfx_measurestr(#band_corr, tw, th); tw /= zp_sc; th /= zp_sc);
-  zp_gx = x + w - tw - 10; zp_gy = status_y; zp_drawstr(#band_corr);
+  zp_gx = x + 12; zp_gy = status_y; zp_drawstr(#band_corr);
 
-  track_y = y + 62;
-  track_w = w - 20;
-  cx = x + 10 + track_w * 0.5;
+  zp_setfont(3);
+  abs(gain_db) < 0.7 ? (
+    gfx_r = 0.34; gfx_g = 0.90; gfx_b = 0.60; strcpy(#band_tag, "OK");
+  ) : gain_db < 0 ? (
+    gfx_r = 0.98; gfx_g = 0.66; gfx_b = 0.28; strcpy(#band_tag, "ECCESSO");
+  ) : (
+    gfx_r = 0.38; gfx_g = 0.80; gfx_b = 0.98; strcpy(#band_tag, "CARENZA");
+  );
+  (gfx_measurestr(#band_tag, tw, th); tw /= zp_sc; th /= zp_sc);
+  zp_gx = x + w - tw - 12; zp_gy = status_y + 3; zp_drawstr(#band_tag);
+
+  track_y = y + 60;
+  track_w = w - 24;
+  cx = x + 12 + track_w * 0.5;
   half_w = track_w * 0.5;
-  gfx_r = 0.08; gfx_g = 0.09; gfx_b = 0.12; gfx_a = 1; zp_rect(x + 10, track_y, track_w, 14);
-  gfx_r = 0.24; gfx_g = 0.11; gfx_b = 0.15; gfx_a = 0.55; zp_rect(x + 10, track_y, half_w, 14);
-  gfx_r = 0.08; gfx_g = 0.20; gfx_b = 0.13; gfx_a = 0.55; zp_rect(cx, track_y, half_w, 14);
-  gfx_r = 0.32; gfx_g = 0.33; gfx_b = 0.38; gfx_a = 1; zp_rect(cx - 1, track_y - 3, 2, 20);
+  gfx_r = 0.06; gfx_g = 0.07; gfx_b = 0.10; gfx_a = 1; zp_rect(x + 12, track_y, track_w, 14);
+  gfx_r = 0.26; gfx_g = 0.14; gfx_b = 0.08; gfx_a = 0.55; zp_rect(x + 12, track_y, half_w, 14);
+  gfx_r = 0.08; gfx_g = 0.18; gfx_b = 0.26; gfx_a = 0.55; zp_rect(cx, track_y, half_w, 14);
+  gfx_r = 0.42; gfx_g = 0.46; gfx_b = 0.54; gfx_a = 1; zp_rect(cx - 1, track_y - 3, 2, 20);
 
   gain_db < 0 ? (
     cut_norm = clamp(abs(gain_db) / max(1, slider7), 0, 1);
     fill_w = half_w * cut_norm;
-    gfx_r = 0.95; gfx_g = 0.28; gfx_b = 0.40; gfx_a = 0.95; zp_rect(cx - fill_w, track_y, fill_w, 14);
+    gfx_r = 0.98; gfx_g = 0.60; gfx_b = 0.22; gfx_a = 0.95; zp_rect(cx - fill_w, track_y + 1, fill_w, 12);
   ) : (
     boost_norm = clamp(gain_db / max(0.1, slider8), 0, 1);
     fill_w = half_w * boost_norm;
-    gfx_r = 0.18; gfx_g = 0.88; gfx_b = 0.48; gfx_a = 0.95; zp_rect(cx, track_y, fill_w, 14);
+    gfx_r = 0.34; gfx_g = 0.78; gfx_b = 0.98; gfx_a = 0.95; zp_rect(cx, track_y + 1, fill_w, 12);
   );
 
-  gfx_r = 0.28; gfx_g = 0.29; gfx_b = 0.34; gfx_a = 1;
-  zp_rect(x + 10, track_y, track_w, 1); zp_rect(x + 10, track_y + 13, track_w, 1);
+  gfx_r = 0.34; gfx_g = 0.36; gfx_b = 0.42; gfx_a = 1;
+  zp_rect(x + 12, track_y, track_w, 1); zp_rect(x + 12, track_y + 13, track_w, 1);
   zp_setfont(2);
-  gfx_r = 0.50; gfx_g = 0.52; gfx_b = 0.60;
-  zp_gx = x + 10; zp_gy = y + h - 28; zp_drawstr("CUT");
+  gfx_r = 0.76; gfx_g = 0.80; gfx_b = 0.86;
+  zp_gx = x + 12; zp_gy = y + h - 24; zp_drawstr("TAGLIO");
   (gfx_measurestr("BOOST", tw, th); tw /= zp_sc; th /= zp_sc);
-  zp_gx = x + w - tw - 10; zp_gy = y + h - 28; zp_drawstr("BOOST");
-  gfx_r = 0.62; gfx_g = 0.64; gfx_b = 0.70;
-  sprintf(#band_actual, "actual %.1f", actual_db);
+  zp_gx = x + w - tw - 12; zp_gy = y + h - 24; zp_drawstr("BOOST");
+  gfx_r = 0.82; gfx_g = 0.86; gfx_b = 0.92;
+  sprintf(#band_actual, "liv. %.1f dB", actual_db);
   (gfx_measurestr(#band_actual, tw, th); tw /= zp_sc; th /= zp_sc);
-  zp_gx = x + (w - tw) * 0.5; zp_gy = y + h - 28; zp_drawstr(#band_actual);
+  zp_gx = x + (w - tw) * 0.5; zp_gy = y + h - 24; zp_drawstr(#band_actual);
 );
 
 function draw_footer_bar(footer_y)
@@ -1134,69 +1208,78 @@ local(err1, err2, err3, err4, worst, avg, tip_y, tw, th) (
   bypass ? (
     gfx_r = 0.95; gfx_g = 0.28; gfx_b = 0.40; zp_gx = 24; zp_gy = footer_y + 8; zp_drawstr("BYPASS");
   ) : worst < 1.0 ? (
-    gfx_r = 0.18; gfx_g = 0.88; gfx_b = 0.48; zp_gx = 24; zp_gy = footer_y + 8; zp_drawstr("CURVE FIT OK");
+    gfx_r = 0.24; gfx_g = 0.86; gfx_b = 0.54; zp_gx = 24; zp_gy = footer_y + 8; zp_drawstr("IN CURVA (OK)");
   ) : worst < 3.0 ? (
-    gfx_r = 0.95; gfx_g = 0.62; gfx_b = 0.15; zp_gx = 24; zp_gy = footer_y + 8; zp_drawstr("CURVE WATCH");
+    gfx_r = 0.96; gfx_g = 0.62; gfx_b = 0.18; zp_gx = 24; zp_gy = footer_y + 8; zp_drawstr("ATTENZIONE");
   ) : (
-    gfx_r = 0.95; gfx_g = 0.28; gfx_b = 0.40; zp_gx = 24; zp_gy = footer_y + 8; zp_drawstr("OFF CURVE");
+    gfx_r = 0.95; gfx_g = 0.28; gfx_b = 0.40; zp_gx = 24; zp_gy = footer_y + 8; zp_drawstr("FUORI CURVA");
   );
 
   zp_setfont(2);
-  gfx_r = 0.62; gfx_g = 0.64; gfx_b = 0.70; zp_gx = 170; zp_gy = footer_y + 10;
-  zp_drawstr("Avg dev "); zp_drawnumber(avg, 1); zp_drawstr(" dB   Worst "); zp_drawnumber(worst, 1);
-  zp_drawstr(" dB   Match "); zp_drawnumber(slider23, 0); zp_drawstr("%   Guard "); zp_drawnumber(slider4, 0); zp_drawstr("%   Tol "); zp_drawnumber(slider24, 1); zp_drawstr(" dB");
+  gfx_r = 0.80; gfx_g = 0.84; gfx_b = 0.90; zp_gx = 190; zp_gy = footer_y + 9;
+  zp_drawstr("Scarto medio "); zp_drawnumber(avg, 1); zp_drawstr(" dB   Max "); zp_drawnumber(worst, 1);
+  zp_drawstr(" dB   Statico "); zp_drawnumber(slider23, 0); zp_drawstr("%   Forza "); zp_drawnumber(slider4, 0); zp_drawstr("%   Tol ±"); zp_drawnumber(slider24, 1); zp_drawstr(" dB");
 
-  tip_y = footer_y + 30;
+  tip_y = footer_y + 31;
   gfx_r = 0.06; gfx_g = 0.07; gfx_b = 0.09; gfx_a = 1; zp_rect(0, tip_y - 5, zp_vw, zp_vh - tip_y + 5);
-  gfx_r = 0.20; gfx_g = 0.23; gfx_b = 0.28; gfx_a = 1; zp_rect(0, tip_y - 5, zp_vw, 1);
+  gfx_r = 0.24; gfx_g = 0.28; gfx_b = 0.34; gfx_a = 1; zp_rect(0, tip_y - 5, zp_vw, 1);
   zp_setfont(2);
-  gfx_r = 0.70; gfx_g = 0.74; gfx_b = 0.80; zp_gx = 14; zp_gy = tip_y;
+  gfx_r = 0.84; gfx_g = 0.88; gfx_b = 0.94; zp_gx = 14; zp_gy = tip_y - 1;
 
-  ui_hover_id == 101 ? zp_drawstr("BROWN: vista grafica. La linea cyan e' la forma raggiunta, la rossa e' la correzione dinamica.") :
+  ui_hover_id == 101 ? zp_drawstr("BROWN: vista grafica stile Prism. 0 dB = Target Brown, fascetta verde = ±Tolleranza, oro = Segnale, cyan = EQ attiva.") :
   ui_hover_id == 102 ? zp_drawstr("JSFX: mostra gli slider nativi REAPER sopra la GUI per accessibilita' e automazioni.") :
   ui_hover_id == 201 ? zp_drawstr("MAN: nessun preset attivo. I valori correnti restano liberi.") :
   ui_hover_id == 202 ? zp_drawstr("STD: flat, solo HPF/LPF opzionali. Usa Manual o BAL per la correzione vera.") :
   ui_hover_id == 203 ? zp_drawstr("BAL: controllo VO bilanciato, medie e nasalita' sotto osservazione senza scurire troppo.") :
   ui_hover_id == 204 ? zp_drawstr("DRK: scurisce e contiene presenza/alte dure, mantenendo le medie sotto controllo.") :
   ui_hover_id == 205 ? zp_drawstr("BRT: schiarisce con prudenza e continua a tenere ferme le medie nasali.") :
-  ui_hover_id == 1010 ? zp_drawstr("L/M: crossover tra basse e low-mid. Spostalo per decidere dove finisce il controllo del corpo.") :
-  ui_hover_id == 1011 ? zp_drawstr("MID: crossover centrale. Utile per separare boxiness/nasalita' dalla presenza.") :
-  ui_hover_id == 1012 ? zp_drawstr("M/H: crossover tra presenza e alte. Abbassalo se le alte dure iniziano prima.") :
-  ui_hover_id == 1003 ? zp_drawstr("SLOPE: inclinazione target. Valori piu' alti scuriscono di piu' la curva attesa.") :
-  ui_hover_id == 1004 ? zp_drawstr("AMT: forza della guardia dinamica dopo la tolleranza. Piu' alto = piu' intervento sulle deviazioni vere.") :
-  ui_hover_id == 1005 ? zp_drawstr("ATK: velocita' di entrata della correzione dinamica.") :
-  ui_hover_id == 1006 ? zp_drawstr("REL: velocita' di ritorno. Lento = forma piu' stabile e meno nervosa.") :
-  ui_hover_id == 1007 ? zp_drawstr("CUT: taglio massimo dinamico. Se i meter restano rossi al limite, il materiale e' molto fuori curva.") :
-  ui_hover_id == 1008 ? zp_drawstr("BOOST: boost massimo. Ora il LOW band usa lo stesso cap delle altre bande: utile per recuperare basse mancanti vs copia.") :
-  ui_hover_id == 1009 ? zp_drawstr("LOW PROT: protegge le basse DAL TAGLIO. Alto = meno tagli sulle basse. Non limita il boost.") :
-  ui_hover_id == 1013 ? zp_drawstr("HPF: filtro passa alto finale per broadcast/radio/TV o pulizia sub.") :
-  ui_hover_id == 1015 ? zp_drawstr("LPF: filtro passa basso finale. Non influenza piu' il target della banda alta (fix v0.2).") :
-  ui_hover_id == 1023 ? zp_drawstr("MATCH: pendenza statica verso il BrownSlope. Aggiunge equilibrio di base prima della guardia dinamica.") :
-  ui_hover_id == 1024 ? zp_drawstr("TOL: zona morta in dB. Se la banda resta dentro questa tolleranza, la dinamica non la insegue.") :
-  ui_hover_id == 1025 ? zp_drawstr("BIAS: 0 taglia soltanto, 1 bilanciato, 2 boost gentile. Sceglie quanto recuperare cio' che manca.") :
-  ui_hover_id == 1026 ? zp_drawstr("MID: aumenta il peso di low-mid e mid-high, le zone piu' utili per correzione voce/parlato.") :
-  ui_hover_id == 3001 ? zp_drawstr("LOW tile: centro = OK; rosso sinistra = troppe basse; verde destra = basse carenti.") :
-  ui_hover_id == 3002 ? zp_drawstr("LOW MID tile: rosso = boxiness/corpo in eccesso; verde = zona troppo scavata.") :
-  ui_hover_id == 3003 ? zp_drawstr("MID HIGH tile: rosso = presenza/harsh avanti; verde = parlato arretrato.") :
-  ui_hover_id == 3004 ? zp_drawstr("HIGH tile: rosso = alte/sibilanza eccessive; verde = aria carente.") :
-  ui_hover_id == 4001 ? zp_drawstr("IN: Input Trim in dB. Aggiusta il livello prima della correzione. Click destro = reset a 0.") :
-  ui_hover_id == 4002 ? zp_drawstr("OUT: Output Trim in dB. Aggiusta il livello dopo la correzione. Click destro = reset a 0.") :
-  ui_hover_id == 4003 ? zp_drawstr("W/D: Dry/Wet mix. 100% = solo segnale corretto. Riduci per blend piu' trasparente.") :
-  (ui_hover_id >= 2000 && ui_hover_id < 2100) ? zp_drawstr("Slider JSFX mirror: stesso parametro esposto nella lista nativa REAPER.") :
-  zp_drawstr("Guida: nei tile, centro = vicino alla curva; rosso a sinistra = banda troppo presente; verde a destra = banda carente. SHIFT = precisione, click destro = reset.");
+  ui_hover_id == 1010 ? zp_drawstr("Bassi/M: incrocio tra Bassi e Medio-Bassi. Decidi dove finisce il controllo del corpo.") :
+  ui_hover_id == 1011 ? zp_drawstr("Centro: incrocio centrale tra Medio-Bassi (inscatolamento) e Medio-Alti (presenza).") :
+  ui_hover_id == 1012 ? zp_drawstr("M/Alti: incrocio tra Medio-Alti e Alti. Abbassalo se le sibilanti o le alte dure partono prima.") :
+  ui_hover_id == 1003 ? zp_drawstr("Pendenza: inclinazione della curva Brown target (dB/ottava). Piu' alta = timbro piu' caldo e scuro.") :
+  ui_hover_id == 1004 ? zp_drawstr("Forza: intensita' della guardia dinamica fuori tolleranza. 0% = spenta, 100% = correzione piena.") :
+  ui_hover_id == 1005 ? zp_drawstr("Attacco: velocita' di entrata della correzione dinamica (ms).") :
+  ui_hover_id == 1006 ? zp_drawstr("Rilascio: velocita' di ritorno (ms). Piu' lento = risposta piu' stabile e naturale.") :
+  ui_hover_id == 1007 ? zp_drawstr("Max Taglio: limite massimo di attenuazione dinamica per banda (dB).") :
+  ui_hover_id == 1008 ? zp_drawstr("Max Boost: limite massimo di recupero dinamico per banda (dB), anche sui Bassi.") :
+  ui_hover_id == 1009 ? zp_drawstr("Prot. Bassi: protegge i Bassi dal taglio dinamico. Alto = meno tagli sul corpo; non limita il boost.") :
+  ui_hover_id == 1013 ? zp_drawstr("Passa-Alto (HPF): frequenza di taglio sub prima della rilevazione per evitare che i pop guidino l'EQ.") :
+  ui_hover_id == 1015 ? zp_drawstr("Passa-Basso (LPF): filtro passa-basso finale in uscita (non altera il target della banda alta).") :
+  ui_hover_id == 1023 ? zp_drawstr("Statico: quota di curva Brown fissa applicata prima della guardia dinamica.") :
+  ui_hover_id == 1024 ? zp_drawstr("Toller.: zona morta (±dB, fascetta verde nel grafico). Finche' il segnale sta dentro, la dinamica non interviene.") :
+  ui_hover_id == 1025 ? zp_drawstr("Modo: Solo tagli (solo attenuazione), Bilanciato (tagli + boost moderato), Boost+ (recupero piu' deciso).") :
+  ui_hover_id == 1026 ? zp_drawstr("Focus Medi: aumenta la sensibilita' su Medio-Bassi e Medio-Alti, le zone chiave del parlato.") :
+  ui_hover_id == 3001 ? zp_drawstr("BASSI: centro = in curva; arancio a sinistra = eccesso (taglio); azzurro a destra = carenza (boost).") :
+  ui_hover_id == 3002 ? zp_drawstr("MEDIO-BASSI: arancio = corpo/inscatolamento in eccesso; azzurro = zona scavata.") :
+  ui_hover_id == 3003 ? zp_drawstr("MEDIO-ALTI: arancio = presenza/durezza in avanti; azzurro = parlato arretrato.") :
+  ui_hover_id == 3004 ? zp_drawstr("ALTI: arancio = sibilanti/alte eccessive; azzurro = aria carente.") :
+  ui_hover_id == 4001 ? zp_drawstr("IN: Trim ingresso in dB prima della correzione. Click destro = reset a 0.") :
+  ui_hover_id == 4002 ? zp_drawstr("OUT: Trim uscita in dB dopo la correzione. Click destro = reset a 0.") :
+  ui_hover_id == 4003 ? zp_drawstr("W/D: Mix Dry/Wet. 100% = solo segnale corretto; riduci per un intervento piu' parallelo.") :
+  (ui_hover_id >= 2000 && ui_hover_id < 2100) ? zp_drawstr("Slider JSFX: stesso parametro esposto nella lista nativa REAPER / OSARA.") :
+  zp_drawstr("Legenda: 0 dB = Target Brown, fascia verde = ±Tolleranza, oro = Segnale, ciano = EQ attiva. Doppio clic o clic destro = default, SHIFT = fine.");
 );
 
 // FIX Bug 5: mini-tile interattivi per IN/OUT Trim e Dry/Wet nella BROWN view.
 // Questi parametri prima erano accessibili solo dalla JSFX view.
 function draw_header_mini_tile(x, y, w, h, sl_idx, label, unit, min_v, max_v, def_v, rr, gg, bb, info_id)
-local(val, hover, clicked_l, clicked_r, norm, fill_w, tw, th) (
+local(val, hover, norm, fill_w, tw, th, now) (
   val = slider(sl_idx);
   hover = zp_mx >= x && zp_mx <= x + w && zp_my >= y && zp_my <= y + h;
   hover ? ui_hover_id = info_id;
-  hover && mouse_right_click ? (set_ui_slider(sl_idx, def_v); val = def_v;);
-  (hover && mouse_down) || ui_drag_id == (2000 + sl_idx) ? (
-    mouse_down ? (
+  hover && mouse_right_click ? (set_ui_slider(sl_idx, def_v); val = def_v; ui_drag_id = 0;);
+  hover && mouse_click ? (
+    now = time_precise();
+    ui_dbl_id == (2000 + sl_idx) && (now - ui_dbl_t) < 0.35 ? (
+      set_ui_slider(sl_idx, def_v); val = def_v;
+      ui_drag_id = 0; ui_dbl_id = 0;
+    ) : (
       ui_drag_id = 2000 + sl_idx;
+      ui_dbl_id = 2000 + sl_idx; ui_dbl_t = now;
+    );
+  );
+  ui_drag_id == (2000 + sl_idx) ? (
+    mouse_down ? (
       norm = clamp((zp_mx - (x + 4)) / max(1, w - 8), 0, 1);
       val = min_v + norm * (max_v - min_v);
       set_ui_slider(sl_idx, val);
@@ -1205,37 +1288,41 @@ local(val, hover, clicked_l, clicked_r, norm, fill_w, tw, th) (
     );
   );
   norm = clamp((val - min_v) / max(0.0001, max_v - min_v), 0, 1);
-  draw_panel(x, y, w, h, 0.09, 0.09, 0.12);
+  draw_panel(x, y, w, h, 0.10, 0.11, 0.14);
   gfx_r = rr; gfx_g = gg; gfx_b = bb; gfx_a = 0.95; zp_rect(x, y, w, 3);
-  gfx_r = 0.08; gfx_g = 0.09; gfx_b = 0.12; gfx_a = 1; zp_rect(x + 4, y + h - 10, w - 8, 6);
+  gfx_r = 0.06; gfx_g = 0.07; gfx_b = 0.10; gfx_a = 1; zp_rect(x + 4, y + h - 10, w - 8, 6);
   fill_w = norm * (w - 8);
-  gfx_r = rr * (hover ? 1.0 : 0.75); gfx_g = gg * (hover ? 1.0 : 0.75); gfx_b = bb * (hover ? 1.0 : 0.75); gfx_a = 0.9;
+  gfx_r = rr * (hover ? 1.0 : 0.80); gfx_g = gg * (hover ? 1.0 : 0.80); gfx_b = bb * (hover ? 1.0 : 0.80); gfx_a = 0.95;
   zp_rect(x + 4, y + h - 10, fill_w, 6);
-  zp_setfont(2);
-  gfx_r = 0.52; gfx_g = 0.55; gfx_b = 0.63; gfx_a = 1;
-  zp_gx = x + 6; zp_gy = y + 6; zp_drawstr(label);
   zp_setfont(3);
-  gfx_r = 0.86; gfx_g = 0.88; gfx_b = 0.92;
+  gfx_r = 0.78; gfx_g = 0.82; gfx_b = 0.88; gfx_a = 1;
+  zp_gx = x + 6; zp_gy = y + 6; zp_drawstr(label);
+  gfx_r = 0.94; gfx_g = 0.96; gfx_b = 0.99;
   abs(val - floor(val + 0.5)) < 0.05 ? sprintf(#tile_v, "%.0f%s", val, unit) : sprintf(#tile_v, "%.1f%s", val, unit);
   (gfx_measurestr(#tile_v, tw, th); tw /= zp_sc; th /= zp_sc);
   zp_gx = x + w - tw - 6; zp_gy = y + 6; zp_drawstr(#tile_v);
 );
 
-zp_setfont(1, "Arial", 20, 'b');
-zp_setfont(2, "Arial", 13);
+zp_setfont(1, "Arial", 22, 'b');
+zp_setfont(2, "Arial", 14);
 zp_setfont(3, "Arial", 14, 'b');
-zp_setfont(4, "Arial", 15, 'b');
+zp_setfont(4, "Arial", 16, 'b');
+zp_setfont(5, "Arial", 20, 'b');
 
 gfx_r = 0.06; gfx_g = 0.06; gfx_b = 0.08; gfx_a = 1; zp_rect(0, 0, zp_vw, zp_vh);
 gfx_r = 0.09; gfx_g = 0.10; gfx_b = 0.13; gfx_a = 1; zp_rect(0, 0, zp_vw, 110);
 
 zp_setfont(1);
-gfx_r = 0.86; gfx_g = 0.88; gfx_b = 0.92; gfx_a = 1;
-zp_gx = 30; zp_gy = 20; zp_drawstr("ZP BrownSlope Dynamic Guard Assist");
+gfx_r = 0.94; gfx_g = 0.96; gfx_b = 0.98; gfx_a = 1;
+zp_gx = 30; zp_gy = 16; zp_drawstr("ZP BrownSlope Dynamic Guard");
+gfx_r = 0.14; gfx_g = 0.16; gfx_b = 0.20; gfx_a = 1; zp_rect(368, 18, 42, 22);
+gfx_r = 0.30; gfx_g = 0.84; gfx_b = 0.56; gfx_a = 0.85; zp_rect(368, 18, 42, 1); zp_rect(368, 39, 42, 1); zp_rect(368, 18, 1, 22); zp_rect(409, 18, 1, 22);
+zp_setfont(3); gfx_r = 0.40; gfx_g = 0.92; gfx_b = 0.64; zp_gx = 375; zp_gy = 21; zp_drawstr("v0.6");
 zp_setfont(2);
-gfx_r = 0.56; gfx_g = 0.59; gfx_b = 0.66; zp_gx = 30; zp_gy = 50;
-zp_drawstr("Brown target  |  static match  |  dynamic correction assist");
-zp_gx = 30; zp_gy = 78; zp_drawstr("Preset");
+gfx_r = 0.74; gfx_g = 0.78; gfx_b = 0.86; zp_gx = 30; zp_gy = 47;
+zp_drawstr("Guardia dinamica attiva 4 bande verso curva Brown · latocardioide.it · dubbertools.com");
+zp_setfont(3);
+gfx_r = 0.78; gfx_g = 0.82; gfx_b = 0.88; zp_gx = 30; zp_gy = 77; zp_drawstr("Preset:");
 
 draw_preset_button(92, 72, 66, 26, "MAN", 0, 0.48, 0.50, 0.58);
 draw_preset_button(166, 72, 70, 26, "STD", 1, 0.14, 0.72, 0.83);
@@ -1247,7 +1334,6 @@ draw_view_tab(520, 22, 100, 30, "BROWN", 0);
 draw_view_tab(628, 22, 100, 30, "JSFX", 1);
 
 // FIX Bug 5: tile IN/OUT/W/D visibili nella view BROWN header destra.
-// Prima erano solo nella JSFX view. Ora accessibili sempre.
 floor(slider(21)) == 0 ? (
   draw_header_mini_tile(zp_vw - 320, 10, 92, 42, 2,  "IN",  "dB", -24, 24,    0,  0.60, 0.62, 0.70, 4001);
   draw_header_mini_tile(zp_vw - 218, 10, 92, 42, 17, "OUT", "dB", -12, 12,    0,  0.60, 0.62, 0.70, 4002);
@@ -1256,7 +1342,7 @@ floor(slider(21)) == 0 ? (
 
 zp_setfont(4);
 gfx_r = 0.14; gfx_g = 0.72; gfx_b = 0.83; gfx_a = 1;
-zp_gx = zp_vw - 320; zp_gy = 62; zp_drawstr("SLOPE ");
+zp_gx = zp_vw - 320; zp_gy = 62; zp_drawstr("PENDENZA ");
 zp_drawnumber(slider3, 1); zp_drawstr(" dB/oct");
 gfx_r = 0.95; gfx_g = 0.62; gfx_b = 0.15; zp_gx = zp_vw - 320; zp_gy = 84;
 zp_drawstr("HPF "); slider14 == 0 ? zp_drawstr("OFF") : zp_drawnumber(slider13, 0);
@@ -1264,123 +1350,165 @@ zp_drawstr("  LPF "); slider16 == 0 ? zp_drawstr("OFF") : zp_drawnumber(slider15
 
 floor(slider(21)) == 0 ? (
   kgap = (zp_vw - 80) / 8; kx0 = 40 + kgap * 0.5;
-  knob_y = 142;
-  ui_knob(10, kx0 + kgap*0, knob_y, 15, 40, 400, 120, "L/M", "Hz", 0.72, 0.46, 0.15);
-  ui_knob(11, kx0 + kgap*1, knob_y, 15, 150, 3000, 650, "MID", "Hz", 0.72, 0.46, 0.15);
-  ui_knob(12, kx0 + kgap*2, knob_y, 15, 1000, 10000, 3600, "M/H", "Hz", 0.72, 0.46, 0.15);
-  ui_knob(3,  kx0 + kgap*3, knob_y, 15, -3, 8, 1.0, "SLOPE", "", 0.14, 0.72, 0.83);
-  ui_knob(23, kx0 + kgap*4, knob_y, 15, 0, 100, 0, "MATCH", "%", 0.14, 0.72, 0.83);
-  ui_knob(4,  kx0 + kgap*5, knob_y, 15, 0, 150, 60, "AMT", "%", 0.14, 0.72, 0.83);
-  ui_knob(24, kx0 + kgap*6, knob_y, 15, 0, 4, 0.8, "TOL", "dB", 0.95, 0.62, 0.15);
-  ui_knob(25, kx0 + kgap*7, knob_y, 15, 0, 2, 1, "BIAS", "", 0.72, 0.55, 1.00);
+  // 4 gruppi espliciti con intestazione chiara allineati al grafico (x = 40..1085)
+  draw_group_box(40,                 114, kgap * 3 - 5, 88, "TAGLI BANDE (CROSSOVER)",     0.85, 0.56, 0.22);
+  draw_group_box(40 + kgap * 3 + 5,  114, kgap * 5 - 5, 88, "CURVA TARGET E INTERVENTO",   0.18, 0.76, 0.88);
+  draw_group_box(40,                 208, kgap * 4 - 5, 88, "DINAMICA E LIMITI",           0.95, 0.44, 0.38);
+  draw_group_box(40 + kgap * 4 + 5,  208, kgap * 4 - 5, 88, "PROTEZIONE E FILTRI FINALI",  0.30, 0.86, 0.58);
 
-  knob_y = 210;
-  ui_knob(5,  kx0 + kgap*0, knob_y, 15, 20, 2000, 200, "ATK", "ms", 0.18, 0.52, 0.93);
-  ui_knob(6,  kx0 + kgap*1, knob_y, 15, 100, 6000, 1400, "REL", "ms", 0.18, 0.52, 0.93);
-  ui_knob(7,  kx0 + kgap*2, knob_y, 15, 0, 18, 6, "CUT", "dB", 0.95, 0.28, 0.40);
-  ui_knob(8,  kx0 + kgap*3, knob_y, 15, 0, 6, 1.5, "BOOST", "dB", 0.18, 0.88, 0.48);
-  ui_knob(26, kx0 + kgap*4, knob_y, 15, 0, 100, 35, "MID", "%", 0.72, 0.55, 1.00);
-  ui_knob(9,  kx0 + kgap*5, knob_y, 15, 0, 100, 70, "LOW", "%", 0.18, 0.88, 0.48);
-  ui_knob(13, kx0 + kgap*6, knob_y, 15, 20, 160, 70, "HPF", "Hz", 0.95, 0.62, 0.15);
-  ui_knob(15, kx0 + kgap*7, knob_y, 15, 9000, 22000, 16000, "LPF", "Hz", 0.95, 0.62, 0.15);
+  knob_y = 166;
+  ui_knob(10, kx0 + kgap*0, knob_y, 13, 40, 400, 120, "Bassi/M", "Hz", 0.85, 0.56, 0.22);
+  ui_knob(11, kx0 + kgap*1, knob_y, 13, 150, 3000, 650, "Centro", "Hz", 0.85, 0.56, 0.22);
+  ui_knob(12, kx0 + kgap*2, knob_y, 13, 1000, 10000, 3600, "M/Alti", "Hz", 0.85, 0.56, 0.22);
+  ui_knob(3,  kx0 + kgap*3, knob_y, 13, -3, 8, 1.0, "Pendenza", "dB", 0.18, 0.76, 0.88);
+  ui_knob(23, kx0 + kgap*4, knob_y, 13, 0, 100, 0, "Statico", "%", 0.18, 0.76, 0.88);
+  ui_knob(4,  kx0 + kgap*5, knob_y, 13, 0, 150, 60, "Forza", "%", 0.18, 0.76, 0.88);
+  ui_knob(24, kx0 + kgap*6, knob_y, 13, 0, 4, 0.8, "Toller.", "dB", 0.95, 0.68, 0.22);
+  ui_knob(25, kx0 + kgap*7, knob_y, 13, 0, 2, 1, "Modo", "", 0.76, 0.60, 1.00);
+
+  knob_y = 260;
+  ui_knob(5,  kx0 + kgap*0, knob_y, 13, 20, 2000, 200, "Attacco", "ms", 0.28, 0.62, 0.96);
+  ui_knob(6,  kx0 + kgap*1, knob_y, 13, 100, 6000, 1400, "Rilascio", "ms", 0.28, 0.62, 0.96);
+  ui_knob(7,  kx0 + kgap*2, knob_y, 13, 0, 18, 6, "Max Taglio", "dB", 0.96, 0.40, 0.42);
+  ui_knob(8,  kx0 + kgap*3, knob_y, 13, 0, 6, 1.5, "Max Boost", "dB", 0.30, 0.88, 0.58);
+  ui_knob(26, kx0 + kgap*4, knob_y, 13, 0, 100, 35, "Focus Medi", "%", 0.76, 0.60, 1.00);
+  ui_knob(9,  kx0 + kgap*5, knob_y, 13, 0, 100, 70, "Prot. Bassi", "%", 0.30, 0.88, 0.58);
+  ui_knob(13, kx0 + kgap*6, knob_y, 13, 20, 160, 70, "Passa-Alto", "Hz", 0.96, 0.68, 0.22);
+  ui_knob(15, kx0 + kgap*7, knob_y, 13, 9000, 22000, 16000, "Passa-Basso", "Hz", 0.96, 0.68, 0.22);
 );
 
 graph_x = 40;
-graph_y = 252;
+graph_y = 304;
 stereo_x = zp_vw - 360;
 stereo_w = 320;
 graph_w = stereo_x - graph_x - 20;
-graph_h = 288;
-graph_top_db = 0;
-graph_bot_db = -140;
+graph_h = 284;
+graph_top_db = 12;
+graph_bot_db = -12;
 
-// FIX Bug 6: grafico e tile renderizzati SOLO nella BROWN view.
-// Nella JSFX view venivano disegnati comunque e poi coperti dall'overlay,
-// sprecando tempo CPU per ogni frame.
+// Grafico stile ZP BrownSlope Prism: centrato su 0 dB (Target Brown), corridoio verde ±TOL,
+// riempimento differenziale +Eccesso/-Carenza e 2 tracce chiare (Segnale in oro + EQ attiva in cyan).
 floor(slider(21)) == 0 ? (
 
-  draw_panel(graph_x, graph_y, graph_w, graph_h, 0.08, 0.08, 0.11);
-  draw_title_strip(graph_x, graph_y, graph_w, "LIVE TONAL SHAPE", 0.14, 0.72, 0.83);
+  draw_panel(graph_x, graph_y, graph_w, graph_h, 0.075, 0.082, 0.105);
+  draw_title_strip(graph_x, graph_y, graph_w, "SCARTO VS TARGET BROWN (±12 dB)", 0.24, 0.84, 0.56);
 
   fit_worst = max(max(abs(slider45), abs(slider46)), max(abs(slider47), abs(slider48)));
   zp_setfont(3);
   fit_worst < 1.0 ? (
-    gfx_r = 0.18; gfx_g = 0.88; gfx_b = 0.48; zp_gx = graph_x + graph_w - 190; zp_gy = graph_y + 13; zp_drawstr("CURVE FIT OK");
+    gfx_r = 0.24; gfx_g = 0.86; gfx_b = 0.54; zp_gx = graph_x + graph_w - 196; zp_gy = graph_y + 12; zp_drawstr("IN CURVA (OK)");
   ) : fit_worst < 3.0 ? (
-    gfx_r = 0.95; gfx_g = 0.62; gfx_b = 0.15; zp_gx = graph_x + graph_w - 190; zp_gy = graph_y + 13; zp_drawstr("CURVE WATCH");
+    gfx_r = 0.96; gfx_g = 0.62; gfx_b = 0.18; zp_gx = graph_x + graph_w - 196; zp_gy = graph_y + 12; zp_drawstr("ATTENZIONE");
   ) : (
-    gfx_r = 0.95; gfx_g = 0.28; gfx_b = 0.40; zp_gx = graph_x + graph_w - 190; zp_gy = graph_y + 13; zp_drawstr("OFF CURVE");
+    gfx_r = 0.95; gfx_g = 0.28; gfx_b = 0.40; zp_gx = graph_x + graph_w - 196; zp_gy = graph_y + 12; zp_drawstr("FUORI CURVA");
   );
   zp_setfont(2);
-  gfx_r = 0.58; gfx_g = 0.60; gfx_b = 0.68; zp_gx = graph_x + graph_w - 190; zp_gy = graph_y + 32;
-  zp_drawstr("max deviation "); zp_drawnumber(fit_worst, 1); zp_drawstr(" dB");
+  gfx_r = 0.78; gfx_g = 0.82; gfx_b = 0.88; zp_gx = graph_x + graph_w - 196; zp_gy = graph_y + 30;
+  zp_drawstr("max interv. "); zp_drawnumber(fit_worst, 1); zp_drawstr(" dB");
 
-  gfx_r = 0.34; gfx_g = 0.34; gfx_b = 0.36; gfx_a = 0.55;
-  db_line = 0;
-  loop(8,
+  // Area plot interna pulita
+  g_top_pad = 48; g_bot_pad = 30;
+  plot_y0 = graph_y + g_top_pad;
+  plot_y1 = graph_y + graph_h - g_bot_pad;
+  // Ricalibra gy() tramite graph_y/graph_h temporanei sull'area interna del plot
+  _gy_save = graph_y; _gh_save = graph_h;
+  graph_y = plot_y0; graph_h = plot_y1 - plot_y0;
+
+  // Sfondo alternato sulle 4 bande reali definite dai crossover
+  zx_lm = gx(slider10); zx_mid = gx(slider11); zx_mh = gx(slider12);
+  gfx_r = 0.92; gfx_g = 0.95; gfx_b = 1.0; gfx_a = 0.025;
+  zp_rect(zx_lm, graph_y, zx_mid - zx_lm, graph_h);
+  zp_rect(zx_mh, graph_y, graph_x + graph_w - zx_mh, graph_h);
+
+  // Griglia orizzontale (+12 .. -12 dB, step 3 dB)
+  zp_setfont(2);
+  db_line = 12;
+  loop(9,
     y = gy(db_line);
+    db_line == 0 ? (gfx_r = 0.34; gfx_g = 0.42; gfx_b = 0.48; gfx_a = 0.90;)
+                 : (gfx_r = 0.24; gfx_g = 0.27; gfx_b = 0.34; gfx_a = 0.55;);
     zp_line(graph_x, y, graph_x + graph_w, y, 0);
-    zp_gx = 8; zp_gy = y - 6; zp_drawnumber(db_line, 0);
-    db_line -= 20;
-  );
-
-  gfx_r = 0.30; gfx_g = 0.30; gfx_b = 0.34; gfx_a = 0.7;
-  zp_line(gx(20), graph_y, gx(20), graph_y + graph_h, 0);
-  zp_line(gx(100), graph_y, gx(100), graph_y + graph_h, 0);
-  zp_line(gx(1000), graph_y, gx(1000), graph_y + graph_h, 0);
-  zp_line(gx(10000), graph_y, gx(10000), graph_y + graph_h, 0);
-  zp_line(gx(20000), graph_y, gx(20000), graph_y + graph_h, 0);
-
-  bins = max(80, min(220, graph_w / 4));
-  log_min = log(20); log_max = log(20000);
-  prev_x = -1; prev_y = -1; i = 0;
-  loop(bins,
-    frac = i / max(1, bins - 1);
-    freq = exp(log_min + (log_max - log_min) * frac);
-    x = graph_x + frac * graph_w;
-    y = gy(brown_display_db(freq));
-    col_w = max(2, graph_w / bins + 1);
-    gfx_r = 0.70; gfx_g = 0.46; gfx_b = 0.22; gfx_a = 0.16;
-    zp_rect(x, y, col_w, graph_y + graph_h - y);
-    gfx_r = 0.95; gfx_g = 0.70; gfx_b = 0.38; gfx_a = 0.10;
-    zp_rect(x, max(graph_y, y - 10), col_w, graph_y + graph_h - max(graph_y, y - 10));
-    prev_x >= 0 ? (
-      gfx_r = 0.98; gfx_g = 0.72; gfx_b = 0.42; gfx_a = 0.90;
-      zp_line(prev_x, prev_y, x, y, 1);
+    db_line % 6 == 0 ? (
+      gfx_r = 0.78; gfx_g = 0.82; gfx_b = 0.90; gfx_a = 0.96;
+      db_line > 0 ? sprintf(#_gdbl, "+%d", db_line) : sprintf(#_gdbl, "%d", db_line);
+      zp_gx = 8; zp_gy = y - 7; zp_drawstr(#_gdbl);
     );
-    prev_x = x; prev_y = y;
-    i += 1;
+    db_line -= 3;
   );
 
-  gfx_r = 0.88; gfx_g = 0.90; gfx_b = 0.88; gfx_a = 0.78;
-  zp_line(graph_x, gy(-50), graph_x + graph_w, gy(-50), 1);
+  // Griglia frequenze + separatori tratteggiati sui crossover reali
+  gfx_r = 0.24; gfx_g = 0.27; gfx_b = 0.34; gfx_a = 0.50;
+  zp_line(gx(50), graph_y, gx(50), graph_y + graph_h, 0);
+  zp_line(gx(100), graph_y, gx(100), graph_y + graph_h, 0);
+  zp_line(gx(500), graph_y, gx(500), graph_y + graph_h, 0);
+  zp_line(gx(1000), graph_y, gx(1000), graph_y + graph_h, 0);
+  zp_line(gx(5000), graph_y, gx(5000), graph_y + graph_h, 0);
+  zp_line(gx(10000), graph_y, gx(10000), graph_y + graph_h, 0);
 
-  a_disp1 = -50 + (d_actual1 - d_t1);
-  a_disp2 = -50 + (d_actual2 - d_t2);
-  a_disp3 = -50 + (d_actual3 - d_t3);
-  a_disp4 = -50 + (d_actual4 - d_t4);
+  gfx_r = 0.48; gfx_g = 0.56; gfx_b = 0.66; gfx_a = 0.65;
+  draw_dashed_vline(zx_lm, graph_y, graph_y + graph_h);
+  draw_dashed_vline(zx_mid, graph_y, graph_y + graph_h);
+  draw_dashed_vline(zx_mh, graph_y, graph_y + graph_h);
 
-  gfx_r = 0.14; gfx_g = 0.72; gfx_b = 0.83; gfx_a = 1;
-  slider19 == 0 || slider19 == 2 ? draw_curve(a_disp1, a_disp2, a_disp3, a_disp4);
+  // Etichette di zona in cima al plot
+  zp_setfont(3); gfx_r = 0.80; gfx_g = 0.85; gfx_b = 0.92; gfx_a = 0.96;
+  (gfx_measurestr("BASSI", _zw, _zh); _zw /= zp_sc); zp_gx = (graph_x + zx_lm - _zw) * 0.5; zp_gy = graph_y + 3; zp_drawstr("BASSI");
+  (gfx_measurestr("MEDIO-BASSI", _zw, _zh); _zw /= zp_sc); zp_gx = (zx_lm + zx_mid - _zw) * 0.5; zp_gy = graph_y + 3; zp_drawstr("MEDIO-BASSI");
+  (gfx_measurestr("MEDIO-ALTI", _zw, _zh); _zw /= zp_sc); zp_gx = (zx_mid + zx_mh - _zw) * 0.5; zp_gy = graph_y + 3; zp_drawstr("MEDIO-ALTI");
+  (gfx_measurestr("ALTI", _zw, _zh); _zw /= zp_sc); zp_gx = (zx_mh + graph_x + graph_w - _zw) * 0.5; zp_gy = graph_y + 3; zp_drawstr("ALTI");
 
-  gfx_r = 0.95; gfx_g = 0.28; gfx_b = 0.40; gfx_a = 1;
-  slider19 == 1 || slider19 == 2 ? draw_curve(-50 + d_corr1 * 2, -50 + d_corr2 * 2, -50 + d_corr3 * 2, -50 + d_corr4 * 2);
+  // Corridoio verde ±Tolleranza (zona morta OK attorno al Target Brown 0 dB)
+  tol_v = max(0.3, slider24);
+  yt_hi = gy(tol_v); yt_lo = gy(-tol_v);
+  gfx_r = 0.24; gfx_g = 0.84; gfx_b = 0.54; gfx_a = 0.13;
+  zp_rect(graph_x, yt_hi, graph_w, yt_lo - yt_hi);
+  gfx_r = 0.24; gfx_g = 0.84; gfx_b = 0.54; gfx_a = 0.38;
+  zp_line(graph_x, yt_hi, graph_x + graph_w, yt_hi, 1);
+  zp_line(graph_x, yt_lo, graph_x + graph_w, yt_lo, 1);
+  // Linea centrale 0 dB = Target Brown (discreta sullo sfondo)
+  gfx_r = 0.30; gfx_g = 0.86; gfx_b = 0.58; gfx_a = 0.62;
+  zp_line(graph_x, gy(0), graph_x + graph_w, gy(0), 1);
 
-  zp_setfont(2);
-  gfx_r = 0.72; gfx_g = 0.74; gfx_b = 0.80; gfx_a = 1;
-  zp_gx = graph_x + 14; zp_gy = graph_y + graph_h - 24;
-  zp_drawstr("Brown field ");
-  gfx_r = 0.72; gfx_g = 0.46; gfx_b = 0.15; zp_drawstr("- target  ");
-  gfx_r = 0.14; gfx_g = 0.72; gfx_b = 0.83; zp_drawstr("Actual ");
-  gfx_r = 0.95; gfx_g = 0.28; gfx_b = 0.40; zp_drawstr("- correction");
+  // Scarto reale del segnale rispetto al Target Brown (in dB, centrato su 0)
+  a_disp1 = clamp(d_actual1 - d_t1, -12, 12);
+  a_disp2 = clamp(d_actual2 - d_t2, -12, 12);
+  a_disp3 = clamp(d_actual3 - d_t3, -12, 12);
+  a_disp4 = clamp(d_actual4 - d_t4, -12, 12);
+
+  // 1) Curva correzione EQ attiva (cyan, scala reale 1:1 in dB) dietro al segnale
+  slider19 == 1 || slider19 == 2 ? (
+    draw_smooth_4band(clamp(d_corr1, -12, 12), clamp(d_corr2, -12, 12), clamp(d_corr3, -12, 12), clamp(d_corr4, -12, 12), 2, 0.24, 0.82, 0.96, 0.86, 1);
+  );
+
+  // 2) Curva Segnale vs Target Brown (oro-ambra brillante in primo piano + riempimento differenziale +Eccesso/-Carenza)
+  slider19 == 0 || slider19 == 2 ? (
+    draw_smooth_4band(a_disp1, a_disp2, a_disp3, a_disp4, 1, 1.00, 0.82, 0.38, 0.98, 2);
+    // Pallini sui 4 centri banda
+    gfx_r = 1.00; gfx_g = 0.86; gfx_b = 0.44; gfx_a = 0.98;
+    zp_circle(gx(fc1), gy(a_disp1), 3.5, 1, 1);
+    zp_circle(gx(fc2), gy(a_disp2), 3.5, 1, 1);
+    zp_circle(gx(fc3), gy(a_disp3), 3.5, 1, 1);
+    zp_circle(gx(fc4), gy(a_disp4), 3.5, 1, 1);
+  );
+
+  // Ripristina coordinate contenitore per legenda in basso
+  graph_y = _gy_save; graph_h = _gh_save;
+
+  zp_setfont(3);
+  gfx_r = 0.36; gfx_g = 0.90; gfx_b = 0.62; gfx_a = 1;
+  zp_gx = graph_x + 14; zp_gy = graph_y + graph_h - 23; zp_drawstr("■ Target Brown (±Tol)");
+  gfx_r = 1.00; gfx_g = 0.84; gfx_b = 0.42; zp_gx += 16; zp_drawstr("● Segnale");
+  gfx_r = 0.30; gfx_g = 0.86; gfx_b = 0.98; zp_gx += 16; zp_drawstr("— EQ attiva");
+  gfx_r = 0.98; gfx_g = 0.62; gfx_b = 0.24; zp_gx += 16; zp_drawstr("+Eccesso");
+  gfx_r = 0.34; gfx_g = 0.78; gfx_b = 0.98; zp_gx += 12; zp_drawstr("-Carenza");
 
   draw_stereo_ms_panel(stereo_x, graph_y, stereo_w, graph_h);
 
-  tile_y = 565; tile_w = (zp_vw - 80 - 42) / 4; tile_h = 140;
-  draw_band_tile(40, tile_y, tile_w, tile_h, "LOW", slider41, slider45, 0.14, 0.72, 0.83, 3001);
-  draw_band_tile(40 + tile_w + 14, tile_y, tile_w, tile_h, "LOW MID", slider42, slider46, 0.18, 0.52, 0.93, 3002);
-  draw_band_tile(40 + (tile_w + 14) * 2, tile_y, tile_w, tile_h, "MID HIGH", slider43, slider47, 0.14, 0.72, 0.83, 3003);
-  draw_band_tile(40 + (tile_w + 14) * 3, tile_y, tile_w, tile_h, "HIGH", slider44, slider48, 0.95, 0.62, 0.15, 3004);
+  tile_y = 596; tile_w = (zp_vw - 80 - 42) / 4; tile_h = 112;
+  draw_band_tile(40, tile_y, tile_w, tile_h, "BASSI", slider41, slider45, 0.14, 0.72, 0.83, 3001);
+  draw_band_tile(40 + tile_w + 14, tile_y, tile_w, tile_h, "MEDIO-BASSI", slider42, slider46, 0.18, 0.52, 0.93, 3002);
+  draw_band_tile(40 + (tile_w + 14) * 2, tile_y, tile_w, tile_h, "MEDIO-ALTI", slider43, slider47, 0.14, 0.72, 0.83, 3003);
+  draw_band_tile(40 + (tile_w + 14) * 3, tile_y, tile_w, tile_h, "ALTI", slider44, slider48, 0.95, 0.62, 0.15, 3004);
 
 ); // fine blocco BROWN view
 

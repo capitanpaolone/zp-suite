@@ -4,6 +4,10 @@
 -- in inglese, senza toccare il REAPER vero. Non sostituisce la prova in REAPER: i valori finti
 -- possono dare falsi allarmi (da leggere a mano).
 -- Uso, dalla radice del repo:  lua gobbo_ricerca_battuta/test/fumo_finestre.lua it|en script.lua [giri]
+-- Con ZP_FUMO_SCHEDE=1 ci sono due progetti aperti e a meta' dei giri la scheda attiva cambia:
+-- prova il codice che segue il cambio di progetto. Controlla anche che, dopo il cambio, nessun
+-- dato scritto per la prima volta nel progetto nuovo arrivi da un valore letto nel progetto vecchio
+-- (si segna "A:" ogni valore del primo progetto).
 
 local lang, script, frames = arg[1] or "it", arg[2], tonumber(arg[3]) or 40
 assert(script, "uso: fumo_finestre.lua it|en percorso_script.lua [giri]")
@@ -12,6 +16,19 @@ os.execute("mkdir -p '" .. tmp .. "'")
 
 local ext = { ["ZP_STUDIO_SUITE/lingua"] = lang, ["ZP_STUDIO_SUITE/benvenuto_visto"] = "1" }
 local deferred, frame = nil, 0
+
+-- Due progetti finti (modo ZP_FUMO_SCHEDE=1). Fuori da quel modo EnumProjects resta nil come prima.
+local SCHEDE = os.getenv("ZP_FUMO_SCHEDE") == "1"
+local PROJ_A, PROJ_B = { nome = "A" }, { nome = "B" }
+local proj_ext = { [PROJ_A] = {}, [PROJ_B] = {} }
+-- la scheda cambia fra un giro e l'altro (come in REAPER), mai a meta' di un giro
+local cycle = 0
+local function active_proj() return (cycle > frames / 2) and PROJ_B or PROJ_A end
+local function which_proj(p)
+  if p == nil or p == 0 then return active_proj() end
+  return proj_ext[p] and p or nil
+end
+local trapelati = {}
 
 local R = {
   GetResourcePath = function() return tmp end,
@@ -22,8 +39,25 @@ local R = {
   HasExtState = function(s, k) return ext[s .. "/" .. k] ~= nil end,
   SetExtState = function(s, k, v) ext[s .. "/" .. k] = tostring(v) end,
   DeleteExtState = function(s, k) ext[s .. "/" .. k] = nil end,
-  GetProjExtState = function() return 0, "" end,
-  SetProjExtState = function() return 0 end,
+  GetProjExtState = function(p, s, k)
+    if not SCHEDE then return 0, "" end
+    local pr = which_proj(p); if not pr then return 0, "" end
+    local key = tostring(s) .. "/" .. tostring(k)
+    -- il progetto A contiene gia' dei valori (marcati "A:"), il B parte vuoto
+    if pr == PROJ_A and proj_ext[pr][key] == nil then return 1, "A:" .. key end
+    local v = proj_ext[pr][key]
+    return v and 1 or 0, v or ""
+  end,
+  SetProjExtState = function(p, s, k, v)
+    if not SCHEDE then return 0 end
+    local pr = which_proj(p); if not pr then return 0 end
+    v = tostring(v or "")
+    if pr == PROJ_B and v:find("A:", 1, true) then
+      trapelati[#trapelati + 1] = string.format("%s/%s = %s", tostring(s), tostring(k), v:sub(1, 60))
+    end
+    proj_ext[pr][tostring(s) .. "/" .. tostring(k)] = v
+    return 1
+  end,
   defer = function(f) deferred = f end,
   atexit = function() end,
   time_precise = function() return os.clock() + frame * 0.05 end,
@@ -35,7 +69,14 @@ local R = {
   GetSet_LoopTimeRange2 = function() return 0, 0 end,
   GetProjectName = function() return "" end,
   GetProjectPath = function() return tmp end,
-  EnumProjects = function() return nil, "" end,
+  EnumProjects = function(i)
+    if not SCHEDE then return nil, "" end
+    if i == -1 or i == 0 then return active_proj(), tmp .. "/progetto_" .. active_proj().nome .. ".rpp" end
+    if i == 1 then return (active_proj() == PROJ_A) and PROJ_B or PROJ_A, "" end
+    return nil, ""
+  end,
+  ValidatePtr2 = function(_, p) return p == PROJ_A or p == PROJ_B end,
+  ValidatePtr = function(p) return p == PROJ_A or p == PROJ_B end,
   GetSetProjectInfo_String = function() return false, "" end,
   GetTrackName = function() return true, "Traccia" end,
   GetSetMediaTrackInfo_String = function() return false, "" end,
@@ -118,10 +159,15 @@ while ok and deferred and n < frames do
   local f = deferred
   deferred = nil
   n = n + 1
+  cycle = n
   ok, err = xpcall(f, debug.traceback)
 end
+if ok and #trapelati > 0 then
+  ok = false
+  err = "dopo il cambio di scheda, dati del progetto di prima scritti nel progetto nuovo:\n  " .. table.concat(trapelati, "\n  ")
+end
 if ok then
-  print(string.format("OK    %-3s %s (%d giri)", lang, script, n))
+  print(string.format("OK    %-3s %s (%d giri%s)", lang, script, n, SCHEDE and ", cambio scheda" or ""))
 else
   print(string.format("ERR   %-3s %s al giro %d\n%s", lang, script, n, tostring(err):gsub("\n", "\n      ")))
   os.exit(1)

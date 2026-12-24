@@ -30,10 +30,17 @@ local FOOTER_H = math.floor(52 * UI_SCALE + 0.5)
 local PLAY_PREROLL = 0.10
 local ACTION_RENDER_PROJECT = 40015
 
-reaper.atexit(function()
-  reaper.SetProjExtState(0, EXT_SECTION, "render_selected_regions", "")
-  reaper.SetProjExtState(0, EXT_SECTION, "render_selected_count", "0")
-end)
+-- Progetto in cui il Viewer ha scritto la selezione per il render: si svuota li', non nella scheda attiva.
+local viewer_proj = reaper.EnumProjects(-1)
+local function clear_render_selection_in(proj)
+  if not proj or (reaper.ValidatePtr2 and not reaper.ValidatePtr2(0, proj, "ReaProject*")) then return end
+  local _, cur = reaper.GetProjExtState(proj, EXT_SECTION, "render_selected_regions")
+  if cur == "" then return end   -- gia' vuota: non segnare il progetto come modificato
+  reaper.SetProjExtState(proj, EXT_SECTION, "render_selected_regions", "")
+  reaper.SetProjExtState(proj, EXT_SECTION, "render_selected_count", "0")
+end
+
+reaper.atexit(function() clear_render_selection_in(viewer_proj) end)
 
 local function script_dir()
   local source = debug.getinfo(1, "S").source:sub(2)
@@ -1107,6 +1114,17 @@ local function draw_project_window()
   local function loop()
     local ch = gfx.getchar()
     if ch < 0 then gfx.quit() return end
+    -- Cambio di scheda progetto: rinomina in corso, selezione e riga scelta sono del progetto di prima.
+    local cur_proj = reaper.EnumProjects(-1)
+    if cur_proj and cur_proj ~= viewer_proj then
+      cancel_edit()
+      clear_render_selection_in(viewer_proj)
+      viewer_proj = cur_proj
+      render_selected, render_anchor, native_render_selection = {}, nil, false
+      selected, scroll, h_scroll = 1, 0, 0
+      play_until = nil
+      refresh(true)
+    end
     local current_dock = gfx.dock and gfx.dock(-1) or dock_state
     zp_docked = (current_dock & 1) == 1
     if current_dock ~= dock_state then

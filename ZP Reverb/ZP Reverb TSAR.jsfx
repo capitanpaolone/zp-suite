@@ -1,0 +1,785 @@
+// @description ZP Reverb TSAR (riverbero algoritmico ispirato al Softube TSAR-1R)
+// @version 1.1.0
+// @author ZP Suite by Paolo Balestri
+// @license GPL-3.0-or-later
+// @about
+//   ### ZP Reverb TSAR
+//   Riverbero algoritmico ZP ispirato al Softube TSAR-1R: stessi 5 controlli, nello stesso ordine:
+//   Predelay, Reverb Time, Color, Reverb Mix, Output Vol. In piu': Stereo Width, Early Reflections, Wet Low Cut.
+//   Meter pre-fader IN / WET / OUT con picco, RMS e tenuta del picco; GAIN MATCH che pareggia il volume
+//   dell'uscita con quello dell'ingresso; BYPASS morbido per il confronto A/B; grafico del decadimento
+//   (medi e acuti) che si aggiorna mentre si girano le manopole.
+//   Si abbina allo script "ZP_Sostituisci_TSAR-1R_con_ZP_Reverb_TSAR.lua" (stessa categoria ZP Reverb), che trova
+//   i TSAR-1R nel progetto e li sostituisce con questo riverbero convertendo i parametri.
+//   ZP Suite by Paolo Balestri.
+//
+//   TSAR-1R e' un marchio di Softube; ZP Reverb TSAR e' un plugin indipendente, non affiliato a Softube.
+//   Algoritmo originale ZP (non e' una copia del codice Softube):
+//     predelay -> early reflections (8+8 tap) + 4+4 allpass di diffusione
+//     -> FDN a 8 linee, matrice di Hadamard, damping per-linea calcolato
+//        dal tempo di riverbero (Jot), leggera modulazione delle linee.
+//   NON cambiare l'ordine degli slider: i progetti salvati e lo script di sostituzione dipendono dagli indici.
+// @changelog
+//   1.1.0: Si chiama ZP Reverb TSAR. Interfaccia stile ZP Suite con manopole, grafico del decadimento,
+//     meter pre-fader IN / WET / OUT, GAIN MATCH e BYPASS A/B. Controlli e suono uguali alla 1.0.0.
+
+desc:ZP Reverb TSAR - riverbero algoritmico ispirato al TSAR-1R · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
+tags: reverb room hall FDN tsar zp paolo balestri
+
+slider1:pre_ms=0<0,200,0.1>-Predelay (ms)
+slider2:rt=0.6<0.2,10,0.01:log!=1.4>-Reverb Time (s)
+slider3:color=0<-100,100,1>-Color (-100 scuro / +100 brillante)
+slider4:mix=100<0,100,0.5>-Reverb Mix (%)
+slider5:out_db=0<-24,12,0.1>-Output Vol (dB)
+slider6:width=100<0,150,1>-Stereo Width (%)
+slider7:er_pct=50<0,100,1>-Early Reflections (%)
+slider8:lowcut=20<20,500,1:log!=100>-Wet Low Cut (Hz)
+slider9:gm_on=0<0,1,1{Off,On}>-Gain Match
+slider10:byp_on=0<0,1,1{Attivo,Bypass}>-Bypass (A/B)
+slider11:gfx_view=0<0,1,1{GUI,JSFX}>-View Mode
+
+in_pin:Left in
+in_pin:Right in
+out_pin:Left out
+out_pin:Right out
+
+@init
+ext_tail_size = -1;            // REAPER rileva da solo la fine della coda
+
+MAXIN = 65536;                 // 200 ms predelay + ER a 192 kHz
+MAXD  = 32768;                 // linea FDN piu' lunga a 192 kHz con size 1.5
+APMAX = 4096;
+
+inL   = 0;
+inR   = inL + MAXIN;
+apbuf = inR + MAXIN;           // 8 allpass
+fdn   = apbuf + 8*APMAX;       // 8 linee
+tab   = fdn + 8*MAXD;
+base  = tab;       gain = tab + 8;   acoef = tab + 16;  lps  = tab + 24;
+ph    = tab + 32;  phinc = tab + 40; sgL  = tab + 48;   sgR  = tab + 56;
+injL  = tab + 64;  injR = tab + 72;  Y    = tab + 80;
+erTL  = tab + 96;  erTR = tab + 104; erG  = tab + 112;
+aplen = tab + 128; appos = tab + 136; apg = tab + 144;
+// meter: 0 IN L, 1 IN R, 2 WET L, 3 WET R, 4 OUT L, 5 OUT R
+mpk   = tab + 160;             // picco dall'ultimo frame grafico (scritto da @sample)
+mrm   = tab + 168;             // potenza RMS 300 ms (scritta da @sample)
+mdsp  = tab + 176;             // barra picco mostrata (grafica)
+mhld  = tab + 184;             // tenuta picco (grafica)
+mhlt  = tab + 192;             // istante della tenuta (grafica)
+mclp  = tab + 200;             // istante dell'ultimo clip (grafica)
+TOP   = tab + 216;
+freembuf(TOP);
+memset(0, 0, TOP);
+i = 0; loop(6, mdsp[i] = -120; mhld[i] = -120; mclp[i] = -100; i += 1;);
+
+sc = srate / 48000;
+
+// Linee FDN (campioni a 48 kHz, primi, size = 1)
+base[0] = 1499*sc; base[1] = 1759*sc; base[2] = 2011*sc; base[3] = 2269*sc;
+base[4] = 2551*sc; base[5] = 2843*sc; base[6] = 3109*sc; base[7] = 3449*sc;
+
+// Uscite (righe di Hadamard ortogonali -> L/R decorrelati)
+sgL[0]=1; sgL[1]=-1; sgL[2]=1;  sgL[3]=-1; sgL[4]=1;  sgL[5]=-1; sgL[6]=1;  sgL[7]=-1;
+sgR[0]=1; sgR[1]=1;  sgR[2]=-1; sgR[3]=-1; sgR[4]=1;  sgR[5]=1;  sgR[6]=-1; sgR[7]=-1;
+// Iniezione
+k = 0.35;
+injL[0]=k; injL[1]=-k; injL[2]=-k; injL[3]=k;  injL[4]=k;  injL[5]=-k; injL[6]=-k; injL[7]=k;
+injR[0]=k; injR[1]=k;  injR[2]=k;  injR[3]=k;  injR[4]=-k; injR[5]=-k; injR[6]=-k; injR[7]=-k;
+
+// Modulazione lenta, frequenze diverse per linea
+i = 0;
+loop(8,
+  phinc[i] = 2*$pi*(0.31 + 0.13*i)/srate;
+  ph[i] = i*0.785;
+  i += 1;
+);
+moddep = 0.0002*srate;
+
+// Early reflections (ms a size 1)
+erTL[0]=4.3; erTL[1]=9.7;  erTL[2]=14.9; erTL[3]=21.1; erTL[4]=27.7; erTL[5]=33.5; erTL[6]=41.3; erTL[7]=49.9;
+erTR[0]=5.9; erTR[1]=11.3; erTR[2]=17.1; erTR[3]=23.9; erTR[4]=29.3; erTR[5]=37.1; erTR[6]=44.9; erTR[7]=53.3;
+erG[0]=0.80; erG[1]=-0.68; erG[2]=0.60; erG[3]=-0.52; erG[4]=0.45; erG[5]=-0.38; erG[6]=0.32; erG[7]=-0.26;
+i = 0;
+loop(8, erTL[i] *= srate/1000; erTR[i] *= srate/1000; i += 1;);
+
+// Allpass di diffusione: 0-3 sinistro, 4-7 destro
+aplen[0]=floor(229*sc); aplen[1]=floor(173*sc); aplen[2]=floor(611*sc); aplen[3]=floor(447*sc);
+aplen[4]=floor(241*sc); aplen[5]=floor(163*sc); aplen[6]=floor(593*sc); aplen[7]=floor(461*sc);
+apg[0]=0.70; apg[1]=0.70; apg[2]=0.60; apg[3]=0.60;
+apg[4]=0.70; apg[5]=0.70; apg[6]=0.60; apg[7]=0.60;
+
+iw = 0; fw = 0;
+lpl = lpr = hlpL = hlpR = 0;
+sm_k = 1 - exp(-1/(0.20*srate));   // smoothing size
+sm_p = 1 - exp(-1/(0.05*srate));   // smoothing predelay
+first = 1;
+
+// Meter e gain match
+m_k   = 1 - exp(-1/(0.30*srate));  // RMS meter 300 ms
+gm_kf = 1 - exp(-1/(0.05*srate));  // inviluppo veloce per capire se c'e' segnale
+gm_ks = 1 - exp(-1/(2.0*srate));   // misura lenta ingresso/uscita 2 s
+gm_kg = 1 - exp(-1/(0.40*srate));  // scorrimento del guadagno di pareggio
+byp_k = 1 - exp(-1/(0.012*srate)); // dissolvenza del bypass
+GM_GATE = 10^(-60/10);             // sotto -60 dBFS il pareggio si ferma (code, silenzi)
+gm_g = 1; gm_t = 1; gin = gout = gfe = 0; gm_prev = -1;
+byp_x = byp_on >= 0.5 ? 1 : 0;
+
+function zclamp(v, lo, hi) ( max(lo, min(hi, v)); );
+
+function do_ap(n, x) local(b, p, d, y)
+(
+  b = apbuf + n*APMAX;
+  p = appos[n];
+  d = b[p];
+  y = d - apg[n]*x;
+  b[p] = x + apg[n]*y;
+  p += 1; p >= aplen[n] ? p = 0;
+  appos[n] = p;
+  y;
+);
+
+function rd_in(b, dly) local(rp, ip, fr, i2)
+(
+  rp = iw - dly; rp < 0 ? rp += MAXIN;
+  ip = floor(rp); fr = rp - ip;
+  i2 = ip + 1; i2 >= MAXIN ? i2 = 0;
+  b[ip] + (b[i2] - b[ip])*fr;
+);
+
+// Calcolo dei coefficienti dai controlli (chiamato da @slider e dall'interfaccia)
+function upd()
+(
+  pre_t  = min(pre_ms, 200)*0.001*srate;
+  rt_c   = max(rt, 0.1)*1.12;    // taratura: T30 misurato a banda larga = valore dello slider
+  size_t = min(1.5, max(0.45, 0.35 + 0.28*rt_c));
+  cc     = max(-1, min(1, color/100));
+  hfr    = cc < 0 ? 0.45 + 0.27*cc : 0.45 + 0.40*cc;          // rapporto RT acuti / RT medi
+  fc     = cc < 0 ? 9000*pow(3500/9000, -cc) : 9000*pow(2, cc); // filtro tono sul wet
+  fc     = min(fc, 0.45*srate);
+  lp_a   = exp(-2*$pi*fc/srate);
+  hp_a   = exp(-2*$pi*max(lowcut, 10)/srate);
+  mixw   = mix/100;
+  outg   = 10^(out_db/20);
+  wid    = width/100;
+  erl    = er_pct/100*0.45;
+  first ? ( size_cur = size_t; pre_cur = pre_t; first = 0; );
+);
+
+// ---------------------------------------------------------------- grafica: scala e disegno
+zp_sc = 1.0; zp_ox = 0.0; zp_vw = 800.0; zp_vh = 470.0; zp_gx = 0.0; zp_gy = 0.0; zp_mx = 0.0; zp_my = 0.0;
+function zp_rect(x, y, w, h) (
+  gfx_rect(floor(zp_ox + x*zp_sc + 0.5), floor(y*zp_sc + 0.5), max(1, floor(w*zp_sc + 0.5)), max(1, floor(h*zp_sc + 0.5)));
+);
+function zp_circle(x, y, r, fill) ( gfx_circle(zp_ox + x*zp_sc, y*zp_sc, max(1, r*zp_sc), fill, 1); );
+function zp_line(x1, y1, x2, y2) ( gfx_line(zp_ox + x1*zp_sc, y1*zp_sc, zp_ox + x2*zp_sc, y2*zp_sc, 1); );
+function zp_arc(cx, cy, r, a1, a2) ( gfx_arc(zp_ox + cx*zp_sc, cy*zp_sc, max(1, r*zp_sc), a1, a2, 1); );
+function zp_setfont(sz, flg) ( gfx_setfont(1, "Arial", max(7, floor(sz*zp_sc + 0.5)), flg); );
+function zp_setfont(sz) ( gfx_setfont(1, "Arial", max(7, floor(sz*zp_sc + 0.5))); );
+function zp_drawstr(s) (
+  gfx_x = floor(zp_ox + zp_gx*zp_sc + 0.5);
+  gfx_y = floor(zp_gy*zp_sc + 0.5);
+  gfx_drawstr(s);
+);
+function zp_txt(x, y, s) ( zp_gx = x; zp_gy = y; zp_drawstr(s); );
+function zp_tw(s) local(tw, th) ( gfx_measurestr(s, tw, th); tw/zp_sc; );
+function db_draw_c(x, y, w, s) ( zp_txt(x + max(2, floor((w - zp_tw(s))*0.5)), y, s); );
+function db_draw_r(x, y, w, s) ( zp_txt(x + w - zp_tw(s), y, s); );
+
+function hit(x, y, w, h) ( zp_mx >= x && zp_mx <= x + w && zp_my >= y && zp_my <= y + h; );
+function hit_c(cx, cy, r) local(dx, dy) ( dx = zp_mx - cx; dy = zp_my - cy; (dx*dx + dy*dy) <= r*r; );
+function check_dbl(cid) local(is_d) (
+  is_d = (dbl_id == cid && (_now_t - dbl_t) < 0.34) ? 1 : 0;
+  is_d ? (dbl_id = 0; dbl_t = 0;) : (dbl_id = cid; dbl_t = _now_t;);
+  is_d;
+);
+
+function db_border(x, y, w, h) (
+  zp_rect(x, y, w, 1); zp_rect(x, y + h - 1, w, 1);
+  zp_rect(x, y, 1, h); zp_rect(x + w - 1, y, 1, h);
+);
+
+function db_panel(x, y, w, h, title, ar, ag, ab) (
+  gfx_set(0.095, 0.11, 0.14, 1); zp_rect(x, y, w, h);
+  gfx_set(ar, ag, ab, 0.85); zp_rect(x, y, w, 2);
+  gfx_set(0.20, 0.23, 0.30, 1); db_border(x, y, w, h);
+  zp_setfont(11.5, 'b'); gfx_set(0.80, 0.86, 0.94, 1);
+  zp_txt(x + 12, y + 8, title);
+);
+
+function db_push(x, y, w, h, lbl, is_on, ar, ag, ab) local(hov, led) (
+  hov = !help_open && hit(x, y, w, h);
+  led = w >= 66 ? 1 : 0;
+  is_on ? (
+    gfx_set(ar*0.28, ag*0.28, ab*0.30, 1); zp_rect(x, y, w, h);
+    gfx_set(ar, ag, ab, 0.60); zp_rect(x + 1, y + 1, w - 2, 1);
+    gfx_set(ar, ag, ab, 0.95); db_border(x, y, w, h);
+    led ? ( gfx_set(ar, ag, ab, 0.28); zp_circle(x + 11, y + h*0.5, 5.5, 1);
+            gfx_set(ar, ag, ab, 1.0);  zp_circle(x + 11, y + h*0.5, 3, 1); );
+  ) : hov ? (
+    gfx_set(0.18, 0.21, 0.28, 1); zp_rect(x, y, w, h);
+    gfx_set(0.40, 0.46, 0.56, 1); db_border(x, y, w, h);
+    led ? ( gfx_set(0.40, 0.46, 0.56, 1); zp_circle(x + 11, y + h*0.5, 2.6, 1); );
+  ) : (
+    gfx_set(0.125, 0.145, 0.185, 1); zp_rect(x, y, w, h);
+    gfx_set(0.26, 0.30, 0.37, 1); db_border(x, y, w, h);
+    led ? ( gfx_set(0.32, 0.36, 0.44, 1); zp_circle(x + 11, y + h*0.5, 2.4, 1); );
+  );
+  zp_setfont(11, 'b');
+  is_on ? gfx_set(1, 1, 1, 1) : gfx_set(0.86, 0.90, 0.96, 1);
+  led ? db_draw_c(x + 16, y + floor((h - 12)*0.5), w - 18, lbl) : db_draw_c(x, y + floor((h - 12)*0.5), w, lbl);
+);
+
+// ---------------------------------------------------------------- manopole: valori 1..8
+function kget(id) (
+  id == 1 ? pre_ms : id == 2 ? rt : id == 3 ? color : id == 4 ? mix :
+  id == 5 ? out_db : id == 6 ? width : id == 7 ? er_pct : lowcut;
+);
+function kdef(id) (
+  id == 1 ? 0 : id == 2 ? 0.6 : id == 3 ? 0 : id == 4 ? 100 :
+  id == 5 ? 0 : id == 6 ? 100 : id == 7 ? 50 : 20;
+);
+// posizione 0..1 della manopola <-> valore (predelay quadratico, tempi e Hz logaritmici)
+function kn(id, v) (
+  id == 1 ? sqrt(max(0, v)/200) :
+  id == 2 ? log(max(0.2, v)/0.2)/log(50) :
+  id == 3 ? (v + 100)/200 :
+  id == 4 ? v/100 :
+  id == 5 ? (v + 24)/36 :
+  id == 6 ? v/150 :
+  id == 7 ? v/100 :
+  log(max(20, v)/20)/log(25);
+);
+function kv(id, n) (
+  n = zclamp(n, 0, 1);
+  id == 1 ? 200*n*n : id == 2 ? 0.2*pow(50, n) : id == 3 ? n*200 - 100 : id == 4 ? n*100 :
+  id == 5 ? n*36 - 24 : id == 6 ? n*150 : id == 7 ? n*100 : 20*pow(25, n);
+);
+function kset(id, v) (
+  id == 1 ? pre_ms = zclamp(floor(v*10 + 0.5)/10, 0, 200) :
+  id == 2 ? rt = zclamp(floor(v*100 + 0.5)/100, 0.2, 10) :
+  id == 3 ? color = zclamp(floor(v + 0.5), -100, 100) :
+  id == 4 ? mix = zclamp(floor(v*2 + 0.5)/2, 0, 100) :
+  id == 5 ? out_db = zclamp(floor(v*10 + 0.5)/10, -24, 12) :
+  id == 6 ? width = zclamp(floor(v + 0.5), 0, 150) :
+  id == 7 ? er_pct = zclamp(floor(v + 0.5), 0, 100) :
+  lowcut = zclamp(floor(v + 0.5), 20, 500);
+  slider_automate(2^(id - 1));
+  upd();
+);
+function kfmt(id, v) (
+  id == 1 ? sprintf(#kval, "%.1f ms", v) :
+  id == 2 ? (v < 1 ? sprintf(#kval, "%.0f ms", v*1000) : sprintf(#kval, "%.2f s", v)) :
+  id == 3 ? (v < -0.5 ? sprintf(#kval, "SCURO %.0f", -v) : v > 0.5 ? sprintf(#kval, "BRILL. %.0f", v) : strcpy(#kval, "NEUTRO")) :
+  id == 4 ? sprintf(#kval, "%.1f %%", v) :
+  id == 5 ? (v >= 0 ? sprintf(#kval, "+%.1f dB", v) : sprintf(#kval, "%.1f dB", v)) :
+  id == 6 ? sprintf(#kval, "%.0f %%", v) :
+  id == 7 ? sprintf(#kval, "%.0f %%", v) :
+  sprintf(#kval, "%.0f Hz", v);
+);
+
+function knob(id, cx, cy, r, ar, ag, ab, lbl) local(n, a0, a1, ang, px, py, s) (
+  n = zclamp(kn(id, kget(id)), 0, 1);
+  a0 = -2.3561945; a1 = 2.3561945;
+  gfx_set(0.20, 0.23, 0.30, 1); zp_arc(cx, cy, r + 6, a0, a1); zp_arc(cx, cy, r + 5, a0, a1);
+  gfx_set(ar, ag, ab, 1);
+  // colore bipolare (Color, Output): arco dal centro
+  (id == 3 || id == 5) ? (
+    s = id == 3 ? 0.5 : 24/36;
+    n >= s ? ( zp_arc(cx, cy, r + 6, a0 + s*(a1 - a0), a0 + n*(a1 - a0)); zp_arc(cx, cy, r + 5, a0 + s*(a1 - a0), a0 + n*(a1 - a0)); )
+           : ( zp_arc(cx, cy, r + 6, a0 + n*(a1 - a0), a0 + s*(a1 - a0)); zp_arc(cx, cy, r + 5, a0 + n*(a1 - a0), a0 + s*(a1 - a0)); );
+  ) : (
+    zp_arc(cx, cy, r + 6, a0, a0 + n*(a1 - a0)); zp_arc(cx, cy, r + 5, a0, a0 + n*(a1 - a0));
+  );
+  gfx_set(0.05, 0.06, 0.08, 1); zp_circle(cx, cy, r + 1.5, 1);
+  drag_id == id ? gfx_set(0.30, 0.34, 0.42, 1) : gfx_set(0.25, 0.28, 0.35, 1); zp_circle(cx, cy, r, 1);
+  gfx_set(0.13, 0.15, 0.19, 1); zp_circle(cx, cy, r - 3, 1);
+  ang = a0 + n*(a1 - a0) - $pi*0.5;
+  px = cx + cos(ang)*(r - 5); py = cy + sin(ang)*(r - 5);
+  gfx_set(ar, ag, ab, 1);
+  zp_line(cx + cos(ang)*4, cy + sin(ang)*4, px, py);
+  zp_line(cx + cos(ang)*4 + 0.6, cy + sin(ang)*4, px + 0.6, py);
+  zp_circle(px, py, 2.6, 1);
+  zp_setfont(r >= 28 ? 11.5 : 11, 'b'); gfx_set(0.80, 0.86, 0.94, 1);
+  db_draw_c(cx - 60, cy - r - 24, 120, lbl);
+  kfmt(id, kget(id));
+  zp_setfont(r >= 28 ? 14 : 13, 'b'); gfx_set(0.97, 0.98, 1.0, 1);
+  db_draw_c(cx - 60, cy + r + 11, 120, #kval);
+
+  // interazione
+  !help_open && hit_c(cx, cy, r + 12) ? (
+    hov_id = id;
+    click ? ( check_dbl(id) ? kset(id, kdef(id)) : (drag_id = id; drag_y0 = zp_my; drag_n0 = n;); );
+    rclick ? kset(id, kdef(id));
+    mouse_wheel != 0 ? kset(id, kv(id, n + (mouse_wheel/120)*0.01));
+  );
+  drag_id == id && btn_down ? (
+    s = (mouse_cap & 8) ? 0.0012 : 0.0055;   // Shift = regolazione fine
+    kset(id, kv(id, drag_n0 + (drag_y0 - zp_my)*s));
+  );
+);
+
+// ---------------------------------------------------------------- meter
+function mdb(x) ( x > 0.0000001 ? 20*log10(x) : -140; );
+function my(db, y0, h) ( y0 + h - zclamp((db + 60)/66, 0, 1)*h; );  // scala -60..+6 dB
+
+function meter_upd(ch) local(pk) (
+  pk = mdb(mpk[ch]); mpk[ch] = 0;
+  pk > 0 ? mclp[ch] = _now_t;
+  mdsp[ch] = max(pk, mdsp[ch] - _dt*24);
+  pk >= mhld[ch] ? ( mhld[ch] = pk; mhlt[ch] = _now_t; ) :
+  ( _now_t - mhlt[ch] > 2 ? mhld[ch] = max(-140, mhld[ch] - _dt*15); );
+);
+
+function meter_bar(x, y0, w, h, ch) local(pk, rm, yp, yr, y6, y18, yh) (
+  pk = mdsp[ch]; rm = 10*log10(max(0.00000000000001, mrm[ch]));
+  gfx_set(0.035, 0.045, 0.06, 1); zp_rect(x, y0, w, h);
+  y18 = my(-18, y0, h); y6 = my(-6, y0, h);
+  // picco: fondo tenue
+  yp = my(pk, y0, h);
+  pk > -60 ? (
+    gfx_set(0.18, 0.62, 0.42, 0.55); zp_rect(x, max(yp, y18), w, y0 + h - max(yp, y18));
+    yp < y18 ? ( gfx_set(0.80, 0.74, 0.22, 0.60); zp_rect(x, max(yp, y6), w, y18 - max(yp, y6)); );
+    yp < y6  ? ( gfx_set(0.96, 0.50, 0.20, 0.70); zp_rect(x, yp, w, y6 - yp); );
+  );
+  // RMS: barra piena e brillante, piu' stretta
+  yr = my(rm, y0, h);
+  rm > -60 ? (
+    gfx_set(0.30, 0.92, 0.62, 1); zp_rect(x + 3, max(yr, y18), w - 6, y0 + h - max(yr, y18));
+    yr < y18 ? ( gfx_set(0.98, 0.88, 0.30, 1); zp_rect(x + 3, max(yr, y6), w - 6, y18 - max(yr, y6)); );
+    yr < y6  ? ( gfx_set(1.0, 0.56, 0.22, 1); zp_rect(x + 3, yr, w - 6, y6 - yr); );
+  );
+  // tenuta del picco
+  mhld[ch] > -60 ? (
+    yh = my(mhld[ch], y0, h);
+    mhld[ch] > 0 ? gfx_set(1.0, 0.30, 0.26, 1) : gfx_set(0.96, 0.97, 1.0, 1);
+    zp_rect(x, yh - 1, w, 2);
+  );
+  // spia clip
+  _now_t - mclp[ch] < 3 ? gfx_set(1.0, 0.24, 0.22, 1) : gfx_set(0.22, 0.10, 0.10, 1);
+  zp_rect(x, y0 - 8, w, 5);
+  gfx_set(0.22, 0.26, 0.33, 1); db_border(x, y0, w, h);
+);
+
+function meter_pair(x, y0, h, ch, lbl) local(hl, w) (
+  w = 19;
+  zp_setfont(12.5, 'b'); gfx_set(0.90, 0.94, 1.0, 1);
+  db_draw_c(x - 4, y0 - 30, 2*w + 11, lbl);
+  meter_bar(x, y0, w, h, ch);
+  meter_bar(x + w + 3, y0, w, h, ch + 1);
+  hl = max(mhld[ch], mhld[ch + 1]);
+  zp_setfont(12.5, 'b');
+  hl > 0 ? gfx_set(1.0, 0.36, 0.30, 1) : gfx_set(0.94, 0.96, 1.0, 1);
+  hl > -60 ? ( hl >= 0 ? sprintf(#mstr, "+%.1f", hl) : sprintf(#mstr, "%.1f", hl); ) : strcpy(#mstr, "-inf");
+  db_draw_c(x - 6, y0 + h + 6, 2*w + 15, #mstr);
+);
+
+// ---------------------------------------------------------------- grafico decadimento
+function decay_plot(x0, y0, w, h) local(tspan, step, t, xx, db, dbh, pre_s, rt_h, n, er, lv, yy, py, pyh, xp, cr, cg, cb, c) (
+  gfx_set(0.035, 0.045, 0.06, 1); zp_rect(x0, y0, w, h);
+  pre_s = pre_ms/1000;
+  rt_h  = rt*hfr;
+  tspan = zclamp(pre_s + rt*1.25, 0.4, 13);
+  step = tspan <= 0.8 ? 0.1 : tspan <= 2 ? 0.25 : tspan <= 4 ? 0.5 : tspan <= 8 ? 1 : 2;
+  // griglia
+  gfx_set(0.16, 0.19, 0.25, 1);
+  zp_rect(x0 + 1, y0 + h/3, w - 2, 1); zp_rect(x0 + 1, y0 + 2*h/3, w - 2, 1);
+  zp_setfont(10.5, 'b'); gfx_set(0.58, 0.64, 0.74, 1);
+  zp_txt(x0 + 4, y0 + h/3 - 13, "-20"); zp_txt(x0 + 4, y0 + 2*h/3 - 13, "-40");
+  t = step;
+  while (t < tspan - step*0.4) (
+    xx = x0 + t/tspan*w;
+    gfx_set(0.16, 0.19, 0.25, 1); zp_rect(xx, y0 + 1, 1, h - 2);
+    gfx_set(0.62, 0.68, 0.78, 1);
+    t < 1 ? sprintf(#dstr, "%.0f ms", t*1000) : sprintf(#dstr, "%.1f s", t);
+    zp_txt(xx + 3, y0 + h - 14, #dstr);
+    t += step;
+  );
+  // colore della coda secondo COLOR: scuro = ambra, brillante = azzurro
+  c = (color + 100)/200;
+  cr = 0.98 - 0.66*c; cg = 0.62 + 0.24*c; cb = 0.24 + 0.74*c;
+  // predelay
+  xp = x0 + pre_s/tspan*w;
+  pre_s > 0.0005 ? (
+    gfx_set(0.30, 0.72, 0.98, 0.16); zp_rect(x0 + 1, y0 + 1, xp - x0, h - 2);
+    gfx_set(0.30, 0.72, 0.98, 0.9); zp_rect(xp, y0 + 1, 1, h - 2);
+    xp - x0 > 34 ? ( zp_setfont(10.5, 'b'); gfx_set(0.50, 0.82, 1.0, 1); zp_txt(x0 + 5, y0 + 5, "PRE"); );
+  );
+  // coda: riempimento + linee medi (piena) e acuti (tratteggiata)
+  xx = 0; py = -1; pyh = -1;
+  while (xx < w - 2) (
+    t = xx/w*tspan;
+    t >= pre_s ? (
+      db  = -60*(t - pre_s)/max(0.05, rt);
+      dbh = -60*(t - pre_s)/max(0.02, rt_h);
+      yy = y0 + 1 + zclamp(-db/60, 0, 1)*(h - 2);
+      gfx_set(cr, cg, cb, 0.16); zp_rect(x0 + xx, yy, 2, y0 + h - 1 - yy);
+      gfx_set(cr, cg, cb, 1);
+      py >= 0 ? ( zp_line(x0 + xx - 2, py, x0 + xx, yy); zp_line(x0 + xx - 2, py + 1, x0 + xx, yy + 1); );
+      py = yy;
+      yy = y0 + 1 + zclamp(-dbh/60, 0, 1)*(h - 2);
+      gfx_set(0.92, 0.94, 1.0, 0.85);
+      (pyh >= 0 && (floor(xx/6) & 1) == 0) ? zp_line(x0 + xx - 2, pyh, x0 + xx, yy);
+      pyh = yy;
+    );
+    xx += 2;
+  );
+  // early reflections
+  er = er_pct/100;
+  er > 0.005 ? (
+    n = 0;
+    loop(8,
+      t = pre_s + (erTL[n]/srate)*size_t;
+      lv = abs(erG[n])*er;
+      t < tspan ? (
+        xx = x0 + t/tspan*w;
+        yy = y0 + 1 + zclamp(-mdb(lv)/60, 0, 1)*(h - 2);
+        gfx_set(0.98, 0.86, 0.36, 0.95); zp_rect(xx, yy, 1, y0 + h - 1 - yy);
+      );
+      n += 1;
+    );
+  );
+  // legenda
+  zp_setfont(10.5, 'b');
+  gfx_set(cr, cg, cb, 1); zp_rect(x0 + w - 150, y0 + 10, 14, 3);
+  gfx_set(0.90, 0.93, 0.98, 1); zp_txt(x0 + w - 132, y0 + 4, "MEDI");
+  gfx_set(0.92, 0.94, 1.0, 0.85); zp_rect(x0 + w - 86, y0 + 10, 5, 2); zp_rect(x0 + w - 78, y0 + 10, 5, 2);
+  gfx_set(0.90, 0.93, 0.98, 1); zp_txt(x0 + w - 68, y0 + 4, "ACUTI");
+  rt_h < 1 ? sprintf(#dstr, "acuti %.0f ms", rt_h*1000) : sprintf(#dstr, "acuti %.2f s", rt_h);
+  zp_setfont(10.5); gfx_set(0.70, 0.76, 0.86, 1); db_draw_r(x0, y0 + 20, w - 8, #dstr);
+  gfx_set(0.22, 0.26, 0.33, 1); db_border(x0, y0, w, h);
+);
+
+@slider
+upd();
+
+@block
+// guadagni e damping per linea, dal size corrente (si aggiornano mentre size scivola)
+i = 0;
+loop(8,
+  d   = base[i]*size_cur;
+  g   = 10^(-3*d/(rt_c*srate));
+  ghf = 10^(-3*d/(rt_c*hfr*srate));
+  r   = ghf/g;
+  acoef[i] = (1 - r)/(1 + r);
+  gain[i]  = g;
+  i += 1;
+);
+// gain match riacceso: misura da capo
+gm_on >= 0.5 && gm_prev < 0.5 ? ( gin = gout = 0; );
+gm_prev = gm_on;
+
+@sample
+size_cur += (size_t - size_cur)*sm_k;
+pre_cur  += (pre_t  - pre_cur )*sm_p;
+
+xl = spl0; xr = spl1;
+inL[iw] = xl; inR[iw] = xr;
+
+pdl = rd_in(inL, pre_cur);
+pdr = rd_in(inR, pre_cur);
+
+// Early reflections (i tap dispari prendono dal canale opposto)
+esl = esr = 0;
+erl > 0 ? (
+  n = 0;
+  loop(8,
+    tl = pre_cur + erTL[n]*size_cur;
+    tr = pre_cur + erTR[n]*size_cur;
+    (n & 1) ? (
+      esl += erG[n]*rd_in(inR, tl); esr += erG[n]*rd_in(inL, tr);
+    ) : (
+      esl += erG[n]*rd_in(inL, tl); esr += erG[n]*rd_in(inR, tr);
+    );
+    n += 1;
+  );
+);
+
+// Diffusione
+dl = do_ap(0, pdl); dl = do_ap(1, dl); dl = do_ap(2, dl); dl = do_ap(3, dl);
+dr = do_ap(4, pdr); dr = do_ap(5, dr); dr = do_ap(6, dr); dr = do_ap(7, dr);
+
+// FDN: lettura, uscita, damping
+ol = orr = 0;
+i = 0;
+loop(8,
+  d  = base[i]*size_cur + moddep*sin(ph[i]);
+  ph[i] += phinc[i]; ph[i] > 2*$pi ? ph[i] -= 2*$pi;
+  rp = fw - d; rp < 0 ? rp += MAXD;
+  ip = floor(rp); fr = rp - ip;
+  i2 = ip + 1; i2 >= MAXD ? i2 = 0;
+  bb = fdn + i*MAXD;
+  v  = bb[ip] + (bb[i2] - bb[ip])*fr;
+  ol  += sgL[i]*v;
+  orr += sgR[i]*v;
+  lps[i] = v + acoef[i]*(lps[i] - v);
+  Y[i] = lps[i]*gain[i];
+  i += 1;
+);
+
+// Hadamard 8x8 normalizzata (senza perdite)
+a0 = Y[0]+Y[1]; a1 = Y[0]-Y[1]; a2 = Y[2]+Y[3]; a3 = Y[2]-Y[3];
+a4 = Y[4]+Y[5]; a5 = Y[4]-Y[5]; a6 = Y[6]+Y[7]; a7 = Y[6]-Y[7];
+b0 = a0+a2; b2 = a0-a2; b1 = a1+a3; b3 = a1-a3;
+b4 = a4+a6; b6 = a4-a6; b5 = a5+a7; b7 = a5-a7;
+h = 0.35355339059327373;
+Y[0] = (b0+b4)*h; Y[4] = (b0-b4)*h;
+Y[1] = (b1+b5)*h; Y[5] = (b1-b5)*h;
+Y[2] = (b2+b6)*h; Y[6] = (b2-b6)*h;
+Y[3] = (b3+b7)*h; Y[7] = (b3-b7)*h;
+
+i = 0;
+loop(8,
+  fdn[i*MAXD + fw] = Y[i] + dl*injL[i] + dr*injR[i];
+  i += 1;
+);
+
+fw += 1; fw >= MAXD  ? fw = 0;
+iw += 1; iw >= MAXIN ? iw = 0;
+
+// Wet: tono, low cut, ampiezza stereo
+wl = ol*0.5 + esl*erl;
+wr = orr*0.5 + esr*erl;
+lpl = wl + lp_a*(lpl - wl);
+lpr = wr + lp_a*(lpr - wr);
+hlpL = lpl + hp_a*(hlpL - lpl);
+hlpR = lpr + hp_a*(hlpR - lpr);
+wl = lpl - hlpL;
+wr = lpr - hlpR;
+mm = (wl + wr)*0.5;
+ss = (wl - wr)*0.5*wid;
+wl = mm + ss;
+wr = mm - ss;
+
+// Mix dry/wet
+mxl = xl*(1 - mixw) + wl*mixw;
+mxr = xr*(1 - mixw) + wr*mixw;
+
+// Gain match: pareggia il volume del mix con quello dell'ingresso (prima di Output Vol).
+// Misura solo quando in ingresso c'e' segnale, cosi' code e silenzi non lo fanno salire.
+pin_s  = (xl*xl + xr*xr)*0.5;
+pout_s = (mxl*mxl + mxr*mxr)*0.5;
+gfe += (pin_s - gfe)*gm_kf;
+gm_on >= 0.5 ? (
+  byp_on < 0.5 && gfe > GM_GATE ? (
+    gin  += (pin_s  - gin )*gm_ks;
+    gout += (pout_s - gout)*gm_ks;
+    gm_t = gout > 0.00000000000001 ? zclamp(sqrt(gin/gout), 0.125, 8) : 1;   // massimo +/-18 dB
+  );
+) : ( gm_t = 1; );
+gm_g += (gm_t - gm_g)*gm_kg;
+
+yl = mxl*gm_g*outg;
+yr = mxr*gm_g*outg;
+
+// Bypass A/B morbido (il riverbero continua a calcolare)
+byp_x += ((byp_on >= 0.5 ? 1 : 0) - byp_x)*byp_k;
+spl0 = yl + (xl - yl)*byp_x;
+spl1 = yr + (xr - yr)*byp_x;
+
+// Meter pre-fader
+a = abs(xl);   a > mpk[0] ? mpk[0] = a;  mrm[0] += (xl*xl - mrm[0])*m_k;
+a = abs(xr);   a > mpk[1] ? mpk[1] = a;  mrm[1] += (xr*xr - mrm[1])*m_k;
+a = abs(wl);   a > mpk[2] ? mpk[2] = a;  mrm[2] += (wl*wl - mrm[2])*m_k;
+a = abs(wr);   a > mpk[3] ? mpk[3] = a;  mrm[3] += (wr*wr - mrm[3])*m_k;
+a = abs(spl0); a > mpk[4] ? mpk[4] = a;  mrm[4] += (spl0*spl0 - mrm[4])*m_k;
+a = abs(spl1); a > mpk[5] ? mpk[5] = a;  mrm[5] += (spl1*spl1 - mrm[5])*m_k;
+
+@gfx 800 470
+_is_jsfx = gfx_view >= 0.5 ? 1 : 0;
+slider_show(1023, _is_jsfx);    // vista JSFX: mostra i cursori standard 1..10
+
+zp_dw = 800; zp_dh = _is_jsfx ? 50 : 470;
+zp_sc = max(0.55, min(2.6, min(gfx_w/800, gfx_h/zp_dh)));
+_is_jsfx ? zp_sc = max(0.55, min(1.6, gfx_w/800));
+zp_ox = max(0, (gfx_w - zp_dw*zp_sc)*0.5);
+zp_vw = zp_dw; zp_vh = max(zp_dh, gfx_h/zp_sc);
+zp_mx = (mouse_x - zp_ox)/zp_sc; zp_my = mouse_y/zp_sc;
+
+_now_t = time_precise();
+_dt = _last_t > 0 ? zclamp(_now_t - _last_t, 0, 0.2) : 0; _last_t = _now_t;
+btn_down = mouse_cap & 1;
+raw_click = btn_down && !(last_cap & 1);
+click = help_open ? 0 : raw_click;
+rclick = help_open ? 0 : ((mouse_cap & 2) && !(last_cap & 2));
+!btn_down ? drag_id = 0;
+last_cap = mouse_cap;
+hov_id = 0;
+
+_i = 0; loop(6, meter_upd(_i); _i += 1;);
+
+// Chassis
+gfx_set(0.055, 0.065, 0.085, 1); gfx_rect(0, 0, gfx_w, gfx_h);
+
+// Header
+gfx_set(0.085, 0.095, 0.12, 1); zp_rect(0, 0, zp_vw, 50);
+byp_on >= 0.5 ? gfx_set(0.96, 0.32, 0.26, 1) : gfx_set(0.26, 0.84, 0.70, 0.95);
+zp_rect(0, 0, zp_vw, 3);
+gfx_set(0.20, 0.23, 0.30, 1); zp_rect(0, 49, zp_vw, 1);
+
+zp_setfont(18, 'b'); gfx_set(0.96, 0.98, 1.0, 1);
+zp_txt(16, 14, "ZP REVERB TSAR");
+_tx = 16 + zp_tw("ZP REVERB TSAR") + 12;
+gfx_set(0.14, 0.22, 0.20, 1); zp_rect(_tx, 16, 42, 19);
+gfx_set(0.26, 0.84, 0.64, 0.85); db_border(_tx, 16, 42, 19);
+zp_setfont(10.5, 'b'); gfx_set(0.66, 0.98, 0.86, 1);
+db_draw_c(_tx, 19, 42, "v1.1");
+
+_hy = 13; _hh = 25;
+db_push(340, _hy, 140, _hh, "GAIN MATCH", gm_on >= 0.5, 0.26, 0.84, 0.70);
+!help_open && hit(340, _hy, 140, _hh) ? (
+  hov_id = 11;
+  click ? ( gm_on = gm_on >= 0.5 ? 0 : 1; slider_automate(slider9); );
+);
+db_push(488, _hy, 112, _hh, byp_on >= 0.5 ? "BYPASS" : "ATTIVO", 1,
+  byp_on >= 0.5 ? 0.96 : 0.26, byp_on >= 0.5 ? 0.32 : 0.84, byp_on >= 0.5 ? 0.26 : 0.56);
+!help_open && hit(488, _hy, 112, _hh) ? (
+  hov_id = 12;
+  click ? ( byp_on = byp_on >= 0.5 ? 0 : 1; slider_automate(slider10); );
+);
+_hqx = zp_vw - 128;
+db_push(_hqx, _hy, 28, _hh, "?", help_open, 0.26, 0.72, 0.96);
+hit(_hqx, _hy, 28, _hh) ? ( hov_id = 10; raw_click ? ( help_open = 1 - help_open; raw_click = 0; click = 0; ); );
+_vx = zp_vw - 94;
+db_push(_vx, _hy, 38, _hh, "GUI", !_is_jsfx, 0.22, 0.56, 0.94);
+click && hit(_vx, _hy, 38, _hh) ? ( gfx_view = 0; sliderchange(slider11); );
+db_push(_vx + 40, _hy, 40, _hh, "JSFX", _is_jsfx, 0.22, 0.56, 0.94);
+click && hit(_vx + 40, _hy, 40, _hh) ? ( gfx_view = 1; sliderchange(slider11); );
+
+!_is_jsfx ? (
+  // ── RIVERBERO: i 5 controlli del TSAR-1R, nello stesso ordine ──
+  db_panel(14, 60, 552, 180, "RIVERBERO  ·  I 5 CONTROLLI DEL TSAR-1R", 0.26, 0.84, 0.70);
+  _c = (color + 100)/200;
+  knob(1, 70,  152, 31, 0.30, 0.72, 0.98, "PREDELAY");
+  knob(2, 180, 152, 31, 0.26, 0.86, 0.70, "REVERB TIME");
+  knob(3, 290, 152, 31, 0.98 - 0.66*_c, 0.62 + 0.24*_c, 0.24 + 0.74*_c, "COLOR");
+  knob(4, 400, 152, 31, 0.70, 0.56, 0.98, "REVERB MIX");
+  knob(5, 510, 152, 31, 0.98, 0.62, 0.22, "OUTPUT VOL");
+
+  // ── SPAZIO E DECADIMENTO ──
+  db_panel(14, 250, 552, 152, "SPAZIO  ·  DECADIMENTO", 0.96, 0.62, 0.22);
+  knob(6, 58,  332, 23, 0.40, 0.80, 0.98, "WIDTH");
+  knob(7, 144, 332, 23, 0.98, 0.84, 0.36, "EARLY REFL.");
+  knob(8, 230, 332, 23, 0.96, 0.46, 0.38, "LOW CUT");
+  decay_plot(284, 274, 270, 118);
+  !help_open && hit(284, 274, 270, 118) ? hov_id = 14;
+
+  // ── METER PRE-FADER ──
+  db_panel(576, 60, 210, 342, "METER PRE-FADER", 0.30, 0.72, 0.98);
+  _my0 = 122; _mh = 196;
+  zp_setfont(10.5, 'b'); gfx_set(0.66, 0.72, 0.82, 1);
+  _sdb = 0;
+  loop(7,
+    _sv = _sdb == 0 ? 0 : _sdb == 1 ? -6 : _sdb == 2 ? -12 : _sdb == 3 ? -18 : _sdb == 4 ? -30 : _sdb == 5 ? -42 : -60;
+    _yy = my(_sv, _my0, _mh);
+    gfx_set(0.20, 0.24, 0.31, 1); zp_rect(606, _yy, 172, 1);
+    gfx_set(0.66, 0.72, 0.82, 1);
+    sprintf(#_ss, "%d", _sv); db_draw_r(580, _yy - 6, 22, #_ss);
+    _sdb += 1;
+  );
+  meter_pair(612, _my0, _mh, 0, "IN");
+  meter_pair(670, _my0, _mh, 2, "WET");
+  meter_pair(728, _my0, _mh, 4, "OUT");
+  !help_open && hit(580, 84, 204, 260) ? (
+    hov_id = 13;
+    click ? ( _i = 0; loop(6, mhld[_i] = -140; mdsp[_i] = -140; mclp[_i] = -100; _i += 1;); );
+  );
+
+  // differenza OUT - IN (RMS) e stato del gain match
+  _pin = (mrm[0] + mrm[1])*0.5; _pout = (mrm[4] + mrm[5])*0.5;
+  _pin > GM_GATE ? ( _dio_t = 10*log10(max(0.00000000000001, _pout)/_pin); _dio += (_dio_t - _dio)*min(1, _dt*3); _dio_ok = 1; );
+  gfx_set(0.20, 0.23, 0.30, 1); zp_rect(586, 350, 190, 1);
+  zp_setfont(11.5, 'b'); gfx_set(0.80, 0.86, 0.94, 1);
+  zp_txt(588, 358, "OUT - IN");
+  _dio_ok ? ( _dio >= 0 ? sprintf(#_ss, "+%.1f dB", _dio) : sprintf(#_ss, "%.1f dB", _dio); ) : strcpy(#_ss, "--");
+  gfx_set(0.97, 0.98, 1.0, 1); zp_setfont(13, 'b'); db_draw_r(586, 357, 188, #_ss);
+  zp_setfont(11.5, 'b');
+  gm_on >= 0.5 ? gfx_set(0.36, 0.94, 0.76, 1) : gfx_set(0.60, 0.66, 0.76, 1);
+  zp_txt(588, 380, "GAIN MATCH");
+  _gmdb = 20*log10(max(0.000001, gm_g));
+  gm_on >= 0.5 ? ( _gmdb >= 0 ? sprintf(#_ss, "+%.1f dB", _gmdb) : sprintf(#_ss, "%.1f dB", _gmdb); ) : strcpy(#_ss, "SPENTO");
+  zp_setfont(13, 'b'); db_draw_r(586, 379, 188, #_ss);
+
+  // Avviso bypass
+  byp_on >= 0.5 ? (
+    zp_setfont(11.5, 'b'); gfx_set(1.0, 0.42, 0.36, 1);
+    db_draw_r(14, 66, 544, "IN BYPASS: senti il segnale originale");
+  );
+
+  // ── Footer: spiegazione del controllo sotto il mouse ──
+  gfx_set(0.075, 0.085, 0.11, 1); zp_rect(0, 412, zp_vw, zp_vh - 412);
+  gfx_set(0.20, 0.23, 0.30, 1); zp_rect(0, 412, zp_vw, 1);
+  zp_setfont(12, hov_id > 0 ? 'b' : 0);
+  hov_id > 0 ? gfx_set(0.86, 0.94, 1.0, 1) : gfx_set(0.70, 0.76, 0.86, 1);
+  hov_id == 1 ? ( zp_txt(16, 422, "PREDELAY: attesa prima che parta il riverbero. 10-30 ms staccano la voce dalla coda e la tengono chiara.");
+                  zp_txt(16, 442, "Doppio clic o clic destro = 0 ms."); ) :
+  hov_id == 2 ? ( zp_txt(16, 422, "REVERB TIME: durata della coda (tempo per scendere di 60 dB). Stanza 0,3-0,8 s, sala 1,5-3 s.");
+                  zp_txt(16, 442, "Doppio clic o clic destro = 0,6 s."); ) :
+  hov_id == 3 ? ( zp_txt(16, 422, "COLOR: a sinistra coda scura e morbida (gli acuti si spengono prima), a destra brillante.");
+                  zp_txt(16, 442, "Al centro = neutro. Il grafico mostra la durata degli acuti con la linea tratteggiata."); ) :
+  hov_id == 4 ? ( zp_txt(16, 422, "REVERB MIX: quanto riverbero rispetto al segnale originale.");
+                  zp_txt(16, 442, "100% = solo riverbero, per usarlo su una traccia di mandata (send)."); ) :
+  hov_id == 5 ? ( zp_txt(16, 422, "OUTPUT VOL: volume in uscita del plugin. Con GAIN MATCH acceso agisce dopo il pareggio,");
+                  zp_txt(16, 442, "quindi resta un ritocco finale. Doppio clic o clic destro = 0 dB."); ) :
+  hov_id == 6 ? ( zp_txt(16, 422, "WIDTH: larghezza stereo della coda. 0% = mono, 100% = naturale, 150% = allargata.");
+                  zp_txt(16, 442, "Doppio clic o clic destro = 100%."); ) :
+  hov_id == 7 ? ( zp_txt(16, 422, "EARLY REFL.: le prime riflessioni delle pareti (tacche gialle nel grafico).");
+                  zp_txt(16, 442, "Piu' alte = stanza piu' vicina e definita. Doppio clic o clic destro = 50%."); ) :
+  hov_id == 8 ? ( zp_txt(16, 422, "LOW CUT: toglie i bassi solo dal riverbero, per non impastare la voce.");
+                  zp_txt(16, 442, "Sul parlato 150-300 Hz pulisce molto. Doppio clic o clic destro = 20 Hz (spento)."); ) :
+  hov_id == 10 ? ( zp_txt(16, 422, "? : apre la guida rapida."); ) :
+  hov_id == 11 ? ( zp_txt(16, 422, "GAIN MATCH: pareggia il volume dell'uscita con quello dell'ingresso, cosi' confrontando con");
+                   zp_txt(16, 442, "BYPASS non ti inganna il volume piu' alto. Con Mix al 100% (mandata) lascialo spento."); ) :
+  hov_id == 12 ? ( zp_txt(16, 422, "ATTIVO / BYPASS: ascolta il segnale originale con un passaggio morbido.");
+                   zp_txt(16, 442, "Il riverbero continua a calcolare, cosi' tornando su ATTIVO la coda e' gia' pronta."); ) :
+  hov_id == 13 ? ( zp_txt(16, 422, "METER PRE-FADER: IN = ingresso, WET = solo riverbero, OUT = uscita del plugin, prima del fader.");
+                   zp_txt(16, 442, "Barra piena = RMS, barra tenue = picco, trattino = picco tenuto. Clic = azzera i picchi."); ) :
+  hov_id == 14 ? ( zp_txt(16, 422, "DECADIMENTO: azzurro = predelay, tacche gialle = prime riflessioni, curva = coda dei medi,");
+                   zp_txt(16, 442, "tratteggio = coda degli acuti. Si aggiorna mentre giri le manopole."); ) :
+  ( zp_txt(16, 422, "Trascina in su/giu' le manopole  ·  Shift = regolazione fine  ·  rotella = piccoli passi");
+    zp_txt(16, 442, "Doppio clic o clic destro = valore di partenza  ·  ? = guida rapida"); );
+) : (
+  zp_setfont(11.5); gfx_set(0.70, 0.76, 0.86, 1);
+  zp_vh > 50 ? zp_txt(16, 58, "Vista JSFX: cursori standard qui sopra. Premi GUI per tornare all'interfaccia.");
+);
+
+mouse_wheel = 0;   // la rotella e' gia' stata usata dalla manopola sotto il mouse
+
+// ── Guida rapida ──
+help_open && !_is_jsfx ? (
+  gfx_set(0.03, 0.04, 0.06, 0.95); zp_rect(14, 56, zp_vw - 28, zp_vh - 66);
+  gfx_set(0.26, 0.84, 0.70, 0.95); db_border(14, 56, zp_vw - 28, zp_vh - 66); zp_rect(14, 56, zp_vw - 28, 3);
+  zp_setfont(15, 'b'); gfx_set(0.97, 0.98, 1.0, 1);
+  zp_txt(30, 70, "ZP REVERB TSAR  ·  GUIDA RAPIDA");
+  db_push(zp_vw - 112, 66, 82, 26, "CHIUDI", 1, 0.94, 0.34, 0.28);
+
+  zp_setfont(12.5, 'b'); gfx_set(0.36, 0.94, 0.76, 1);
+  zp_txt(30, 106, "1. SOSTITUTO DEL TSAR-1R");
+  zp_setfont(12); gfx_set(0.88, 0.92, 0.97, 1);
+  zp_txt(30, 126, "I 5 controlli in alto sono gli stessi del Softube TSAR-1R, nello stesso ordine.");
+  zp_txt(30, 144, "Lo script ZP_Sostituisci_TSAR-1R_con_ZP_Reverb_TSAR.lua trova i TSAR-1R del progetto e li converte.");
+
+  zp_setfont(12.5, 'b'); gfx_set(0.50, 0.82, 1.0, 1);
+  zp_txt(30, 176, "2. METER PRE-FADER");
+  zp_setfont(12); gfx_set(0.88, 0.92, 0.97, 1);
+  zp_txt(30, 196, "IN = segnale che entra · WET = solo riverbero, prima di Mix e Output · OUT = uscita del plugin.");
+  zp_txt(30, 214, "Sono tutti prima del fader della traccia. Barra piena = RMS, barra tenue = picco, trattino = picco tenuto.");
+  zp_txt(30, 232, "La spia rossa in cima resta accesa 3 secondi se si supera 0 dB. Un clic sui meter azzera i picchi.");
+
+  zp_setfont(12.5, 'b'); gfx_set(0.98, 0.70, 0.30, 1);
+  zp_txt(30, 264, "3. GAIN MATCH E BYPASS: CONFRONTO ONESTO");
+  zp_setfont(12); gfx_set(0.88, 0.92, 0.97, 1);
+  zp_txt(30, 284, "Accendi GAIN MATCH e fai suonare qualche secondo: il volume dell'uscita si porta a quello dell'ingresso");
+  zp_txt(30, 302, "(si vede in OUT - IN). Poi alterna ATTIVO / BYPASS: senti solo l'effetto, non un volume piu' alto.");
+  zp_txt(30, 320, "Il pareggio si ferma nei silenzi e nelle code. Con Mix al 100% (traccia di mandata) lascialo spento.");
+
+  zp_setfont(12.5, 'b'); gfx_set(0.98, 0.86, 0.36, 1);
+  zp_txt(30, 352, "4. MANOPOLE");
+  zp_setfont(12); gfx_set(0.88, 0.92, 0.97, 1);
+  zp_txt(30, 372, "Trascina in su/giu' · Shift = fine · rotella = piccoli passi · doppio clic o clic destro = valore di partenza.");
+  zp_txt(30, 390, "GUI / JSFX in alto a destra passa ai cursori standard di REAPER.");
+
+  zp_setfont(11.5, 'b'); gfx_set(0.62, 0.72, 0.84, 1);
+  db_draw_c(14, zp_vh - 30, zp_vw - 28, "Clicca ovunque o premi ? per tornare al pannello");
+  raw_click && hit(14, 56, zp_vw - 28, zp_vh - 66) ? help_open = 0;
+);

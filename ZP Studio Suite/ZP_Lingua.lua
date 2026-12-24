@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- ZP Studio Suite — modulo multilingua (ZP_Lingua.lua)
 -- Gestisce traduzioni, cataloghi e lingua attiva (default "it").

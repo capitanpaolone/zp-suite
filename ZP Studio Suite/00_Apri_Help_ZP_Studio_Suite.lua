@@ -1,6 +1,6 @@
 -- @description ZP Studio Suite
--- @version 2.6.9.1
--- @author Paolo Balestri
+-- @version 2.7.0
+-- @author ZP Suite by Paolo Balestri
 -- @license GPL-3.0-or-later
 -- @links
 --   Lato Cardioide https://latocardioide.it/strumenti/
@@ -23,6 +23,37 @@
 --   sono disponibili in entrambe le lingue. Il supporto screen reader Windows usa
 --   NVDA Controller Client (LGPL 2.1, NV Access). Dettagli in README.it.md.
 -- @changelog
+--   2.7.0 (2026-12-24)
+--   IT — Gobbo & 29 Trascrizione: i sidecar .zpwords.json si suddividono in battute leggibili su pause/punteggiatura, 29 riabbina SRT/JSON in un clic e 02 scorre fluido in editing senza rallentamenti di sincronia.
+--   EN — Teleprompters & 29 Transcribe: .zpwords.json sidecars split into readable cues on pauses/punctuation, 29 relinks SRT/JSON in one click and 02 scrolls smoothly while editing without sync lag.
+--   IT — 47 ZP Spazia Item in 43 ZP Strumenti: spazia gli item selezionati (default 10 s, preset 0..30 s, In sequenza / Per traccia) tenendo uniti i gruppi interi anche su più tracce (un solo Undo).
+--   EN — 47 ZP Space Items in 43 ZP Tools: spaces selected items apart (default 10 s, presets 0..30 s, In sequence / Per track) keeping full groups together across tracks (single Undo).
+--   IT — 17 Gestore Progetto: rimosso ioreg (digitazione reattiva su macOS), selezione parziale/drag, Option/Alt+←/→ parola, scroll orizzontale inline, Cmd/Ctrl+C/X/V intelligente (singola parola o lista), Cmd/Ctrl+Z multi-livello (30 livelli), Option/Alt+↑/↓ sposta riga e barra suggerimenti completa.
+--   EN — 17 Project Manager: removed ioreg subprocess (snappy macOS typing), partial/drag selection, Option/Alt+←/→ word jump, horizontal inline scroll, smart Cmd/Ctrl+C/X/V (word or list), 30-level Cmd/Ctrl+Z undo, Option/Alt+↑/↓ row reorder and complete hover help bar.
+--   IT — 41 ZP De-Breath 1.1.8: '2 · AGGIORNA ENVELOPE' rianalizza e ricalcola l'elenco zone prima di riscrivere l'envelope; firma selezione con geometria item.
+--   EN — 41 ZP De-Breath 1.1.8: '2 · AGGIORNA ENVELOPE' re-analyzes and recomputes zones before rewriting the envelope; selection signature includes item geometry.
+--   IT — 45 XML Sidecar crea schede di consegna per progetto o per regione con profili locali, riepilogo durata/Hz/regioni in testata e stato pulsante '✓ XML esportato'.
+--   EN — 45 XML Sidecar exports one XML file per project or region using local profiles, header duration/Hz/regions pill and '✓ XML exported' button state.
+--   IT — 46 ZP Glue Across Lanes in 43 ZP Strumenti. Somma gli item anche nella selezione temporale e chiede conferma su più tracce.
+--   EN — 46 ZP Glue Across Lanes in 43 ZP Tools. Mix selected items within an optional time selection and confirm the destination across tracks.
+--   IT — Rifiniture JSFX 2.7.0: Magic Voice LAB 1.2.11 (anti-overshoot, anti-ripple e guardia transitori rapida su consonanti dure, 0 PDC), Spoken Finish Pro 1.0.2, BUS Chain 1.3.10, Master Pro 2.54, Harmonic Space Carver 2.6.15 e Click & Attack Softener 1.6.2 (Freq. Taglio da 180 Hz) con switch tema e COPIA/INCOLLA sicuri.
+--   EN — JSFX 2.7.0 polish: Magic Voice LAB 1.2.11 (anti-overshoot, anti-ripple and fast transient guard on hard consonants, 0 PDC), Spoken Finish Pro 1.0.2, BUS Chain 1.3.10, Master Pro 2.54, Harmonic Space Carver 2.6.15 and Click & Attack Softener 1.6.2 (Cut freq from 180 Hz) with unified theme switch and safe COPY/PASTE.
+--   IT — ZP Render & Copy: nuova guardia anti-file audio silenzioso (<= -65 dBFS, blocca la copia in consegna con avviso e confronto durata regione) e rimozione RENDER_TRIM dai template VoiceOver e Mix-Spot.
+--   EN — ZP Render & Copy: new silent-audio guard (<= -65 dBFS, blocks delivery copy with alert and region duration check) and RENDER_TRIM removed from VoiceOver and Mix-Spot templates.
+--   IT — 44 Carica riferimento per Prism, più cartelle per progetto nel 20, ricerca nei gobbi ed editor aggiornati, nuovi template Mix Spot e VoiceOver.
+--   EN — 44 Load Reference for Prism, multiple project folders in 20, updated prompter search and script editor, revised Mix Spot and VoiceOver templates.
+--   IT — 17 Gestore Progetto mostra se ZP Render & Copy copiera' i render in consegna (Copia ON/OFF) e lo dice prima di Render e + Queue.
+--   EN — 17 Project Manager shows whether ZP Render & Copy will copy renders to the delivery folder (Copia ON/OFF) and warns before Render and + Queue.
+--   IT — De-Breath e Monitor Tally, conferme SRT e ricerca dei media spostati in Consolidate. Vedi le guide per i pacchetti separati.
+--   EN — De-Breath and Monitor Tally, SRT confirmations and relocated media search in Consolidate. See the guides for separate packages.
+--   EN — ZP Audition Noise Monitor 1.2 + ZP Master Pro 2.53: Studio Stereo/Phase Monitor (Stereo, Mono L+R, Diff L-R, Solo L, Solo R, Swap L/R + Ø R phase flip + real-time Correlation Meter) integrated in Monitor FX and remotely controlled from ZP Master Pro.
+--   IT — ZP Audition Noise Monitor 1.2 + ZP Master Pro 2.53: ascolto Stereo / Fase in Monitor FX (Stereo, Mono L+R, Diff L-R, Solo L, Solo R, Swap L/R + controfase Ø R + Correlation Meter reale) integrato nel simulatore Monitor FX e pilotabile direttamente da ZP Master Pro.
+--   EN — New ZP Reverb category: ZP Reverb TSAR 1.1.0 (algorithmic FDN reverb with the five TSAR-1R controls, pre-fader IN/WET/OUT meters, GAIN MATCH and soft A/B BYPASS) plus the action that replaces Softube TSAR-1R instances in the project.
+--   IT — Nuova categoria ZP Reverb: ZP Reverb TSAR 1.1.0 (riverbero algoritmico FDN con i 5 controlli del TSAR-1R, meter pre-fader IN/WET/OUT, GAIN MATCH e BYPASS A/B morbido) piu' l'azione che sostituisce i Softube TSAR-1R del progetto.
+--   EN — Every ZP JSFX now declares its developer: REAPER shows "ZP Suite by Paolo Balestri" in the FX browser; every ReaPack @author uses the same value.
+--   IT — Ogni JSFX ZP dichiara lo sviluppatore: REAPER mostra "ZP Suite by Paolo Balestri" nel browser FX; tutti gli @author ReaPack hanno lo stesso valore.
+--   EN — Streamlined ZP toolbar by workflow (18 buttons): new 41 ZP De-Breath button and 43 ZP Tools window (stays open by default, shared Speech selector) grouping Montaggio Parlato, Glue Across Lanes, Space Items, Chain Builder, Probe Guard, Command Sets, Monitor Tally, XML Sidecar, Actor / Notes and the two Video commands.
+--   IT — Toolbar ZP alleggerita per fasi di lavoro (18 pulsanti): nuovo pulsante 41 ZP De-Breath e finestrella 43 ZP Strumenti (resta aperta di default, scelta Speech condivisa) che raccoglie Montaggio Parlato, Glue Across Lanes, Spazia Item, Chain Builder, Probe Guard, Set Comandi, Monitor Tally, XML Sidecar, Actor / Note e i due comandi Video.
 --   2.6.9.1 (2026-11-28)
 --   EN — Complete 2.6.9 ReaPack release: 39 ZP Telemetry Engine, ZP_SRT_Engine + redesigned 30 ZP SRT, 36 ZP Montaggio Parlato button in 32 Toolbar installer, updated EN catalog, and calibrated VoiceOver (-18 LUFS) / Mix-Spot (-8 LUFS) project templates.
 --   IT — Distribuzione ReaPack completa 2.6.9: 39 ZP Telemetry Engine, ZP_SRT_Engine + 30 ZP SRT ridisegnato, pulsante 36 ZP Montaggio Parlato in 32 Installa Toolbar, catalogo EN aggiornato e template di progetto VoiceOver (-18 LUFS) / Mix-Spot (-8 LUFS).
@@ -115,6 +146,12 @@
 --   [main] 37_ZP_Consolidate.lua
 --   [main] 38_ZP_Unisci_Battute.lua
 --   [main] 39_ZP_Telemetry_Engine.lua
+--   [main] 40_Testo_su_Video.lua
+--   [main] 43_ZP_Strumenti.lua
+--   [main] 44_ZP_Prism_Carica_Riferimento.lua
+--   [main] 45_ZP_XML_Sidecar.lua
+--   [main] 46_ZP_Glue_Across_Lanes.lua
+--   [main] 47_ZP_Spazia_Item.lua
 --   [nomain] ZP_Telemetry_Engine.lua
 --   [nomain] ZP_SRT_Progetto.lua
 --   [nomain] ZP_SRT_Engine.lua
@@ -215,7 +252,6 @@
 --   presets/js-ZP Suite_ZP Master_ZP Master Pro_jsfx.ini
 --   tools/srt_tools.html
 --   tools/LICENSE-SheetJS-Apache-2.0.txt
---   toolbar/ZP_StudioSuite.ReaperMenu
 --   ZP_NVDA_Speech.py
 --   nvdaControllerClient64.dll
 --   README.txt
@@ -347,6 +383,20 @@
 --   [data] icons/200/ZP_tbB_34_Set_Comandi.png > toolbar_icons/200/ZP_tbB_34_Set_Comandi.png
 --   [data] icons/ZP_tbB_35_Colori.png > toolbar_icons/ZP_tbB_35_Colori.png
 --   [data] icons/200/ZP_tbB_35_Colori.png > toolbar_icons/200/ZP_tbB_35_Colori.png
+--   [data] icons/ZP_tbB_36_Montaggio_Parlato.png > toolbar_icons/ZP_tbB_36_Montaggio_Parlato.png
+--   [data] icons/200/ZP_tbB_36_Montaggio_Parlato.png > toolbar_icons/200/ZP_tbB_36_Montaggio_Parlato.png
+--   [data] icons/ZP_tbB_41_DeBreath.png > toolbar_icons/ZP_tbB_41_DeBreath.png
+--   [data] icons/200/ZP_tbB_41_DeBreath.png > toolbar_icons/200/ZP_tbB_41_DeBreath.png
+--   [data] icons/ZP_tbB_42_Monitor_Tally.png > toolbar_icons/ZP_tbB_42_Monitor_Tally.png
+--   [data] icons/200/ZP_tbB_42_Monitor_Tally.png > toolbar_icons/200/ZP_tbB_42_Monitor_Tally.png
+--   [data] icons/ZP_tbB_43_Strumenti.png > toolbar_icons/ZP_tbB_43_Strumenti.png
+--   [data] icons/ZP_tbB_45_XML_Sidecar.png > toolbar_icons/ZP_tbB_45_XML_Sidecar.png
+--   [data] icons/ZP_tbB_46_Glue_Across_Lanes.png > toolbar_icons/ZP_tbB_46_Glue_Across_Lanes.png
+--   [data] icons/ZP_tbB_47_Spazia_Item.png > toolbar_icons/ZP_tbB_47_Spazia_Item.png
+--   [data] icons/200/ZP_tbB_43_Strumenti.png > toolbar_icons/200/ZP_tbB_43_Strumenti.png
+--   [data] icons/200/ZP_tbB_45_XML_Sidecar.png > toolbar_icons/200/ZP_tbB_45_XML_Sidecar.png
+--   [data] icons/200/ZP_tbB_46_Glue_Across_Lanes.png > toolbar_icons/200/ZP_tbB_46_Glue_Across_Lanes.png
+--   [data] icons/200/ZP_tbB_47_Spazia_Item.png > toolbar_icons/200/ZP_tbB_47_Spazia_Item.png
 
 --[[
 ZP Studio Suite for REAPER

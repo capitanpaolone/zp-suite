@@ -1,8 +1,9 @@
 -- @description ZP HSC Cue - Precedente
--- @version 1.2
--- @author Paolo Balestri
+-- @version 1.3
+-- @author ZP Suite by Paolo Balestri
 -- @about Porta il cursore al cue di rientro rapido precedente del Carver. Da assegnare a un tasto. Parla con il Carver della traccia selezionata (o con il primo del progetto).
 -- @changelog
+--   1.3: Autore uniformato: ZP Suite by Paolo Balestri. Funzionamento invariato.
 --   1.2: trova il Carver con il suo numero unico (Carver 2.6.3, helper 1.8).
 --   1.1: se ripremi il tasto mentre il messaggio e' ancora a schermo, riparte senza chiedere nulla.
 --   1.0: prima versione (ZP Harmonic Space Carver 2.5).

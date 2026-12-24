@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- ZP Studio Suite for REAPER
 -- 29 ZP Trascrizione: la strada dall'audio al Gobbo
@@ -76,12 +77,12 @@ function M.summary(rows)
   local lang = (_G.UI and _G.UI.get_lingua and _G.UI.get_lingua()) or "it"
   if lang == "en" then
     local msg = string.format("%d selected: %d to transcribe, %d already done", n, todo, done)
-    if other > 0 then msg = msg .. string.format(", %d non-WAV", other) end
+    if other > 0 then msg = msg .. string.format(", %d unsupported", other) end
     return msg
   end
   local msg = string.format("%d selezionat%s: %d da trascrivere, %d gia' fatt%s",
     n, n == 1 and "o" or "i", todo, done, done == 1 and "o" or "i")
-  if other > 0 then msg = msg .. string.format(", %d non WAV", other) end
+  if other > 0 then msg = msg .. string.format(", %d non supportati", other) end
   return msg
 end
 
@@ -306,6 +307,14 @@ function M.heartbeat(name, elapsed, audio_len, ratio, tick)
   return msg
 end
 
+-- MOV audio is extracted by ZP Speech, retaining the original file timebase.
+function M.transcribable(path, is_mac)
+  local ext = tostring(path):lower():match("%.(%w+)$")
+  if ext == "wav" or ext == "mov" then return true end
+  local formats = { mp3 = true, flac = true, m4a = true, ogg = true, opus = true, aac = true }
+  return not is_mac and ext ~= nil and formats[ext] == true
+end
+
 if not reaper then return M end
 
 ---------------------------------------------------------------------------
@@ -315,14 +324,8 @@ if not reaper then return M end
 local sep = package.config:sub(1, 1)
 local IS_WIN = (reaper.GetOS() or ""):match("^Win") ~= nil
 local IS_MAC = ((reaper.GetOS() or ""):match("OSX") or (reaper.GetOS() or ""):match("macOS")) ~= nil
--- Cosa si puo' mandare a whisper: WAV sempre; su Windows/Linux (solo OpenAI Whisper, che legge via FFmpeg)
--- anche MP3 e gli altri formati audio comuni. Su macOS con MacWhisper resta solo WAV.
-local AUDIO_EXT = { wav = true, mp3 = true, flac = true, m4a = true, ogg = true, opus = true, aac = true }
-local function transcribable(path)
-  local ext = tostring(path):lower():match("%.(%w+)$")
-  if ext == "wav" then return true end
-  return not IS_MAC and ext ~= nil and AUDIO_EXT[ext] == true
-end
+-- MOV passa da un WAV temporaneo nel servizio, anche usando MacWhisper.
+local function transcribable(path) return M.transcribable(path, IS_MAC) end
 local here = (debug.getinfo(1, "S").source:sub(2):match("^(.*)[/\\][^/\\]+$") or ".")
 
 local function exists(p) local f = io.open(p, "rb"); if f then f:close() return true end return false end
@@ -397,6 +400,12 @@ local tr_poll_items = {}
 -- Stato degli item selezionati e dei testi gia' in timeline
 ---------------------------------------------------------------------------
 local function sidecar(p) return (p:gsub("%.[^./\\]+$", "")) .. ".srt" end
+local function sidecar_json(p) return (p:gsub("%.[^./\\]+$", "")) .. ".zpwords.json" end
+local function get_source_filter()
+  local v = reaper.GetExtState("ZP_STUDIO_SUITE", "gobbo_source_filter")
+  if v == "srt_only" or v == "json_only" then return v end
+  return "auto"
+end
 
 local function refresh_rows()
   -- testi esistenti: quanti item testo per take (chiave ZP_SYNC_KEY = GUID take|tempo)
@@ -435,12 +444,14 @@ local function refresh_rows()
           if not collected then status = collect_err or T("Impossibile copiare l'SRT in Media.") end
         end
       end
+      local json_path = (get_source_filter() ~= "srt_only" and exists(sidecar_json(path))) and sidecar_json(path) or nil
+      local has_transcript = (srt_path ~= nil) or (json_path ~= nil)
       local tguid = get_s(reaper.GetSetMediaItemTakeInfo_String, take, "GUID")
       local vguid = reaper.GetTrackGUID(reaper.GetMediaItem_Track(it))
       rows[#rows + 1] = {
         name = path:match("[^/\\]+$") or path, path = path,
         wav = transcribable(path),   -- "wav" = trascrivibile (vedi AUDIO_EXT)
-        srt = srt_path ~= nil, srt_path = srt_path, markers = reaper.GetNumTakeMarkers(take),
+        srt = has_transcript, srt_path = srt_path, json_path = json_path, markers = reaper.GetNumTakeMarkers(take),
         len = reaper.GetMediaSourceLength(src),
         texts = per_take[tguid] or 0,
         made = select(2, reaper.GetProjExtState(0, MADE_SECTION, path)),
@@ -532,18 +543,21 @@ end
 local function abbina_menu()
   gfx.x, gfx.y = gfx.mouse_x, gfx.mouse_y
   local choice = gfx.showmenu(
-    T("SRT accanto al file (automatico)") .. "|" ..
-    T("SRT esterno o tradotto...") .. "|" ..
+    T("SRT / JSON accanto al file (automatico)") .. "|" ..
+    T("Riabbina da SRT / JSON (sostituisci marker)") .. "|" ..
+    T("SRT / JSON esterno o tradotto...") .. "|" ..
     T("Marker di progetto in timeline (14)") .. "|" ..
     T("Cue del WAV -> marker in timeline"))
   if choice == 1 then
     do_link(true)   -- gli item gia' abbinati restano com'erano: per rifarli c'e' Ritrascrivi
   elseif choice == 2 then
-    local ok, path = reaper.GetUserFileNameForRead("", T("SRT esterno o tradotto per gli item selezionati"), "srt")
-    if ok and path ~= "" then do_link(false, path) end
+    do_link(false)  -- sostituisce i marker usando SRT / JSON gia' presenti su disco
   elseif choice == 3 then
-    do_link_markers()
+    local ok, path = reaper.GetUserFileNameForRead("", T("SRT o JSON esterno per gli item selezionati"), "")
+    if ok and path ~= "" then do_link(false, path) end
   elseif choice == 4 then
+    do_link_markers()
+  elseif choice == 5 then
     do_cues_to_timeline()
   end
 end
@@ -587,6 +601,9 @@ local function start_batch(kind, items, with_chain, title, what)
   local plan = {}
   for i, it in ipairs(items) do plan[#plan + 1] = string.format("%d\t%s\t%s\t%s", i, it.made or "", tostring(it.len or 0), it.path) end
   write_file(dir .. sep .. "plan", table.concat(plan, "\n") .. "\n")
+  -- progetto che ha lanciato il lavoro: i risultati si annotano li', anche se intanto si cambia scheda
+  local proj, proj_fn = reaper.EnumProjects(-1)
+  write_file(dir .. sep .. "proj", tostring(proj) .. "\t" .. (proj_fn or ""))
   if with_chain then write_file(dir .. sep .. "chain", "1\n") end
   if IS_WIN then
     -- BOM UTF-8: senza, PowerShell 5.1 legge gli accenti dei percorsi come ANSI
@@ -672,19 +689,35 @@ local function speech_cli()
   return M.speech_cli_path(reaper.GetOS(), home, os.getenv("LOCALAPPDATA"), os.getenv("XDG_DATA_HOME")), home
 end
 
+-- Sincronizza motore/modello/lingua con ExtState condiviso (es. se cambiati da 43 ZP Strumenti)
+local function sync_shared_speech_prefs()
+  local e = reaper.GetExtState(EXT, ENGINE_KEY)
+  if e ~= "macwhisper" and e ~= "openai-whisper" then e = "auto" end
+  if e ~= speech_engine then
+    speech_engine = e
+    speech_models = nil
+  end
+  speech_model = reaper.GetExtState(EXT, MODEL_KEY) or ""
+  local l = reaper.GetExtState(EXT, LANG_KEY)
+  speech_lang = (l and l ~= "") and l or "it"
+end
+
 local function start_next()
+  sync_shared_speech_prefs()
   -- tutta la coda parte in background: chiudere la finestra non la ferma
   local cli = speech_cli()
   local items = {}
   for _, job in ipairs(queue) do
     local output, output_err = SRT.output_path(job, "", "trascrizione")
     if not output then status = output_err or T("Impossibile preparare Media per lo SRT."); queue = {}; return end
+    local json_out = sidecar_json(job)
     local argv = { cli, "request", job, "--language", speech_lang }
     if speech_engine ~= "auto" then argv[#argv + 1] = "--engine"; argv[#argv + 1] = speech_engine end
     if speech_model ~= "" then argv[#argv + 1] = "--model"; argv[#argv + 1] = speech_model end
-    for _, a in ipairs({ "--format", "srt", "--output", output }) do argv[#argv + 1] = a end
+    -- Una sola passata Whisper in formato JSON (.zpwords.json); l'SRT viene derivato istantaneamente al termine.
+    for _, a in ipairs({ "--format", "json", "--output", json_out }) do argv[#argv + 1] = a end
     items[#items + 1] = { path = job, len = audio_len[job], made = M.model_label(speech_model) .. " " .. speech_lang,
-      output = output, cmd = M.unix_cmd(argv), ps = M.ps_cmd(argv) }
+      output = json_out, srt_out = output, cmd = M.unix_cmd(argv), ps = M.ps_cmd(argv) }
   end
   queue = {}
   if #items == 0 then return end
@@ -696,11 +729,46 @@ local function speech_ratio()
   return tonumber(reaper.GetExtState(EXT, SPEED_KEY))
 end
 
+-- Progetto aperto che ha lanciato il lavoro della cartella dir (stessa scheda, o stesso file .rpp).
+-- nil se non e' piu' aperto: allora l'annotazione si salta, invece di finire nel progetto sbagliato.
+local function batch_project(dir)
+  local saved = read_file(dir .. sep .. "proj")
+  if not saved then return 0 end   -- lavori avviati da versioni precedenti: come prima
+  local ptr, fn = saved:match("^([^\t]*)\t(.-)%s*$")
+  local i, by_file = 0, nil
+  while true do
+    local p, pfn = reaper.EnumProjects(i)
+    if not p then break end
+    if tostring(p) == ptr then return p end
+    if fn and fn ~= "" and pfn == fn then by_file = p end
+    i = i + 1
+  end
+  return by_file
+end
+
 local function poll_job()
   running = poll_batch("trascrivi", function(e, row, dir)
     if e.code == 0 then
-      reaper.SetProjExtState(0, MADE_SECTION, e.path, row.made or "")   -- con che modello e lingua
+      local proj = batch_project(dir)
+      if proj then reaper.SetProjExtState(proj, MADE_SECTION, e.path, row.made or "") end   -- con che modello e lingua
       local output = SRT.output_path(e.path, "", "trascrizione")
+      local json_out = sidecar_json(e.path)
+      if exists(json_out) and output then
+        local jraw = read_file(json_out)
+        local mont_path = find_file("ZP_Montaggio.lua")
+        if jraw and mont_path then
+          local ok_m, mont = pcall(dofile, mont_path)
+          if ok_m and mont and mont.json_decode and mont.srt_from_transcript then
+            local ok_j, doc = pcall(mont.json_decode, jraw)
+            if ok_j and doc then
+              local srt_txt = mont.srt_from_transcript(doc)
+              if srt_txt and srt_txt ~= "" then
+                write_file(output, srt_txt)
+              end
+            end
+          end
+        end
+      end
       if output and exists(output) then SRT.register(e.path, output, "", "trascrizione") end
       -- impara la velocita' (media mobile) per stimare le prossime trascrizioni
       if row.len and row.len > 5 and e.secs > 0 then
@@ -768,6 +836,7 @@ local function load_models()
 end
 
 local function model_menu()
+  sync_shared_speech_prefs()
   if not speech_models or #speech_models == 0 then
     speech_ready()          -- se il servizio non gira lo avvia, poi riprovo
     load_models()
@@ -806,7 +875,11 @@ local function model_menu()
   end
 end
 
+local confirm_modal29 = nil
+local input_modal29 = nil
+
 local function lang_menu()
+  sync_shared_speech_prefs()
   local parts, known = {}, false
   for i, l in ipairs(M.LANGS) do
     parts[i] = (l.code == speech_lang and "!" or "") .. T(l.label)
@@ -816,15 +889,28 @@ local function lang_menu()
   gfx.x, gfx.y = gfx.mouse_x, gfx.mouse_y
   local choice = gfx.showmenu(table.concat(parts, "|"))
   local code
+
+  local function apply_custom_lang(text)
+    local c = M.clean_lang_code(text)
+    if not c then
+      status = T("Codice lingua non valido: servono 2 o 3 lettere (it, fr, yue...).")
+      return
+    end
+    speech_lang = c
+    reaper.SetExtState(EXT, LANG_KEY, speech_lang, true)
+    status = string.format(T("Lingua per le prossime trascrizioni: %s."), T(M.lang_label(speech_lang)))
+  end
   if choice > 0 and M.LANGS[choice] then
     code = M.LANGS[choice].code
   elseif choice == #M.LANGS + 1 then
-    local ok, text = reaper.GetUserInputs(T("ZP Trascrizione - lingua"), 1,
-      T("Codice della lingua (es. nl, ar, hi, yue):,extrawidth=60"), known and "" or speech_lang)
-    if ok then
-      code = M.clean_lang_code(text)
-      if not code then status = T("Codice lingua non valido: servono 2 o 3 lettere (it, fr, yue...).") end
-    end
+    input_modal29 = {
+      title    = T("ZP Trascrizione - lingua"),
+      label    = T("Codice della lingua (es. nl, ar, hi, yue):"),
+      value    = known and "" or speech_lang,
+      ok_label = T("Imposta"),
+      on_submit = apply_custom_lang,
+    }
+    return
   end
   if code then
     speech_lang = code
@@ -842,7 +928,7 @@ local function do_transcribe()
   if running then status = T("Una trascrizione e' gia' in corso."); return false end
   refresh_rows()
   local list = M.to_transcribe(rows)
-  if #list == 0 then status = T("Niente da trascrivere: gli item hanno gia' SRT o marker, o non sono WAV."); return false end
+  if #list == 0 then status = T("Niente da trascrivere: gli item hanno gia' SRT o marker, o il formato non e' supportato."); return false end
   if not speech_ready() then return false end
   queue = list
   start_next()
@@ -860,48 +946,62 @@ local function do_retranscribe()
   if running then status = T("Una trascrizione e' gia' in corso."); return end
   refresh_rows()
   local list, n_mark, n_srt = M.to_retranscribe(rows)
-  if #list == 0 then status = T("Niente da ritrascrivere: seleziona item WAV."); return end
+  if #list == 0 then status = T("Niente da ritrascrivere: seleziona item WAV o MOV (altri formati audio su Windows/Linux)."); return end
   if not speech_ready() then return end
-  -- l'SRT vecchio esiste solo se rileggi un file gia' trascritto (un file glued ha un nome
-  -- nuovo e non ce l'ha): solo allora lo metto da parte e lo dico
-  local msg = string.format(
-    T("Ritrascrivo da capo %d file, come se fossero nuovi.\n\n" ..
-    "Prima tolgo i take marker da %d item selezionati (solo da questi; Annulla li rimette).%s\n\n" ..
-    "Poi: trascrizione con %s (si cambiano dalle tendine in alto),\nAbbina e testi nel gobbo.\n" ..
-    "I testi del gobbo legati ai vecchi marker: quelli mai toccati spariscono,\n" ..
-    "quelli corretti a mano restano in mute.\n\nProcedo?"), #list, n_mark,
-    n_srt > 0 and string.format(T("\nGli SRT esistenti di %d file li rinomino in .srt.bak-<data> nella loro cartella, non li cancello."), n_srt) or "",
-    speech_choice_text())
-  if reaper.ShowMessageBox(msg, T("ZP Trascrizione - Ritrascrivi"), 4) ~= 6 then
-    status = T("Ritrascrivi annullato.")
-    return
-  end
-  local wanted = {}
-  for _, p in ipairs(list) do wanted[p] = true end
-  reaper.Undo_BeginBlock()
-  local removed = 0
-  for i = 0, reaper.CountSelectedMediaItems(0) - 1 do
-    local take = reaper.GetActiveTake(reaper.GetSelectedMediaItem(0, i))
-    local src = take and reaper.GetMediaItemTake_Source(take)
-    local path = src and reaper.GetMediaSourceFileName(src, "") or ""
-    if wanted[path] then
-      for m = reaper.GetNumTakeMarkers(take) - 1, 0, -1 do
-        reaper.DeleteTakeMarker(take, m); removed = removed + 1
+  local function execute_retranscribe()
+    local wanted = {}
+    for _, p in ipairs(list) do wanted[p] = true end
+    reaper.Undo_BeginBlock()
+    local removed = 0
+    for i = 0, reaper.CountSelectedMediaItems(0) - 1 do
+      local take = reaper.GetActiveTake(reaper.GetSelectedMediaItem(0, i))
+      local src = take and reaper.GetMediaItemTake_Source(take)
+      local path = src and reaper.GetMediaSourceFileName(src, "") or ""
+      if wanted[path] then
+        for m = reaper.GetNumTakeMarkers(take) - 1, 0, -1 do
+          reaper.DeleteTakeMarker(take, m); removed = removed + 1
+        end
       end
     end
+    reaper.Undo_EndBlock(T("ZP Trascrizione: togli i take marker per ritrascrivere"), -1)
+    reaper.UpdateArrange()
+    local stamp = os.date("%Y%m%d_%H%M%S")
+    for _, p in ipairs(list) do
+      local sc = SRT.find(p, "", "trascrizione") or sidecar(p)
+      if exists(sc) then os.rename(sc, sc .. ".bak-" .. stamp) end
+    end
+    refresh_rows()
+    chain = true
+    queue = list
+    start_next()
+    status = string.format(T("Ritrascrivo: tolti %d marker. %s"), removed, status)
   end
-  reaper.Undo_EndBlock(T("ZP Trascrizione: togli i take marker per ritrascrivere"), -1)
-  reaper.UpdateArrange()
-  local stamp = os.date("%Y%m%d_%H%M%S")
-  for _, p in ipairs(list) do
-    local sc = SRT.find(p, "", "trascrizione") or sidecar(p)
-    if exists(sc) then os.rename(sc, sc .. ".bak-" .. stamp) end
+
+  local modal_rows = {
+    { idx = "1", left = T("File da ritrascrivere"), right = tostring(#list), right_tone = "green" },
+    { idx = "2", left = T("Take marker da rimuovere"), right = tostring(n_mark) .. " (Annulla li rimette)", right_tone = "amber" },
+    { idx = "3", left = T("Modello e lingua"), right = speech_choice_text(), right_tone = "blue" },
+  }
+  if n_srt > 0 then
+    modal_rows[#modal_rows + 1] = { idx = "4", left = T("SRT esistenti"), right = string.format(T("%d rinominati in .srt.bak-<data>"), n_srt), right_tone = "blue" }
   end
-  refresh_rows()
-  chain = true
-  queue = list
-  start_next()
-  status = string.format(T("Ritrascrivo: tolti %d marker. %s"), removed, status)
+  for i, p in ipairs(list) do
+    modal_rows[#modal_rows + 1] = { idx = tostring(i), left = p:match("([^/\\]+)$") or p, right = T("Ritrascrizione + Abbina + Gobbo"), right_tone = "green" }
+  end
+  confirm_modal29 = {
+    title    = T("ZP Trascrizione - Ritrascrivi"),
+    subtitle = T("Ritrascrivo da capo i file selezionati. I testi del gobbo corretti a mano restano in mute."),
+    badge    = string.format("%d file", #list),
+    rows     = modal_rows,
+    buttons  = {
+      { id = "cancel", label = T("Annulla"), style = "default" },
+      { id = "ok",     label = T("Ritrascrivi"), style = "green" },
+    },
+    on_choice = function(cid)
+      if cid == "ok" then execute_retranscribe()
+      else status = T("Ritrascrivi annullato.") end
+    end,
+  }
 end
 
 ---------------------------------------------------------------------------
@@ -988,13 +1088,36 @@ local function do_translate()
   local eng = AG.resolve(tr_engines, tr_engine)
   if not eng then status = T("Nessun agente AI trovato (Codex, Claude, Qwen, OpenCode, Ollama)."); return end
   tr_run_engine = eng      -- quello detto nella domanda e' quello che si usa
-  local where = AG.where(eng):gsub("Il testo", "Il testo delle battute") .. "\n"
-  local msg = string.format(T("Traduco %d SRT in %s con %s.\n\n%sGli originali non vengono toccati: " ..
-    "in Media nasce Nome.%s.srt, con gli stessi tempi e un riferimento salvato nel progetto.\n\nProcedo?"), #list, T(M.lang_label(tr_lang)):lower(),
-    (AG.NAMES[eng] or eng) .. (tr_model ~= "" and (" (" .. tr_model .. ")") or ""), where, tr_lang)
-  if reaper.ShowMessageBox(msg, T("ZP Trascrizione - Traduci"), 4) ~= 6 then status = T("Traduzione annullata."); return end
-  tr_queue = list
-  tr_start_next()
+  local where = AG.where(eng):gsub("Il testo", "Il testo delle battute")
+  local eng_lbl = (AG.NAMES[eng] or eng) .. (tr_model ~= "" and (" (" .. tr_model .. ")") or "")
+  local tr_rows = {}
+  for i, job in ipairs(list) do
+    tr_rows[#tr_rows + 1] = {
+      idx        = i,
+      left       = job.path:match("([^/\\]+)$") or job.path,
+      right      = "→ " .. (job.output:match("([^/\\]+)$") or job.output),
+      right_tone = "green",
+    }
+  end
+  confirm_modal29 = {
+    title    = T("ZP Trascrizione - Traduci"),
+    subtitle = string.format(T("Traduco %d SRT in %s con %s. Gli originali non vengono toccati."), #list, T(M.lang_label(tr_lang)):lower(), eng_lbl),
+    badge    = string.format("%d SRT", #list),
+    rows     = tr_rows,
+    note     = where,
+    buttons  = {
+      { id = "cancel", label = T("Annulla"), style = "default" },
+      { id = "ok",     label = T("Traduci"), style = "green" },
+    },
+    on_choice = function(cid)
+      if cid == "ok" then
+        tr_queue = list
+        tr_start_next()
+      else
+        status = T("Traduzione annullata.")
+      end
+    end,
+  }
 end
 
 -- Menu di Traduci: lingua d'arrivo (avvia), oppure motore / modello (solo scelta).
@@ -1163,13 +1286,20 @@ local function update_title()
 end
 
 local function loop()
-  if gfx.getchar() < 0 then gfx.quit() return end
+  local ch = gfx.getchar()
+  if ch < 0 then gfx.quit() return end
   local now = os.clock()
   local down = (gfx.mouse_cap & 1) == 1
-  local clicked = down and not last_down
+  local pressed = down and not last_down
+  local modal_wheel = 0
+  if confirm_modal29 or input_modal29 then
+    modal_wheel = gfx.mouse_wheel or 0
+    gfx.mouse_wheel = 0
+  end
+  local clicked = pressed and (confirm_modal29 == nil) and (input_modal29 == nil)
   last_down = down
 
-  if now - rows_t > 1.0 then refresh_rows() end
+  if now - rows_t > 1.0 then refresh_rows(); sync_shared_speech_prefs() end
   poll_job()
   tr_poll()
   update_title()
@@ -1185,7 +1315,7 @@ local function loop()
   end
 
   UI.fill_background()
-  UI.draw_header({ title = T("Trascrizione -> Gobbo"), description = T("Seleziona gli item audio e segui la strada. Ogni tappa si puo' fare anche a mano."), description_size = 16 })
+  UI.draw_header({ title = T("Trascrizione -> Gobbo"), description = T("Audio o MOV: seleziona gli item e segui la strada."), description_size = 16 })
   UI.draw_help_button({ x = gfx.w - 54, y = 16, w = 34, h = 28 }, clicked, "tool-29")
 
   -- modello e lingua di whisper
@@ -1206,12 +1336,17 @@ local function loop()
       lang_menu()
     end
     if warn then
-      gfx.setfont(1, "Arial", 15)
+      gfx.setfont(1, "Arial", 11)
       gfx.set(1.0, 0.72, 0.30, 1)
-      gfx.x, gfx.y = pad, 130
+      gfx.x, gfx.y = pad, 124
       gfx.drawstr(UI.fit_text(warn, gfx.w - pad * 2))
     end
   end
+
+  gfx.setfont(1, "Arial", 12)
+  UI.set_color(UI.colors.muted)
+  gfx.x, gfx.y = 22, 136
+  gfx.drawstr(UI.fit_text(T("MOV: prima traccia audio -> WAV temporaneo. Serve FFmpeg. Video originale conservato."), gfx.w - 44))
 
   local steps, next_step = M.road(rows, follow)
   local y = 152
@@ -1269,7 +1404,8 @@ local function loop()
     gfx.x = gfx.w - pad - 350
     local made = (r.made and r.made ~= "") and (" (" .. r.made .. ")") or ""
     local trs = (r.translations and #r.translations > 0) and (" +" .. table.concat(r.translations, ",")) or ""
-    gfx.drawstr(string.format("%s%s%s   marker %d   testi %d", r.srt and T("SRT si") or T("SRT no"), made, trs, r.markers, r.texts))
+    local tr_lbl = (r.srt_path and r.json_path) and T("SRT+JSON") or (r.json_path and T("JSON si") or (r.srt and T("SRT si") or T("SRT no")))
+    gfx.drawstr(string.format("%s%s%s   marker %d   testi %d", tr_lbl, made, trs, r.markers, r.texts))
     y = y + 22
   end
 
@@ -1277,6 +1413,22 @@ local function loop()
   gfx.setfont(1, "Arial", 16)
   gfx.x, gfx.y = pad, gfx.h - 34
   gfx.drawstr(UI.fit_text(status, gfx.w - pad * 2))
+
+  if confirm_modal29 then
+    local choice = UI.draw_confirm_modal(confirm_modal29, pressed, modal_wheel, ch)
+    if choice then
+      local cb = confirm_modal29.on_choice
+      confirm_modal29 = nil
+      if cb then cb(choice) end
+    end
+  elseif input_modal29 then
+    local act, val = UI.draw_input_modal(input_modal29, pressed, ch)
+    if act then
+      local cb = input_modal29.on_submit
+      input_modal29 = nil
+      if act == "ok" and cb then cb(val) end
+    end
+  end
 
   gfx.update()
   reaper.defer(loop)

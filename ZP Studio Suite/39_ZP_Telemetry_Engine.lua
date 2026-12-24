@@ -1,5 +1,5 @@
 -- @description ZP Telemetry Engine - analisi organica catena, metro Brown 4.5 / Master Tone e conflitti a monte
--- @author Paolo Balestri
+-- @author ZP Suite by Paolo Balestri
 -- @version 1.0
 -- @noindex
 -- @about
@@ -770,5 +770,8 @@ if reaper.GetExtState then
     end
   end
 end
-gfx.init("ZP Telemetry Engine", dw, dh, dd, dx, dy)
+-- misura salvata = pixel veri: riaprire senza l'ingrandimento di apertura del modulo di zoom
+local saved_win = reaper.GetExtState and reaper.GetExtState(EXT_SEC, "win") ~= ""
+local init_fn = saved_win and gfx.init_saved or gfx.init
+init_fn("ZP Telemetry Engine", dw, dh, dd, dx, dy)
 main_loop()

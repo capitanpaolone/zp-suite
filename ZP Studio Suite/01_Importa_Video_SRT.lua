@@ -325,7 +325,7 @@ end
 local function setup_subtitle_track(track)
   if not track then return end
   reaper.SetMediaTrackInfo_Value(track, "B_FREEMODE", 1)
-  reaper.SetMediaTrackInfo_Value(track, "I_FREEMODE", 1)
+  reaper.SetMediaTrackInfo_Value(track, "I_FREEMODE", 2)
   reaper.SetMediaTrackInfo_Value(track, "I_HEIGHTOVERRIDE", 120)
 end
 
@@ -1601,17 +1601,33 @@ local function run_batch_import(folder, start_at, gap, flag_overlaps)
     undo_open = false
     reaper.Main_SaveProject(0, false)
 
-    reaper.ShowMessageBox(
-      "Import cartella completato.\n\n" ..
-      "Cartella: " .. folder ..
-      "\nCopie importate: " .. imported_pairs ..
-      "\nSottotitoli importati: " .. total_cues ..
-      "\nCue sovrapposte in rosso: " .. total_overlap_cues ..
-      "\nCue saltate: " .. total_skipped_cues ..
-      "\n\nProgetto salvato.",
-      "ZP Studio Suite",
-      0
-    )
+    if ZP_UI and ZP_UI.show_scrollable_dialog then
+      ZP_UI.show_scrollable_dialog({
+        title    = "ZP Studio Suite — Riepilogo Importa cartella",
+        subtitle = "Import cartella completato. Progetto salvato.",
+        badge    = string.format("%d coppie", imported_pairs),
+        rows     = {
+          { idx = "1", left = "Cartella",                  right = tostring(folder),              right_tone = "blue" },
+          { idx = "2", left = "Coppie importate",          right = tostring(imported_pairs),      right_tone = "green" },
+          { idx = "3", left = "Sottotitoli importati",     right = tostring(total_cues),          right_tone = "green" },
+          { idx = "4", left = "Cue sovrapposte in rosso",  right = tostring(total_overlap_cues),  right_tone = total_overlap_cues > 0 and "amber" or "blue" },
+          { idx = "5", left = "Cue saltate",               right = tostring(total_skipped_cues),  right_tone = total_skipped_cues > 0 and "amber" or "blue" },
+        },
+        buttons  = { { id = "ok", label = "Chiudi", style = "green" } },
+      })
+    else
+      reaper.ShowMessageBox(
+        "Import cartella completato.\n\n" ..
+        "Cartella: " .. folder ..
+        "\nCopie importate: " .. imported_pairs ..
+        "\nSottotitoli importati: " .. total_cues ..
+        "\nCue sovrapposte in rosso: " .. total_overlap_cues ..
+        "\nCue saltate: " .. total_skipped_cues ..
+        "\n\nProgetto salvato.",
+        "ZP Studio Suite",
+        0
+      )
+    end
 
   end, debug.traceback)
 

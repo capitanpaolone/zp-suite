@@ -1,6 +1,6 @@
 // @description ZP Oscilloscope 16ch
-// @version 12.3
-// @author Paolo Balestri
+// @version 12.3.1
+// @author ZP Suite by Paolo Balestri
 // @license LGPL-2.1-or-later
 // @about
 //   ### ZP Oscilloscope 16ch
@@ -13,6 +13,7 @@
 //   Sviluppata su un'idea di Paolo Balestri · Lato Cardioide (latocardioide.it)
 //   Guida completa: ZP Studio Suite/help/index.html#plugin-oscilloscope
 // @changelog
+//   12.3.1: Sviluppatore dichiarato: ZP Suite by Paolo Balestri (riga author: letta da REAPER). DSP e grafica invariati.
 //   La grafica scala in proporzione alla finestra del plugin; finestra predefinita 980x620. Solo grafica: audio invariato.
 //   Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suite (con il Cue Navigator acceso;
 //     altrimenti dice dove trovarla). Testi di aiuto in italiano o inglese secondo la lingua della Suite.
@@ -22,6 +23,7 @@
 // Mod Paolo Balestri V12 - 2026
 // License: LGPL - http://www.gnu.org/licenses/lgpl.html
 desc:ZP Oscilloscope 16ch · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
 //tags: analysis scope meter multichannel cockos
 // Autore: Cockos/Paolo Balestri 2026
 // Contatto: paolo@latocardioide.it

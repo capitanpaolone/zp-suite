@@ -11,6 +11,7 @@ from typing import Any, Protocol
 
 from zp_speech.client import request_transcription
 from zp_speech.exporters import transcript_to_srt
+from zp_speech.media import transcribe_media
 from zp_speech.providers import (
     ENGINE_CHOICES,
     MacWhisperProvider,
@@ -232,7 +233,8 @@ def main(
             payload = provider.capabilities()
             rendered = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
         else:
-            payload = provider.transcribe(
+            payload = transcribe_media(
+                provider,
                 args.source,
                 language=args.language,
                 model=args.model,

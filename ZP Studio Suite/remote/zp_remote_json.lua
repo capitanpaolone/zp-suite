@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- Strict JSON decoder for REAPER Lua. No eval/load and no external dependencies.
 local M = {}

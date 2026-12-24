@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 --[[
 ZP Studio Suite - Split Silenzi / Voice Cleaner
@@ -169,22 +170,39 @@ local MEMORY_KEYS = {
 }
 local schedule_analysis
 
+local _zp22_dir = (debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*)[/\\]") or ".")
+local _ui22_ok, _ZP_UI22 = pcall(dofile, _zp22_dir .. "/ZP_UI.lua")
+local input_modal22 = nil
+
 local function save_calibration_memory()
   local previous = reaper.GetExtState(MEMORY_SECTION, "name")
+  local function commit_memory(name)
+    if not name or name:match("^%s*$") then return end
+    name = name:gsub("[\r\n]", " "):sub(1, 48)
+    reaper.SetExtState(MEMORY_SECTION, "name", name, true)
+    for _, key in ipairs(MEMORY_KEYS) do
+      local value = state.settings[key]
+      if value ~= nil then reaper.SetExtState(MEMORY_SECTION, key, tostring(value), true) end
+    end
+    reaper.SetExtState(MEMORY_SECTION, "advanced", state.advanced and "1" or "0", true)
+    reaper.SetExtState(MEMORY_SECTION, "mode", tostring(state.mode), true)
+    reaper.SetExtState(MEMORY_SECTION, "keep_positions", state.keep_positions and "1" or "0", true)
+    reaper.SetExtState(MEMORY_SECTION, "apply_fade", state.apply_fade and "1" or "0", true)
+    state.status = "Memoria di calibrazione salvata: " .. name
+  end
+  if _ui22_ok and _ZP_UI22 and _ZP_UI22.draw_input_modal then
+    input_modal22 = {
+      title    = SCRIPT_NAME .. " — Salva calibrazione",
+      label    = "Nome memoria di calibrazione:",
+      value    = previous ~= "" and previous or "La mia calibrazione",
+      ok_label = "Salva memoria",
+      on_submit = commit_memory,
+    }
+    return
+  end
   local ok, name = reaper.GetUserInputs(SCRIPT_NAME .. " - Salva calibrazione", 1,
     "Nome memoria:,extrawidth=180", previous ~= "" and previous or "La mia calibrazione")
-  if not ok or not name or name:match("^%s*$") then return end
-  name = name:gsub("[\r\n]", " "):sub(1, 48)
-  reaper.SetExtState(MEMORY_SECTION, "name", name, true)
-  for _, key in ipairs(MEMORY_KEYS) do
-    local value = state.settings[key]
-    if value ~= nil then reaper.SetExtState(MEMORY_SECTION, key, tostring(value), true) end
-  end
-  reaper.SetExtState(MEMORY_SECTION, "advanced", state.advanced and "1" or "0", true)
-  reaper.SetExtState(MEMORY_SECTION, "mode", tostring(state.mode), true)
-  reaper.SetExtState(MEMORY_SECTION, "keep_positions", state.keep_positions and "1" or "0", true)
-  reaper.SetExtState(MEMORY_SECTION, "apply_fade", state.apply_fade and "1" or "0", true)
-  state.status = "Memoria di calibrazione salvata: " .. name
+  if ok then commit_memory(name) end
 end
 
 local function load_calibration_memory()
@@ -1038,7 +1056,7 @@ end
 
 local function button(x, y, w, h, text, active, style, enabled, disabled_reason, help_key)
   enabled = enabled ~= false
-  local over = in_rect(x, y, w, h)
+  local over = (input_modal22 == nil) and in_rect(x, y, w, h)
   local hover = enabled and over
   if over then set_help(help_key, enabled and nil or disabled_reason) end
   local c = active and COLORS.blue or (style == "danger" and COLORS.red or style == "go" and COLORS.green or style == "warn" and COLORS.orange or COLORS.panel2)
@@ -1367,11 +1385,22 @@ local function draw_gui()
     label(state.status, x + 180, footer_y + 10, 15, COLORS.muted)
   end
   local wheel_delta = (gfx.mouse_wheel or 0) - (state.last_mouse_wheel or 0)
-  if wheel_delta ~= 0 and not state.knob_hover then
+  if wheel_delta ~= 0 and not state.knob_hover and not input_modal22 then
     state.scroll_y = clamp(state.scroll_y - (wheel_delta > 0 and 55 or -55), 0, max_scroll)
   end
 
-  state.mouse_was_down = (gfx.mouse_cap & 1) == 1
+  local mouse_now = (gfx.mouse_cap & 1) == 1
+  local pressed22 = mouse_now and not state.mouse_was_down
+  if input_modal22 and _ui22_ok and _ZP_UI22 and _ZP_UI22.draw_input_modal then
+    local act, val = _ZP_UI22.draw_input_modal(input_modal22, pressed22, char)
+    if act then
+      local cb = input_modal22.on_submit
+      input_modal22 = nil
+      if act == "ok" and cb then cb(val) end
+    end
+  end
+
+  state.mouse_was_down = mouse_now
   state.last_mouse_wheel = gfx.mouse_wheel or 0
   gfx.update()
   reaper.defer(draw_gui)

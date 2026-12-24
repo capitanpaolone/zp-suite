@@ -1,22 +1,29 @@
 // @description ZP BUS Chain
-// @version 1.3.7
-// @author Paolo Balestri
+// @version 1.3.10
+// @author ZP Suite by Paolo Balestri
 // @about
 //   Catena di dinamica e colore per voce parlata, podcast e doppiaggio.
-//   Integra espansore, compressori analogici modellati (1175, LA2 Clean/Gray, MajorTom),
-//   saturazione bus ANA (CALDO, CORPO, APERTO + PAD -6 dB), Brown Guard e limiter finale 2x oversampled.
+//   Integra espansore, compressori analogici modellati (1175 Clean/Rev E, LA2 Clean/Gray + Std/Hot, MajorTom),
+//   saturazione bus ANA (CALDO, CORPO, APERTO + PAD -6 dB + manometro reale SAT %), Brown Guard e limiter finale 2x oversampled.
 //
 //   Sviluppata su un'idea di Paolo Balestri · Lato Cardioide (latocardioide.it)
 //   Guida completa: https://latocardioide.it/strumenti/ o dal pulsante '?'
 //
 //   Dynamics and bus-color processor for spoken voice, podcast and dubbing.
-//   Combines expander, modeled analog compressors (1175, LA2 Clean/Gray, MajorTom),
-//   ANA bus saturation (CALDO, CORPO, APERTO + -6 dB PAD), Brown Guard and 2x oversampled safety limiter.
+//   Combines expander, modeled analog compressors (1175 Clean/Rev E, LA2 Clean/Gray + Std/Hot, MajorTom),
+//   ANA bus saturation (CALDO, CORPO, APERTO + -6 dB PAD + live real SAT % meter), Brown Guard and 2x oversampled safety limiter.
 //
 //   Developed from an idea by Paolo Balestri · Lato Cardioide (latocardioide.it)
 //   Complete documentation: https://latocardioide.it/strumenti/ or click '?'
 // @license GPL-3.0-or-later
 // @changelog
+//   1.3.10: Pulsanti COPIA / INCOLLA con icone, stato pronto/vuoto e tooltip nella barra in basso.
+//   1.3.9: Major Tom mostra DET RMS/PK sotto la barra IN, evitando la sovrapposizione con etichetta e valore del meter.
+//   1.3.9: I valori interni del preset Brown vengono salvati nel progetto (alla riapertura non tornano ai default); CPY|PST copia anche lo stato non-slider che cambia il suono. Allineamento di fase a 1 campione sul bus parallelo (» LIM) per 1175 REV E / LA2 GRAY e nuovo selettore in testata ATT SYNC (OFF / FAST / SOFT, slider84) attivo con >= 2 compressori accesi (1175/LA2/MT, paralleli o in serie, indipendente dal Limiter).
+//   1.3.9: Aggiunto manometro reale SAT % (residuo armonico/colore RMS |wet-dry|/|dry|) nel modulo 7 ANA + fix margine destro barra tooltip (non si sovrappone piu' ai pulsanti ? / DBG / GUI / JSFX).
+//   1.3.8: Aggiunto selettore carattere 1175 CLEAN / REV E (slider83) tarato strumentalmente su UADx 1176LN Rev E:
+//     elettronica attiva FET 2N5457 + Class-A 2N3053 (H2 -61.7 dBc / H3 -75.1 dBc @ -18 dBFS, 2x OS sul solo residuo con 0.00 dB roll-off HF e MIX in fase),
+//     modulazione dinamica H3 in compressione e rilascio program-dependent; aggiunto selettore sensibilita' LA2 STD / HOT +6dB (slider82) per retrocompatibilita' 100% sui progetti esistenti.
 //   1.3.7: Taratura strumentale LA2 GRAY su UAD Teletronix LA-2A Gray: eliminata l'opacizzazione HF e la cancellazione di fase in MIX parallelo tramite oversampling 2x sul solo residuo non lineare (0.00 dB roll-off lineare, DC blocker 6 Hz sul solo residuo), risposta trasformatore UTC A-24 con apertura aria +0.81 dB @ 20 kHz, armoniche valvolari 12AX7A/12BH7A ricalibrate (H2 -58.5 dBc @ -18 dBFS, headroom morbida senza schiacciamento), sidechain con enfasi aperta che risparmia i 6-10 kHz e inviluppo cella T4B reale (attacco rapido + rilascio 50% in 60 ms con memoria fosforo). CLEAN invariato al 100%.
 //   1.3.6: Headroom intermedio e oversampling 2x per mix caldi/spot radio (-8 LUFS): LA2 GRAY passa a stadio valvolare 2x oversampled con curva asintotica (rimosso hard clamp), ANA aggiunge guardia morbida pre-folding e pulsante PAD -6 dB auto-compensato (slider81), Voice Limiter usa oversampling 2x sulla saturazione/clipper eliminando l'aliasing sulle medio-alte.
 //   1.3.5: Stadio LA2 con selettore CLEAN | GRAY (nuovo motore opto-valvolare T4B Gray con trasformatori ingresso/uscita sempre in percorso anche a 0 dB GR, armoniche H2/H3 asimmetriche con DC blocker, cella T4B dual-stage con memoria fosforo, soft knee 12 dB e sidechain R37; CLEAN retrocompatibile) + rack auto-compatto con i 7 pulsanti di presenza modulo (clic = accendi/spegni e mostra solo attivi; tasto destro = isola quel solo modulo; rimossi gli ON/OFF duplicati nei pannelli).
@@ -29,6 +36,7 @@
 //   Brown Guard: separati gli interruttori DYN (correzione che insegue il target Slope)
 //     ed EQ (quattro punti manuali); entrambi restano indipendenti dal master Brown On.
 desc:ZP BUS Chain - Voice/Music Processor · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
 options:gmem=ZPVoiceoverSharedBus
 tags: bus compression dynamics multiband voice podcast music paolo balestri lato cardioide
 
@@ -511,8 +519,12 @@ slider78:brn_slope_on=1<0,1,1{Off,On}>-Brown Slope Dynamics
 slider79:brn_eq_on=1<0,1,1{Off,On}>-Brown Manual EQ
 slider80:la2_char=0<0,1,1{Clean,Gray}>-3 LA2 Character
 slider81:analog_pad=0<0,1,1{0dB,-6dB}>-ZP ANA Headroom Pad
+slider82:la2_sens=0<0,1,1{Std,Hot (+6dB)}>-3 LA2 Sensitivity
+slider83:c1175_char=0<0,1,1{Clean,Rev E}>-2 1175 Character
+slider84:par_att_sync=0<0,2,1{Off,Fast,Soft}>-Compressor Attack Sync
 
 @init
+gfx_ext_retina = 1;
 // ---- ZP Proportional Zoom Engine (GUI-only, zero DSP impact) ----
 zp_sc = 1.0; zp_ox = 0.0; zp_vw = 900.0; zp_vh = 600.0; zp_gx = 0.0; zp_gy = 0.0; zp_mx = 0.0; zp_my = 0.0;
 function zp_rect(x, y, w, h) (
@@ -542,6 +554,30 @@ function zp_arc(x, y, r, a1, a2, aa) (
 );
 function zp_triangle(x1, y1, x2, y2, x3, y3) (
   gfx_triangle(zp_ox + (x1) * zp_sc, (y1) * zp_sc, zp_ox + (x2) * zp_sc, (y2) * zp_sc, zp_ox + (x3) * zp_sc, (y3) * zp_sc);
+);
+function bc_draw_frame(fx0, fy0, fw0, fh0) (
+  zp_rect(fx0, fy0, fw0, 1); zp_rect(fx0, fy0 + fh0 - 1, fw0, 1);
+  zp_rect(fx0, fy0, 1, fh0); zp_rect(fx0 + fw0 - 1, fy0, 1, fh0);
+);
+function bc_icon_copy(icx, icy, mbr, mbg, mbb, ir0, ig0, ib0, ia0) (
+  gfx_set(ir0, ig0, ib0, ia0); bc_draw_frame(icx, icy, 5.5, 7);
+  gfx_set(mbr, mbg, mbb, 1); zp_rect(icx + 2.5, icy + 2, 5.5, 7);
+  gfx_set(ir0, ig0, ib0, ia0); bc_draw_frame(icx + 2.5, icy + 2, 5.5, 7);
+  gfx_set(ir0, ig0, ib0, ia0 * 0.85);
+  zp_line(icx + 3.8, icy + 4.3, icx + 6.7, icy + 4.3);
+  zp_line(icx + 3.8, icy + 6.3, icx + 6.7, icy + 6.3);
+);
+function bc_icon_paste(icx, icy) (
+  bc_draw_frame(icx + 1, icy + 1.2, 6.8, 7.8);
+  zp_rect(icx + 2.7, icy, 3.4, 2.0);
+  zp_line(icx + 2.6, icy + 4.4, icx + 6.2, icy + 4.4);
+  zp_line(icx + 2.6, icy + 6.4, icx + 6.2, icy + 6.4);
+);
+function bc_icon_check(icx, icy) (
+  zp_line(icx + 1.0, icy + 4.8, icx + 3.2, icy + 7.2);
+  zp_line(icx + 3.2, icy + 7.2, icx + 7.5, icy + 2.0);
+  zp_line(icx + 1.0, icy + 5.6, icx + 3.2, icy + 8.0);
+  zp_line(icx + 3.2, icy + 8.0, icx + 7.5, icy + 2.8);
 );
 function zp_setfont(idx) ( gfx_setfont(idx); );
 function zp_setfont(idx, fname, sz) ( gfx_setfont(idx, fname, max(7, floor((sz) * zp_sc + 0.5))); );
@@ -926,6 +962,46 @@ out_capture_seconds <= 0 ? out_capture_seconds = 30;
 function db2gain(x) (10^(x*0.05));
 function gain2db(x) (20*log(max(x,0.000000000001))/log(10));
 function clamp(x,lo,hi) (x < lo ? lo : (x > hi ? hi : x));
+// Appunti estesi: dopo gli 84 slider (gmem 60002..60085) un blocco con lo stato che cambia il suono
+// ma non e' uno slider: gmem[60090] = 905501, gmem[60091] = 33 valori, valori da gmem[60092].
+// Esclusi di proposito: misure e cattura Smart Gain, durate di cattura, flag interni del preset Brown.
+function bc_cpx(i, v) ( _cp_dir ? ( gmem[60092 + i] = v; v; ) : gmem[60092 + i]; );
+function bc_cp_extras() (
+  mt_attack_ms     = bc_cpx(0, mt_attack_ms);
+  brn_amu_on       = bc_cpx(1, brn_amu_on);
+  brn_points_dyn   = bc_cpx(2, brn_points_dyn);
+  brn_user1        = bc_cpx(3, brn_user1);
+  brn_user2        = bc_cpx(4, brn_user2);
+  brn_user3        = bc_cpx(5, brn_user3);
+  brn_user4        = bc_cpx(6, brn_user4);
+  brn_xmove1       = bc_cpx(7, brn_xmove1);
+  brn_xmove2       = bc_cpx(8, brn_xmove2);
+  brn_xmove3       = bc_cpx(9, brn_xmove3);
+  brn_xmove4       = bc_cpx(10, brn_xmove4);
+  brn_manual_armed = bc_cpx(11, brn_manual_armed);
+  out_preset_sel   = bc_cpx(12, out_preset_sel);
+  // Valori interni del preset Brown (non slider, non salvati nel progetto): limiti, crossover, filtri, cut/boost.
+  brn_max_cut      = bc_cpx(13, brn_max_cut);
+  brn_max_boost    = bc_cpx(14, brn_max_boost);
+  brn_low_protect  = bc_cpx(15, brn_low_protect);
+  brn_xover_lm     = bc_cpx(16, brn_xover_lm);
+  brn_xover_mid    = bc_cpx(17, brn_xover_mid);
+  brn_xover_high   = bc_cpx(18, brn_xover_high);
+  brn_hpf          = bc_cpx(19, brn_hpf);
+  brn_hpf_slope    = bc_cpx(20, brn_hpf_slope);
+  brn_lpf          = bc_cpx(21, brn_lpf);
+  brn_lpf_slope    = bc_cpx(22, brn_lpf_slope);
+  brn_out_trim     = bc_cpx(23, brn_out_trim);
+  brn_mix          = bc_cpx(24, brn_mix);
+  brn_cut1         = bc_cpx(25, brn_cut1);
+  brn_cut2         = bc_cpx(26, brn_cut2);
+  brn_cut3         = bc_cpx(27, brn_cut3);
+  brn_cut4         = bc_cpx(28, brn_cut4);
+  brn_boost1       = bc_cpx(29, brn_boost1);
+  brn_boost2       = bc_cpx(30, brn_boost2);
+  brn_boost3       = bc_cpx(31, brn_boost3);
+  brn_boost4       = bc_cpx(32, brn_boost4);
+);
 function slider_mask(sl_id) ( 2 ^ (sl_id - 1); );
 function mono_lufs_comp() ( auto_mono_mode >= 0.5 ? 3.0 : 0.0; );
 function out_lr_lufs_target() ( clamp(out_target_lr + 1, -30, -10); );
@@ -1091,6 +1167,23 @@ function la2_tube_nl(v) local(v2, q, q2, sat, s2, odd, even)
   s2 = sat * sat;
   odd = -0.00028 * sat * s2 - 0.011 * sat * s2 * s2 / (1.0 + 0.35 * s2 * s2);
   even = -0.019 * s2 / (1.0 + 0.12 * v2);
+  (sat - v) + even + odd;
+);
+
+function c1175_fet_nl(v, gr_abs) local(v2, q, q2, sat, s2, c3_eff, even, odd)
+(
+  // Residuo non lineare puro f(v) - v calibrato strumentalmente su UADx 1176LN Rev E (Blackface):
+  // elettronica attiva FET 2N5457 + Class-A 2N3053 (0.000 dB roll-off lineare):
+  //   a 0 dB GR @ -18 dBFS -> H2 = -61.7 dBc, H3 = -75.1 dBc; @ -6 dBFS -> H2 = -50.0 dBc, H3 = -51.1 dBc
+  //   in compressione (gr_abs > 0) -> modulazione H3 del FET (+6..+10 dB di terza armonica dinamica).
+  v2 = v * v;
+  q = v * 0.42;
+  q2 = q * q;
+  sat = v / sqrt(sqrt(1.0 + q2 * q2));
+  s2 = sat * sat;
+  c3_eff = 0.04437 + 0.018 * min(12.0, max(0.0, gr_abs));
+  even = 0.01306 * s2 / (1.0 + 0.10 * v2);
+  odd  = -c3_eff * sat * s2 / (1.0 + 0.25 * s2);
   (sat - v) + even + odd;
 );
 
@@ -1332,7 +1425,7 @@ function compute_dsp_params()
   gate_hold_spl = max(0, min(0.12*srate, gate_rel_spl * 0.12));
   gate_rel_mul = db2gain(-(60/gate_rel_spl));
   gate_rel2_mul = db2gain(-(60/gate_rel2_spl));
-  // 1175
+  // 1175 (Clean + Rev E FET/Class-A engine calibrated on UADx 1176LN Rev E)
   c1175_thr = c1175_thresh + profile_1175;
   c1175_ratio_eff = max(1, c1175_ratio);
   c1175_makeup_g = db2gain(c1175_makeup);
@@ -1341,8 +1434,13 @@ function compute_dsp_params()
   c1175_det_c = exp(-1000/(10*srate));
   c1175_mix_w = c1175_mix*0.01;
   c1175_rel_lin_step = 26/srate;
+  c1175_char_i = c1175_char >= 0.5 ? 1 : 0;
+  c1175_dc_c = exp(-2*$pi*6/srate);
+  c1175_mem_att_c = exp(-1000/(120.0*srate));
+  c1175_mem_rel_c = exp(-1000/(900.0*srate));
   // LA2 (Clean + Gray T4B tube/transformer engine calibrated on UAD Teletronix LA-2A Gray)
-  la2_thr = -40 + (100 - la2_peakred)*0.32 + profile_la2*0.3;
+  la2_sens_off = la2_sens >= 0.5 ? -6.0 : 0.0;
+  la2_thr = -40 + (100 - la2_peakred)*0.32 + profile_la2*0.3 + la2_sens_off;
   la2_ratio_eff = la2_mode ? 10 : 3;
   la2_makeup_g = db2gain(la2_gain);
   la2_att_c = exp(-1000/(10*srate));
@@ -1389,6 +1487,14 @@ function compute_dsp_params()
   mt_rms_c = mt_detect ? exp(-1000/(10*srate)) : exp(-1000/(0.25*srate));
   mt_mix_w = mt_mix*0.01;
   mt_rel_lin_step = 18/srate;
+  // Compressor Attack Sync (slider84: 0=Off, 1=Fast, 2=Soft): attivo con >= 2 compressori accesi (1175/LA2/MT), in parallelo o serie, indipendente dal Limiter
+  par_comp_cnt = (c1175_on ? 1 : 0) + (la2_on ? 1 : 0) + (mt_on ? 1 : 0);
+  par_att_sync_i = floor(par_att_sync + 0.5);
+  att_sync_active = (par_att_sync_i >= 1 && par_comp_cnt >= 2) ? 1 : 0;
+  par_sync_fast_ms = c1175_on ? max(0.05, c1175_att_us * 0.001) : 0.5;
+  par_sync_ms = par_att_sync_i == 1 ? par_sync_fast_ms : 5.0;
+  par_sync_att_c = exp(-1000.0 / (max(0.05, par_sync_ms) * srate));
+  par_sync_det_c = par_att_sync_i == 1 ? exp(-1000.0 / (0.35 * srate)) : exp(-1000.0 / (1.5 * srate));
   // Shared sidechain highpass controls for compressor detectors (1175/LA2/MT).
   c1175_sc_hpf_hz = min(max(c1175_sc_hpf, 20), srate*0.45);
   la2_sc_hpf_hz = min(max(la2_sc_hpf, 20), srate*0.45);
@@ -2060,6 +2166,36 @@ file_var(0, brn_xmove3);
 file_var(0, brn_xmove4);
 file_var(0, mt_attack_ms);
 file_var(0, brn_points_dyn);
+// Valori interni del preset Brown (non sono slider): senza salvarli, alla riapertura del progetto
+// tornavano ai default di @init perche' il preset non viene riapplicato (last_brn_preset e' salvato).
+// Blocco in coda con marcatore: i progetti salvati prima non lo hanno e restano come prima.
+brn_ser_writing = file_avail(0) < 0;
+brn_ser_writing ? brn_ser_tag = 905601;
+brn_ser_writing || file_avail(0) > 0 ? (
+  file_var(0, brn_ser_tag);
+  brn_ser_tag == 905601 ? (
+    file_var(0, brn_max_cut);
+    file_var(0, brn_max_boost);
+    file_var(0, brn_low_protect);
+    file_var(0, brn_xover_lm);
+    file_var(0, brn_xover_mid);
+    file_var(0, brn_xover_high);
+    file_var(0, brn_hpf);
+    file_var(0, brn_hpf_slope);
+    file_var(0, brn_lpf);
+    file_var(0, brn_lpf_slope);
+    file_var(0, brn_out_trim);
+    file_var(0, brn_mix);
+    file_var(0, brn_cut1);
+    file_var(0, brn_cut2);
+    file_var(0, brn_cut3);
+    file_var(0, brn_cut4);
+    file_var(0, brn_boost1);
+    file_var(0, brn_boost2);
+    file_var(0, brn_boost3);
+    file_var(0, brn_boost4);
+  );
+);
 brn_amu_on = brn_amu_on >= 0.5 ? 1 : 0;
 brn_points_dyn = brn_points_dyn >= 0.5 ? 1 : 0;
 brn_user1 = clamp(brn_user1, -6, 6);
@@ -2118,6 +2254,7 @@ zp3_b >= 0 ? (
   zp3_dyneq = brn_on >= 0.5 ? max(max(abs(brn_gd1), abs(brn_gd2)), max(abs(brn_gd3), abs(brn_gd4))) : 0;
   zp3_harm  = analog_on >= 0.5 ? clamp(analog_drive * analog_mix * 0.01, 0, 100) : 0;
   la2_on >= 0.5 && la2_char >= 0.5 ? ( zp3_harm = max(zp3_harm, 18 * la2_mix_w); );
+  c1175_on >= 0.5 && c1175_char >= 0.5 ? ( zp3_harm = max(zp3_harm, 16 * c1175_mix_w); );
   gmem[zp3_b + 3] = zp3_prev_key;
   gmem[zp3_b + 4] = 1;
   gmem[zp3_b + 5] = zp3_tr;
@@ -2155,7 +2292,8 @@ zp3_b >= 0 ? (
 
 @sample
 function process_1175()
-local(detL2, detR2, det2, over2, tgt_gr2, rel_exp2, rel_lin2, wetL, wetR, comp1_sig)
+local(detL2, detR2, det2, over2, tgt_gr2, rel_exp2, rel_lin2, wetL, wetR, comp1_sig,
+      gr_abs, mem_in, rel_c_eff, t_cur, t_mid, r_m, r_c, r_os, att_c_eff, det_c_eff)
 (
   pk_1175_in_env = peak_meter_tick(max(abs(route_in_l), abs(route_in_r)), pk_1175_in_env);
   pk_1175_in_db = gain2db(pk_1175_in_env);
@@ -2167,15 +2305,67 @@ local(detL2, detR2, det2, over2, tgt_gr2, rel_exp2, rel_lin2, wetL, wetR, comp1_
       c1175_sc_lp2L = (1-c1175_sc_hpf_c)*detL2 + c1175_sc_hpf_c*c1175_sc_lp2L; c1175_sc_lp2R = (1-c1175_sc_hpf_c)*detR2 + c1175_sc_hpf_c*c1175_sc_lp2R;
       detL2 -= c1175_sc_lp2L; detR2 -= c1175_sc_lp2R;
     );
-    det2 = max(abs(detL2), abs(detR2)); det2 = det2*det2; c1175_env = det2 + c1175_det_c*(c1175_env-det2); det2 = sqrt(max(c1175_env,0.000000000001));
+    det_c_eff = att_sync_active ? par_sync_det_c : c1175_det_c;
+    att_c_eff = att_sync_active ? par_sync_att_c : c1175_att_c;
+    det2 = max(abs(detL2), abs(detR2)); det2 = det2*det2; c1175_env = det2 + det_c_eff*(c1175_env-det2); det2 = sqrt(max(c1175_env,0.000000000001));
     over2 = max(0, gain2db(det2) - c1175_thr); tgt_gr2 = -over2*(c1175_ratio_eff-1)/c1175_ratio_eff;
-    tgt_gr2 < c1175_gr_db ? (c1175_gr_db = tgt_gr2 + c1175_att_c*(c1175_gr_db - tgt_gr2);) : (
-      rel_exp2 = tgt_gr2 + c1175_rel_c*(c1175_gr_db - tgt_gr2);
-      dense_mode && lim_on ? (rel_lin2 = min(0, c1175_gr_db + c1175_rel_lin_step); c1175_gr_db = max(rel_exp2, rel_lin2);) : (c1175_gr_db = rel_exp2;);
+    c1175_char_i >= 0.5 ? (
+      // --- 1175 REV E: Rilascio program-dependent (doppio RC) + elettronica attiva FET/Class-A 2x OS ---
+      !c1175_reve_active_prev ? (
+        c1175_os_px_l = route_in_l * db2gain(c1175_gr_db) * c1175_makeup_g;
+        c1175_os_px_r = route_in_r * db2gain(c1175_gr_db) * c1175_makeup_g;
+        c1175_os_ym_l = c1175_os_yc_l = c1175_os_ym_r = c1175_os_yc_r = 0;
+        c1175_dc_l = c1175_dc_r = 0;
+        c1175_dry_d1_l = route_in_l; c1175_dry_d1_r = route_in_r;
+        c1175_rel_mem = 0;
+        c1175_reve_active_prev = 1;
+      );
+      mem_in = min(1.0, abs(tgt_gr2) * 0.08);
+      c1175_rel_mem = mem_in + (mem_in > c1175_rel_mem ? c1175_mem_att_c : c1175_mem_rel_c) * (c1175_rel_mem - mem_in);
+      rel_c_eff = exp(-1000.0 / (max(1.0, c1175_rel * (1.0 + 0.70 * c1175_rel_mem)) * srate));
+      tgt_gr2 < c1175_gr_db ? (c1175_gr_db = tgt_gr2 + att_c_eff*(c1175_gr_db - tgt_gr2);) : (
+        rel_exp2 = tgt_gr2 + rel_c_eff*(c1175_gr_db - tgt_gr2);
+        dense_mode && lim_on ? (rel_lin2 = min(0, c1175_gr_db + c1175_rel_lin_step); c1175_gr_db = max(rel_exp2, rel_lin2);) : (c1175_gr_db = rel_exp2;);
+      );
+      c1175_g = db2gain(c1175_gr_db) * c1175_makeup_g;
+      gr_abs = max(0.0, -c1175_gr_db);
+
+      t_cur = route_in_l * c1175_g;
+      t_mid = 0.5 * (c1175_os_px_l + t_cur);
+      r_m = c1175_fet_nl(t_mid, gr_abs);
+      r_c = c1175_fet_nl(t_cur, gr_abs);
+      r_os = 0.25 * c1175_os_ym_l + 0.50 * c1175_os_yc_l + 0.25 * r_m;
+      c1175_os_ym_l = r_m; c1175_os_yc_l = r_c;
+      c1175_dc_l = r_os + c1175_dc_c * (c1175_dc_l - r_os);
+      wetL = c1175_os_px_l + (r_os - c1175_dc_l);
+      c1175_os_px_l = t_cur;
+
+      t_cur = route_in_r * c1175_g;
+      t_mid = 0.5 * (c1175_os_px_r + t_cur);
+      r_m = c1175_fet_nl(t_mid, gr_abs);
+      r_c = c1175_fet_nl(t_cur, gr_abs);
+      r_os = 0.25 * c1175_os_ym_r + 0.50 * c1175_os_yc_r + 0.25 * r_m;
+      c1175_os_ym_r = r_m; c1175_os_yc_r = r_c;
+      c1175_dc_r = r_os + c1175_dc_c * (c1175_dc_r - r_os);
+      wetR = c1175_os_px_r + (r_os - c1175_dc_r);
+      c1175_os_px_r = t_cur;
+
+      route_out_l = wetL*c1175_mix_w + c1175_dry_d1_l*(1-c1175_mix_w);
+      route_out_r = wetR*c1175_mix_w + c1175_dry_d1_r*(1-c1175_mix_w);
+      c1175_dry_d1_l = route_in_l;
+      c1175_dry_d1_r = route_in_r;
+    ) : (
+      // --- 1175 CLEAN (legacy originale, retrocompatibile al 100%) ---
+      c1175_reve_active_prev = 0;
+      tgt_gr2 < c1175_gr_db ? (c1175_gr_db = tgt_gr2 + att_c_eff*(c1175_gr_db - tgt_gr2);) : (
+        rel_exp2 = tgt_gr2 + c1175_rel_c*(c1175_gr_db - tgt_gr2);
+        dense_mode && lim_on ? (rel_lin2 = min(0, c1175_gr_db + c1175_rel_lin_step); c1175_gr_db = max(rel_exp2, rel_lin2);) : (c1175_gr_db = rel_exp2;);
+      );
+      c1175_g = db2gain(c1175_gr_db) * c1175_makeup_g; wetL = route_in_l * c1175_g; wetR = route_in_r * c1175_g;
+      route_out_l = wetL*c1175_mix_w + route_in_l*(1-c1175_mix_w); route_out_r = wetR*c1175_mix_w + route_in_r*(1-c1175_mix_w);
     );
-    c1175_g = db2gain(c1175_gr_db) * c1175_makeup_g; wetL = route_in_l * c1175_g; wetR = route_in_r * c1175_g;
-    route_out_l = wetL*c1175_mix_w + route_in_l*(1-c1175_mix_w); route_out_r = wetR*c1175_mix_w + route_in_r*(1-c1175_mix_w);
   ) : (
+    c1175_reve_active_prev = 0;
     route_out_l = route_in_l; route_out_r = route_in_r;
   );
 
@@ -2196,8 +2386,14 @@ local(dry_l, dry_r)
     process_1175();
 
     c1175_on ? (
-      par_bus_l += route_out_l * par_gain;
-      par_bus_r += route_out_r * par_gain;
+      c1175_char_i >= 0.5 ? (
+        par_has_os_send = 1;
+        par_d1_l += route_out_l * par_gain;
+        par_d1_r += route_out_r * par_gain;
+      ) : (
+        par_d0_l += route_out_l * par_gain;
+        par_d0_r += route_out_r * par_gain;
+      );
     );
 
     route_out_l = dry_l;
@@ -2211,10 +2407,11 @@ local(dry_l, dry_r)
 function process_la2()
 local(detL3, detR3, det3, over3, tgt_gr3, ccoef3, wetL, wetR, la2_sig,
       lm_l, lm_r, kn, diff, kt, r_eff, mem_in, slow_ms, slow_c, w_slow,
-      t_cur, t_mid, r_m, r_c, r_os, wet_tube)
+      t_cur, t_mid, r_m, r_c, r_os, wet_tube, la2_sync_on, la2_det_eff, la2_att_f_eff, la2_att_s_eff)
 (
   pk_la2_in_env = peak_meter_tick(max(abs(route_in_l), abs(route_in_r)), pk_la2_in_env);
   pk_la2_in_db = gain2db(pk_la2_in_env);
+  la2_sync_on = att_sync_active;
   la2_on ? (
     la2_char_i >= 0.5 ? (
       // --- LA2 GRAY: Calibrato su UAD Teletronix LA-2A Gray (T4B dual-stage + 12AX7A/12BH7A + UTC A-24) ---
@@ -2254,7 +2451,8 @@ local(detL3, detR3, det3, over3, tgt_gr3, ccoef3, wetL, wetR, la2_sig,
       detR3 = (0.50 * la2_sc_hf_r + 0.50 * detR3) + 0.16 * lm_r;
 
       det3 = 0.5*(detL3*detL3 + detR3*detR3);
-      la2_env = det3 + la2_g_det_c*(la2_env - det3);
+      la2_det_eff = la2_sync_on ? par_sync_det_c : la2_g_det_c;
+      la2_env = det3 + la2_det_eff*(la2_env - det3);
       det3 = sqrt(max(la2_env, 0.000000000001));
 
       // 2. Soft knee ottico 11 dB + ratio progressivo UAD Gray + cella T4B dual-stage con memoria fosforo
@@ -2276,8 +2474,10 @@ local(detL3, detR3, det3, over3, tgt_gr3, ccoef3, wetL, wetR, la2_sig,
       slow_ms = 540.0 + la2_t4_mem * 420.0;
       slow_c = exp(-1000.0 / (slow_ms * srate));
 
-      la2_t4_fast = tgt_gr3 + (tgt_gr3 < la2_t4_fast ? la2_t4_att_fast_c : la2_t4_rel_fast_c) * (la2_t4_fast - tgt_gr3);
-      la2_t4_slow = tgt_gr3 + (tgt_gr3 < la2_t4_slow ? la2_t4_att_slow_c : slow_c) * (la2_t4_slow - tgt_gr3);
+      la2_att_f_eff = la2_sync_on ? par_sync_att_c : la2_t4_att_fast_c;
+      la2_att_s_eff = la2_sync_on ? par_sync_att_c : la2_t4_att_slow_c;
+      la2_t4_fast = tgt_gr3 + (tgt_gr3 < la2_t4_fast ? la2_att_f_eff : la2_t4_rel_fast_c) * (la2_t4_fast - tgt_gr3);
+      la2_t4_slow = tgt_gr3 + (tgt_gr3 < la2_t4_slow ? la2_att_s_eff : slow_c) * (la2_t4_slow - tgt_gr3);
       w_slow = 0.23 + 0.05 * la2_t4_mem;
       la2_gr_db = (1.0 - w_slow) * la2_t4_fast + w_slow * la2_t4_slow;
 
@@ -2325,9 +2525,9 @@ local(detL3, detR3, det3, over3, tgt_gr3, ccoef3, wetL, wetR, la2_sig,
         la2_sc_lp2L = (1-la2_sc_hpf_c)*detL3 + la2_sc_hpf_c*la2_sc_lp2L; la2_sc_lp2R = (1-la2_sc_hpf_c)*detR3 + la2_sc_hpf_c*la2_sc_lp2R;
         detL3 -= la2_sc_lp2L; detR3 -= la2_sc_lp2R;
       );
-      det3 = 0.5*(detL3*detL3 + detR3*detR3); la2_env = det3 + la2_det_c*(la2_env-det3); det3 = sqrt(max(la2_env,0.000000000001));
+      det3 = 0.5*(detL3*detL3 + detR3*detR3); la2_det_eff = la2_sync_on ? par_sync_det_c : la2_det_c; la2_env = det3 + la2_det_eff*(la2_env-det3); det3 = sqrt(max(la2_env,0.000000000001));
       over3 = max(0, gain2db(det3) - la2_thr); tgt_gr3 = -over3*(la2_ratio_eff-1)/la2_ratio_eff;
-      ccoef3 = tgt_gr3 < la2_gr_db ? la2_att_c : la2_rel_c; la2_gr_db = tgt_gr3 + ccoef3*(la2_gr_db-tgt_gr3);
+      ccoef3 = tgt_gr3 < la2_gr_db ? (la2_sync_on ? par_sync_att_c : la2_att_c) : la2_rel_c; la2_gr_db = tgt_gr3 + ccoef3*(la2_gr_db-tgt_gr3);
       la2_g = db2gain(la2_gr_db)*la2_makeup_g; wetL = route_in_l * la2_g; wetR = route_in_r * la2_g;
       route_out_l = wetL*la2_mix_w + route_in_l*(1-la2_mix_w); route_out_r = wetR*la2_mix_w + route_in_r*(1-la2_mix_w);
     );
@@ -2353,8 +2553,14 @@ local(dry_l, dry_r, send_l, send_r)
     process_la2();
 
     la2_on ? (
-      par_bus_l += route_out_l * par_gain;
-      par_bus_r += route_out_r * par_gain;
+      la2_char_i >= 0.5 ? (
+        par_has_os_send = 1;
+        par_d1_l += route_out_l * par_gain;
+        par_d1_r += route_out_r * par_gain;
+      ) : (
+        par_d0_l += route_out_l * par_gain;
+        par_d0_r += route_out_r * par_gain;
+      );
     );
 
     route_out_l = dry_l;
@@ -2378,9 +2584,9 @@ local(srcL, srcR, pk4, det4, over4, dyn_att, dyn_rel, ratio4, tgt_gr4, rel_exp4,
       srcL -= mt_sc_lp2L; srcR -= mt_sc_lp2R;
     );
     pk4 = max(abs(srcL),abs(srcR)); det4 = mt_detect ? (0.5*(srcL*srcL + srcR*srcR)) : (pk4*pk4);
-    mt_env = det4 + mt_rms_c*(mt_env - det4); det4 = sqrt(max(mt_env,0.000000000001)); mt_det_active_db = gain2db(det4);
+    mt_env = det4 + (att_sync_active ? par_sync_det_c : mt_rms_c)*(mt_env - det4); det4 = sqrt(max(mt_env,0.000000000001)); mt_det_active_db = gain2db(det4);
     over4 = max(0, gain2db(det4) - mt_thr);
-    dyn_att = exp(-1/(max(0.0002, mt_attack_base_s/(1+over4))*srate));
+    dyn_att = att_sync_active ? par_sync_att_c : exp(-1/(max(0.0002, mt_attack_base_s/(1+over4))*srate));
     dyn_rel = exp(-1/(max(0.03, over4/125 + 0.05)*srate));
     ratio4 = mt_knee ? (1 + (mt_ratio_eff-1)*min(over4,6)/6) : mt_ratio_eff; tgt_gr4 = -over4*(ratio4-1)/ratio4;
     tgt_gr4 < mt_gr_db ? (mt_gr_db = tgt_gr4 + dyn_att*(mt_gr_db - tgt_gr4);) : (
@@ -2415,8 +2621,8 @@ local(dry_l, dry_r, send_l, send_r, par_gain)
     send_r = route_out_r;
 
     par_gain = 10^(par_return_db/20);
-    par_bus_l += send_l * par_gain;
-    par_bus_r += send_r * par_gain;
+    par_d0_l += send_l * par_gain;
+    par_d0_r += send_r * par_gain;
 
     route_out_l = dry_l;
     route_out_r = dry_r;
@@ -2602,8 +2808,8 @@ local(dry_l, dry_r, send_l, send_r, par_gain)
     send_r = route_out_r;
 
     par_gain = 10^(par_return_db/20);
-    par_bus_l += send_l * par_gain;
-    par_bus_r += send_r * par_gain;
+    par_d0_l += send_l * par_gain;
+    par_d0_r += send_r * par_gain;
 
     route_out_l = dry_l;
     route_out_r = dry_r;
@@ -2678,6 +2884,9 @@ dbg_gate_db = gain2db(sqrt(max(dbg_gate_env,0.000000000001)));
 s2L = s1L; s2R = s1R;
 mobile_in_l = s2L; mobile_in_r = s2R;
 par_bus_l = 0; par_bus_r = 0;
+par_d0_l = 0; par_d0_r = 0;
+par_d1_l = 0; par_d1_r = 0;
+par_has_os_send = 0;
 par_gain = 10^(par_return_db/20);
 route_order == 0 ? (
   // CLASSIC: 1175 → LA2 → MT → BRN
@@ -2784,7 +2993,19 @@ analog_on >= 0.5 && analog_mix_w > 0 && analog_drive_n > 0 ? (
   analog_rect = abs(analog_wetR); analog_curve = 1-cos(analog_rect); analog_wetR >= 0 ? analog_wetR -= analog_curve : analog_wetR += analog_curve;
   analog_wetL *= analog_profile_out * analog_pad_out; analog_wetR *= analog_profile_out * analog_pad_out;
   analog_colorL = analog_dryL*(1-analog_drive_n)+analog_wetL*analog_drive_n; analog_colorR = analog_dryR*(1-analog_drive_n)+analog_wetR*analog_drive_n;
-  bL = (analog_dryL*(1-analog_mix_w)+analog_colorL*analog_mix_w)*analog_out_gain_g; bR = (analog_dryR*(1-analog_mix_w)+analog_colorR*analog_mix_w)*analog_out_gain_g;
+  analog_effL = analog_dryL*(1-analog_mix_w)+analog_colorL*analog_mix_w;
+  analog_effR = analog_dryR*(1-analog_mix_w)+analog_colorR*analog_mix_w;
+  // Misura reale dell'impronta armonica/colore ANA: rapporto RMS |wet_unity - dry| / |dry| (%)
+  analog_dp = 0.5*((analog_effL - analog_dryL)*(analog_effL - analog_dryL) + (analog_effR - analog_dryR)*(analog_effR - analog_dryR));
+  analog_sp = 0.5*(analog_dryL*analog_dryL + analog_dryR*analog_dryR);
+  analog_diff_env = analog_dp + dbg_meter_c*(analog_diff_env - analog_dp);
+  analog_dry_env  = analog_sp + dbg_meter_c*(analog_dry_env  - analog_sp);
+  ui_analog_sat_pct = analog_dry_env > 0.00000001 ? clamp(100.0 * sqrt(analog_diff_env / analog_dry_env), 0, 100) : 0;
+  bL = analog_effL*analog_out_gain_g; bR = analog_effR*analog_out_gain_g;
+) : (
+  analog_diff_env *= dbg_meter_c;
+  analog_dry_env  *= dbg_meter_c;
+  ui_analog_sat_pct *= 0.999;
 );
 pk_analog_env = peak_meter_tick(max(abs(bL), abs(bR)), pk_analog_env); pk_analog_db = gain2db(pk_analog_env);
 dense_mode && lim_on ? (
@@ -2792,7 +3013,22 @@ dense_mode && lim_on ? (
   absbL > dense_soft_thr_g ? (sgL = bL < 0 ? -1 : 1; xL = (absbL/dense_soft_thr_g)*dense_soft_drive; yL = tanh_fast(xL)/dense_soft_drive; softL = sgL * dense_soft_thr_g * yL; bL = bL*(1-dense_soft_mix) + softL*dense_soft_mix;);
   absbR > dense_soft_thr_g ? (sgR = bR < 0 ? -1 : 1; xR = (absbR/dense_soft_thr_g)*dense_soft_drive; yR = tanh_fast(xR)/dense_soft_drive; softR = sgR * dense_soft_thr_g * yR; bR = bR*(1-dense_soft_mix) + softR*dense_soft_mix;);
 );
-cL = bL + par_bus_l; cR = bR + par_bus_r;
+// Somma bus parallelo coerente di fase al campione: se almeno un send parallelo e' 2x OS (1175 REV E / LA2 GRAY, 1 campione),
+// allinea a 1 campione anche il segnale dry bL/bR e gli eventuali send a 0 campioni (MT / CLEAN / BRN) evitando comb sulle consonanti.
+par_has_os_send ? (
+  !par_os_align_prev ? (
+    par_dry_d1_l = bL; par_dry_d1_r = bR;
+    par_s0_d1_l = par_d0_l; par_s0_d1_r = par_d0_r;
+    par_os_align_prev = 1;
+  );
+  cL = par_dry_d1_l + par_s0_d1_l + par_d1_l;
+  cR = par_dry_d1_r + par_s0_d1_r + par_d1_r;
+  par_dry_d1_l = bL; par_dry_d1_r = bR;
+  par_s0_d1_l = par_d0_l; par_s0_d1_r = par_d0_r;
+) : (
+  par_os_align_prev = 0;
+  cL = bL + par_d0_l; cR = bR + par_d0_r;
+);
 lim_on ? (
   cL *= lim_pre_g; cR *= lim_pre_g; truepeak_full = max(abs(cL), abs(cR));
   bus_beta_on ? (
@@ -3028,7 +3264,7 @@ lra_needs_reset ? (
 );
 
 @gfx 880 560
-zp_dw = 792.0; zp_sc = max(0.55, min(2.4, gfx_w / zp_dw)); zp_ox = 0.0; zp_vw = zp_dw; zp_vh = max(240.0, gfx_h / zp_sc); zp_mx = (mouse_x - zp_ox) / zp_sc; zp_my = mouse_y / zp_sc;
+zp_dw = 792.0; zp_sc = max(0.55, min(4.8, gfx_w / zp_dw)); zp_ox = 0.0; zp_vw = zp_dw; zp_vh = max(240.0, gfx_h / zp_sc); zp_mx = (mouse_x - zp_ox) / zp_sc; zp_my = mouse_y / zp_sc;
 
 // Ponte guida: acceso solo se il battito del Cue Navigator (gmem 3900) e' cambiato negli ultimi 3 s
 zp_hb = gmem[3900]; zp_hb_now = time_precise();
@@ -3110,6 +3346,9 @@ function set_ui_slider(sl_idx, new_val) local(mask)(
   ) : sl_idx == 81 ? (
     sliderchange(slider81);
     slider_automate(slider81);
+  ) : sl_idx == 84 ? (
+    sliderchange(slider84);
+    slider_automate(slider84);
   ) : (
     sliderchange(slider(sl_idx));
     slider_automate(slider(sl_idx));
@@ -3435,6 +3674,83 @@ local(g, act_w, clr_w, ord_w, hv_act, hv_clr, is_act, _tw, _th)
   route_order == 3 ? strcpy(#_ord, "ORD: DNS") :
                      strcpy(#_ord, "ORD: BRN");
   ui_tab_button_route_order(x + act_w + clr_w + g*2, y, ord_w, h, #_ord, 135);
+);
+
+function draw_att_sync_bar(x, y, w, h, sl_idx)
+local(comp_cnt, en, cur, lbl_w, bw, bg, bx, i, hv, sel, _tw, _th, st_x, st_w)
+(
+  comp_cnt = (floor(slider(13)+0.5) > 0 ? 1 : 0) + (floor(slider(20)+0.5) > 0 ? 1 : 0) + (floor(slider(25)+0.5) > 0 ? 1 : 0);
+  en = comp_cnt >= 2;
+  cur = floor(slider(sl_idx)+0.5);
+  lbl_w = 56;
+  bw = 50; bg = 4;
+  // Etichetta a sinistra
+  zp_setfont(1, "Arial", 9, 'b');
+  en ? gfx_set(0.68, 0.78, 0.88, 1) : gfx_set(0.40, 0.44, 0.50, 0.9);
+  zp_gx = x + 2; zp_gy = y + floor((h - 9) * 0.5);
+  zp_drawstr("ATT SYNC");
+
+  // 3 pulsanti: OFF / FAST / SOFT
+  i = 0;
+  loop(3,
+    bx = x + lbl_w + i * (bw + bg);
+    hv = hit(bx, y, bw, h);
+    hv ? ui_set_hover(8010 + i);
+    !ui_render_only && hv && mouse_click && (en || i == 0) ? (
+      set_ui_slider(sl_idx, i);
+      cur = i;
+    );
+    sel = (cur == i);
+    en ? (
+      sel ? (
+        i == 0 ? gfx_set(0.24, 0.29, 0.36, 1) :
+        i == 1 ? gfx_set(0.14, 0.50, 0.74, 1) :
+                 gfx_set(0.16, 0.54, 0.46, 1);
+      ) : (
+        hv ? gfx_set(0.20, 0.25, 0.33, 1) : gfx_set(0.12, 0.15, 0.20, 1);
+      );
+      zp_rect(bx, y, bw, h);
+      sel ? gfx_set(0.96, 0.98, 1.00, 1) : gfx_set(0.76, 0.82, 0.88, 1);
+    ) : (
+      gfx_set(0.09, 0.10, 0.13, 1);
+      zp_rect(bx, y, bw, h);
+      gfx_set(0.18, 0.20, 0.24, 0.75);
+      zp_rect(bx, y, bw, 1); zp_rect(bx, y+h-1, bw, 1);
+      zp_rect(bx, y, 1, h); zp_rect(bx+bw-1, y, 1, h);
+      gfx_set(0.36, 0.40, 0.46, 0.85);
+    );
+    sel && en ? zp_setfont(1, "Arial", 10, 'b') : zp_setfont(1, "Arial", 10);
+    i == 0 ? strcpy(#_asb, "OFF") : i == 1 ? strcpy(#_asb, "FAST") : strcpy(#_asb, "SOFT");
+    (gfx_measurestr(#_asb, _tw, _th); _tw /= zp_sc; _th /= zp_sc);
+    zp_gx = bx + floor((bw - _tw) * 0.5);
+    zp_gy = y + floor((h - _th) * 0.5);
+    zp_drawstr(#_asb);
+    i += 1;
+  );
+
+  // Stato compatto a destra
+  st_x = x + lbl_w + 3 * bw + 2 * bg + 8;
+  st_w = max(0, x + w - st_x);
+  st_w >= 48 ? (
+    en && cur > 0 ? zp_setfont(1, "Arial", 9, 'b') : zp_setfont(1, "Arial", 9);
+    !en ? (
+      gfx_set(0.42, 0.46, 0.52, 0.9);
+      strcpy(#_ast, "2+ COMP");
+    ) : cur == 0 ? (
+      gfx_set(0.56, 0.64, 0.74, 0.95);
+      sprintf(#_ast, "%dC NATIVO", comp_cnt);
+    ) : cur == 1 ? (
+      gfx_set(0.36, 0.82, 0.98, 1);
+      par_sync_fast_ms < 1.0 ? sprintf(#_ast, "SYNC %.2fms", par_sync_fast_ms) : sprintf(#_ast, "SYNC %.1fms", par_sync_fast_ms);
+    ) : (
+      gfx_set(0.34, 0.86, 0.72, 1);
+      strcpy(#_ast, "SYNC 5.0ms");
+    );
+    (gfx_measurestr(#_ast, _tw, _th); _tw /= zp_sc; _th /= zp_sc);
+    zp_gx = st_x + floor((st_w - _tw) * 0.5);
+    zp_gy = y + floor((h - _th) * 0.5);
+    zp_drawstr(#_ast);
+  );
 );
 
 
@@ -4906,11 +5222,12 @@ function draw_panel_gate(px,py,pw)  local(ky,ks,ki,m)
   );
 );
 
-function draw_panel_1175(px,py,pw)  local(ky,ks,ki,m)
+function draw_panel_1175(px,py,pw)  local(ky,ks,ki,m,is_reve)
 (
   mod_active = floor(slider(13)+0.5);
+  is_reve = floor(slider(83)+0.5) >= 1;
   set_mod_color(3);
-  draw_shell(px,py,pw,PH,"3  1175");
+  draw_shell(px,py,pw,PH, is_reve ? "3  1175  [REV E FET]" : "3  1175  [CLEAN]");
   ui_par_btn(px + pw - 46, py + 4, 40, 16, c1175_par_send, 73, "» LIM", 5011);
   m=mx(px,pw); ky=py+62; ks=50; ki=px+40;
   ui_knob_red_col(14,ki,  ky,KR,-40, 0,  -24,"RED",  5001, COL_DYN_R, COL_DYN_G, COL_DYN_B);
@@ -4920,6 +5237,8 @@ function draw_panel_1175(px,py,pw)  local(ky,ks,ki,m)
   ui_knob_col(18,ki+ks*4, ky,KR, 20,1100, 60,"REL",  5005, COL_TIME_R, COL_TIME_G, COL_TIME_B);
   ui_knob_col(19,ki+ks*5, ky,KR, 0, 100, 100,"MIX",  5006, COL_MIX_R, COL_MIX_G, COL_MIX_B);
   ui_sc_hpf_knob(46, ki+ks*6+20, py+62, 10, 5010);
+  ui_opt(83,0,"CLEAN", px+404, py+38, 60, 21, 5012);
+  ui_opt(83,1,"REV E", px+404, py+64, 60, 21, 5013);
   mod_active ? (
     draw_hsegs(   m,py+MBY0,MW,MBH,ui_1175_in_db, 5,"IN");
     draw_hsegs_gr(m,py+MBY1,MW,MBH,ui_1175_act_db,6,"GR");
@@ -4944,16 +5263,17 @@ function draw_panel_la2(px,py,pw)  local(ky,ks,ki,m,bx,by,ratio_eff,is_gray,_tw,
   ui_knob_col(24,ki+ks*2, ky,KR, 0,100,100,"MIX",  6003, COL_MIX_R, COL_MIX_G, COL_MIX_B);
   bx=ki+ks*3+8; by=py+38;
   ui_sc_hpf_knob(48, bx+4, py+62, 10, 6010);
-  ui_opt(22,0,"COMP",bx+62,by,   52,21,6004);
-  ui_opt(22,1,"LIM", bx+62,by+26,52,21,6005);
-  ui_opt(80,0,"CLEAN",bx+120,by,   54,21,6006);
-  ui_opt(80,1,"GRAY", bx+120,by+26,54,21,6007);
+  ui_opt(22,0,"COMP",  bx+62, by,   52,21,6004);
+  ui_opt(22,1,"LIM",   bx+62, by+26,52,21,6005);
+  ui_opt(80,0,"CLEAN", bx+120,by,   54,21,6006);
+  ui_opt(80,1,"GRAY",  bx+120,by+26,54,21,6007);
+  ui_opt(82,0,"STD",   bx+180,by,   56,21,6008);
+  ui_opt(82,1,"HOT+6", bx+180,by+26,56,21,6009);
   ratio_eff = floor(slider(22)+0.5) ? 10 : 3;
-  zp_setfont(1,"Arial",11,'b');
-  is_gray ? gfx_set(0.96,0.74,0.30,0.98) : gfx_set(0.28,0.82,1.0,0.95);
+  zp_setfont(1,"Arial",10,'b');
+  is_gray ? gfx_set(0.96,0.74,0.30,0.95) : gfx_set(0.28,0.82,1.0,0.92);
   is_gray ? strcpy(#_la2r, floor(slider(22)+0.5) ? "T4B LIM" : "T4B GRAY") : sprintf(#_la2r,"RATIO %d:1",ratio_eff);
-  (gfx_measurestr(#_la2r, _tw, _th); _tw /= zp_sc; _th /= zp_sc);
-  zp_gx=bx+184; zp_gy=py+58; zp_drawstr(#_la2r);
+  zp_gx=bx+62; zp_gy=by+54; zp_drawstr(#_la2r);
   mod_active ? (
     draw_hsegs(   m,py+MBY0,MW,MBH,ui_la2_in_db, 8,"IN");
     draw_hsegs_gr(m,py+MBY1,MW,MBH,ui_la2_act_db,9,"GR");
@@ -4994,8 +5314,9 @@ function draw_panel_mt(px,py,pw)  local(ky,ks,ki,m,bx,by,bw,bh)
     
     zp_setfont(1,"Arial",9);
     gfx_set(0.55,0.62,0.70,1);
-    zp_gx = m + MW + 8;
-    zp_gy = py + MBY0 + 2;
+    // Detector readout below the input bar, clear of its IN label/value.
+    zp_gx = m;
+    zp_gy = py + MBY0 + MBH + 4;
     mt_detect ? zp_printf("DET RMS %.1f", ui_mt_det_db)
               : zp_printf("DET PK %.1f", ui_mt_det_db);
   ) : (
@@ -5095,9 +5416,32 @@ function draw_panel_analog(px,py,pw)  local(ky,ks,ki,m,typ_x,typ_y,typ_w,typ_h,i
   mod_active ? (
     draw_hsegs(   m,py+MBY0,MW,MBH,ui_analog_in_db, 20,"IN");
     draw_hsegs(   m,py+MBY1,MW,MBH,ui_analog_out_db,21,"OUT");
+    // Manometro reale SAT % (residuo armonico/colore RMS |wet-dry|/|dry|)
+    gfx_set(0.06,0.065,0.075,1); zp_rect(m, py+MBY2, MW, MBH);
+    _sat_n = clamp(sqrt(max(0, ui_analog_sat_pct) / 25.0), 0, 1);
+    _sat_segs = floor(_sat_n * 24 + 0.5);
+    _si = 0;
+    loop(24,
+      _sx = m + 2 + _si * ((MW - 4) / 24);
+      _sw = max(2, floor((MW - 4) / 24) - 1);
+      _si < _sat_segs ? (
+        _si < 10 ? gfx_set(0.82, 0.56, 0.16, 0.95) :
+        _si < 18 ? gfx_set(0.96, 0.46, 0.14, 0.98) :
+                   gfx_set(0.98, 0.26, 0.18, 0.98);
+      ) : (
+        gfx_set(0.14, 0.13, 0.12, 0.70);
+      );
+      zp_rect(_sx, py+MBY2+1, _sw, MBH-2);
+      _si += 1;
+    );
+    zp_setfont(1,"Arial",10,'b');
+    ui_analog_sat_pct >= 0.2 ? gfx_set(0.98,0.72,0.34,0.98) : gfx_set(0.60,0.58,0.56,0.90);
+    sprintf(#_asat, "SAT %.1f%%", ui_analog_sat_pct);
+    zp_gx = m + MW + 8; zp_gy = py + MBY2; zp_drawstr(#_asat);
   ) : (
     draw_hsegs_byp(m,py+MBY0,MW,MBH,"IN");
     draw_hsegs_byp(m,py+MBY1,MW,MBH,"OUT");
+    draw_hsegs_byp(m,py+MBY2,MW,MBH,"SAT");
   );
   // Stato ANA centrato e leggibile.
   zp_setfont(1,"Arial",13,'b'); gfx_set(0.92,0.66,0.46,1);
@@ -5631,10 +5975,11 @@ local(ky1,ky2,ks,ki,_tw,_th,oh,tx2,vx,vy,vh,bx,bw,mi,mg,sp,live_w,bbw,bbg,bby,pb
 );
 
 function draw_tip_message(tip_y)
-local(max_w,_tw,_th,len,cut)
+local(max_w,_tw,_th,len,cut,sp)
 (
-  max_w = zp_vw - 16;
-  zp_setfont(1,"Arial",13,'b'); gfx_set(0.84,0.91,0.95,1);
+  // Riserva 226 px a destra per i 4 pulsanti (?, DBG, GUI, JSFX) cosi' il testo non gli passa mai dietro
+  max_w = max(180, zp_vw - 315);
+  zp_setfont(1,"Arial",12,'b'); gfx_set(0.84,0.91,0.95,1);
   (gfx_measurestr(#_tip_msg, _tw, _th); _tw /= zp_sc; _th /= zp_sc);
   _tw <= max_w ? (
     zp_gx=8; zp_gy=tip_y+13; zp_drawstr(#_tip_msg);
@@ -5642,10 +5987,14 @@ local(max_w,_tw,_th,len,cut)
     len = strlen(#_tip_msg);
     cut = floor(len * max_w / max(1,_tw) * 0.94);
     cut = clamp(cut, 18, len-2);
+    // Taglia sullo spazio precedente per non spezzare parole a meta'
+    sp = cut;
+    while(sp > 14 && str_getchar(#_tip_msg, sp) != 32) ( sp -= 1; );
+    sp > 14 ? cut = sp;
     strcpy_substr(#_tip_1,#_tip_msg,0,cut);
-    strcpy_substr(#_tip_2,#_tip_msg,cut,len-cut);
+    strcpy_substr(#_tip_2,#_tip_msg,cut + (str_getchar(#_tip_msg, cut) == 32 ? 1 : 0),len-cut);
     zp_gx=8; zp_gy=tip_y+4;  zp_drawstr(#_tip_1);
-    zp_gx=8; zp_gy=tip_y+22; zp_drawstr(#_tip_2);
+    zp_gx=8; zp_gy=tip_y+21; zp_drawstr(#_tip_2);
   );
 );
 
@@ -5684,6 +6033,8 @@ local(tip_y)
   ui_hover_id==101 ? strcpy(#_tip_msg,"GUI: vista grafica pannelli modulo con knob interattivi e meter") :
   ui_hover_id==102 ? strcpy(#_tip_msg,"JSFX: vista host Reaper; Output non ha piu pannello dedicato") :
   ui_hover_id==103 ? strcpy(#_tip_msg,"DBG: overlay diagnostica DSP - valori interni della catena") :
+  ui_hover_id==104 ? strcpy(#_tip_msg, ui_lang == 1 ? "COPY: copies all audio parameters & internal state to the ZP clipboard." : "COPIA: copia tutti i parametri audio e lo stato interno negli appunti ZP.") :
+  ui_hover_id==105 ? strcpy(#_tip_msg, (gmem[60000] == 101 && gmem[60001] == 84) ? (ui_lang == 1 ? "PASTE (ready): applies copied BUS Chain settings (keeps local GUI layout)." : "INCOLLA (pronto): applica i parametri copiati da un'altra istanza di BUS Chain (mantiene la vista locale).") : (ui_lang == 1 ? "PASTE (empty): click COPY on a BUS Chain instance first." : "INCOLLA (vuoto): premi prima COPIA su un'istanza di BUS Chain.")) :
   ui_hover_id==131 ? strcpy(#_tip_msg,"TUTTI OFF: spegne tutti i 7 moduli per accendere solo quello che serve (o tasto destro su un modulo)") :
   ui_hover_id==132 ? strcpy(#_tip_msg,"SOLO ATTIVI / MOSTRA TUTTI: nasconde automaticamente i moduli spenti e compatta il rack") :
   ui_hover_id==271 ? strcpy(#_tip_msg,"NAT Natural: preset voiceover naturale bilanciato, compressione moderata") :
@@ -5735,6 +6086,10 @@ local(tip_y)
   ui_hover_id==6005 ? strcpy(#_tip_msg,"LIM: modalita' limiter opto, ratio elevato per protezione hard") :
   ui_hover_id==6006 ? strcpy(#_tip_msg,"LA2 CLEAN: circuito digitale trasparente originale (retrocompatibile con progetti precedenti)") :
   ui_hover_id==6007 ? strcpy(#_tip_msg,"LA2 GRAY: tarato su Teletronix LA-2A Gray — valvole 12AX7A/12BH7A (H2 pura 2x OS senza perdita HF), trasformatore UTC A-24 aperto in alto (+0.8 dB @ 20 kHz), cella T4B dual-stage (50% in 60 ms) e MIX in fase") :
+  ui_hover_id==6008 ? strcpy(#_tip_msg,"LA2 STD: sensibilita' standard (retrocompatibile 100% con i progetti esistenti)") :
+  ui_hover_id==6009 ? strcpy(#_tip_msg,"LA2 HOT +6dB: abbassa la soglia di 6 dB per una presa piu' pronta gia' a meta' corsa di Peak Reduction") :
+  ui_hover_id==5012 ? strcpy(#_tip_msg,"1175 CLEAN: modalita' lineare originale, retrocompatibile al 100% con i progetti esistenti") :
+  ui_hover_id==5013 ? strcpy(#_tip_msg,"1175 REV E: elettronica attiva FET 2N5457 + Class-A tarata su UADx 1176LN Rev E (H2 -61.7 dBc / H3 -75.1 dBc @ -18 dBFS, 2x OS senza perdita HF, H3 dinamica in GR, rilascio program-dependent)") :
   ui_hover_id==6010 ? strcpy(#_tip_msg,"SC dorato LA2: HPF sidechain Off/20 Hz..10 kHz, cambia solo la detection e non filtra l'audio") :
   ui_hover_id==7001 ? strcpy(#_tip_msg,"RED: quantita' di compressione Major Tom; in senso orario aumenta la riduzione") :
   ui_hover_id==7002 ? strcpy(#_tip_msg,"RATIO: rapporto Major Tom") :
@@ -5755,6 +6110,9 @@ local(tip_y)
   ui_hover_id==8003 ? strcpy(#_tip_msg,"Rel: rilascio limiter in millisecondi") :
   ui_hover_id==8004 ? strcpy(#_tip_msg,"PreG: pre-gain prima del limiter, utile per saturare dolcemente") :
   ui_hover_id==8005 ? strcpy(#_tip_msg,"SAT (2x OS): saturazione soft 2x oversampled senza aliasing sulle medio-alte, aggiunge densita' pulita prima del tetto") :
+  ui_hover_id==8010 ? strcpy(#_tip_msg,"ATT SYNC OFF (attivo con >= 2 compressori accesi, paralleli o in serie): ogni compressore mantiene il proprio tempo di attacco nativo") :
+  ui_hover_id==8011 ? strcpy(#_tip_msg,"ATT SYNC FAST (attivo con >= 2 compressori accesi, indipendente dal Limiter): allinea l'attacco di 1175/LA2/MT al piu' veloce (attacco 1175 o 0.5 ms) eliminando gli scalini sulle consonanti") :
+  ui_hover_id==8012 ? strcpy(#_tip_msg,"ATT SYNC SOFT (attivo con >= 2 compressori accesi, indipendente dal Limiter): allinea l'attacco di 1175/LA2/MT a 5 ms comuni; lascia un tocco di consonante e comprime all'unisono senza scalini") :
   ui_hover_id==8101 ? strcpy(#_tip_msg,"Slope: target tonale manuale -3..8 dB/oct, anche senza preset; il pulsante DYN abilita la correzione che lo insegue") :
   ui_hover_id==8102 ? strcpy(#_tip_msg,"AMT: scala il Brown dinamico; con DIN acceso scala anche i punti Slope Map") :
   ui_hover_id==8103 ? strcpy(#_tip_msg,"Atk: attacco/reazione del Brown Guard in millisecondi") :
@@ -6050,6 +6408,8 @@ ui_mod_on(34, HBTN_X+(HBTN_W+HBTN_G)*6, RY_ON, HBTN_W,20,"LIM", 216, 0.88,0.16,0
 gui_mode ? (
   draw_work_buttons(HBTN_X, RY_WORK, HBTN_BLOCK_W, 20);
 );
+// Row 3 in testata: ATT SYNC (OFF / FAST / SOFT) sempre visibile, attivo con >= 2 compressori accesi (indipendente dal Limiter)
+draw_att_sync_bar(HBTN_X, HPROF_Y, HBTN_BLOCK_W, 20, 84);
 
 // ──────────────────── CONTENT + PANELS ─────────────────────
 CONT_Y0 = HDR_Y + HDR_H + 4;
@@ -6066,7 +6426,8 @@ PANEL_H  = max(40, CONT_Y1 - PANEL_Y0);
 // --- WORK PRESET LOGIC ---
 gui_mode ? (
   ui_work_preset == 0 ? ui_work_mask = 2 | 4 | 8 | 16 | 32 | 64 | 128; // ALL
-  ui_work_preset == 1 ? ui_work_mask = (floor(slider(6)+0.5)>0?2:0) | (floor(slider(13)+0.5)>0?4:0) | (floor(slider(20)+0.5)>0?8:0) | (floor(slider(25)+0.5)>0?16:0) | (floor(slider(57)+0.5)>0?64:0) | (floor(slider(67)+0.5)>0?128:0) | (floor(slider(34)+0.5)>0?32:0); // ACTIVE
+  par_any_ui = (c1175_par_send && floor(slider(13)+0.5)) || (la2_par_send && floor(slider(20)+0.5)) || (mt_par_send && floor(slider(25)+0.5)) || (brn_par_send && floor(slider(57)+0.5));
+  ui_work_preset == 1 ? ui_work_mask = (floor(slider(6)+0.5)>0?2:0) | (floor(slider(13)+0.5)>0?4:0) | (floor(slider(20)+0.5)>0?8:0) | (floor(slider(25)+0.5)>0?16:0) | (floor(slider(57)+0.5)>0?64:0) | (floor(slider(67)+0.5)>0?128:0) | ((floor(slider(34)+0.5)>0 || par_any_ui)?32:0); // ACTIVE
   ui_work_preset == 2 ? ui_work_mask = 16 | 64 | 128; // TONE
   ui_work_preset == 3 ? ui_work_mask = 2 | 4 | 8 | 16 | 32; // LEVEL
 );
@@ -6261,6 +6622,7 @@ gfx_view_i == 0 ? (
   gui_mode ? (
     draw_work_buttons(HBTN_X, RY_WORK, HBTN_BLOCK_W, 20);
   );
+  draw_att_sync_bar(HBTN_X, HPROF_Y, HBTN_BLOCK_W, 20, 84);
   draw_live_monitor_compact(PX, CONT_Y0, PW, MON_H);
 
   ui_render_only = 0;
@@ -6404,14 +6766,101 @@ local(ov_w, ov_h, ov_x, ov_y, pad, lh, tab_y, tab_w, i, txt_h, btn_w, btn_x, btn
 draw_help_overlay();
 
 // ──────────────────── TOOLTIP BAR (always) ──────────────────
-draw_tip_bar();
-
+_pre_tip_y = (gfx_view_i == 0 && gui_mode) ? min(zp_vh - TIP_H, max(PANEL_Y0 + 44, PANEL_Y0 + max(44, tot_h) + 2)) : (zp_vh - TIP_H);
 MODE_W_HELP = 26;
 MODE_W = 54;
 MODE_H = 18;
 MODE_G = 4;
 MODE_X = zp_vw - (MODE_W_HELP + MODE_G + MODE_W*3 + MODE_G*3) - 12;
-MODE_Y = ui_tip_y + 14;
+MODE_Y = _pre_tip_y + 14;
+_cp_x = MODE_X - 138; _cp_y = MODE_Y; _cp_wc = 60; _cp_wp = 68; _cp_h = MODE_H; _cp_g = 4;
+_cp_hc = (zp_mx >= _cp_x && zp_mx <= _cp_x + _cp_wc && zp_my >= _cp_y && zp_my <= _cp_y + _cp_h);
+_cp_hp = (zp_mx >= _cp_x + _cp_wc + _cp_g && zp_mx <= _cp_x + _cp_wc + _cp_g + _cp_wp && zp_my >= _cp_y && zp_my <= _cp_y + _cp_h);
+_cp_hc ? ( ui_hover_id = 104; );
+_cp_hp ? ( ui_hover_id = 105; );
+hit(MODE_X, MODE_Y, MODE_W_HELP, MODE_H) ? ( ui_hover_id = 100; );
+hit(MODE_X+(MODE_W_HELP+MODE_G), MODE_Y, MODE_W, MODE_H) ? ( ui_hover_id = 103; );
+hit(MODE_X+(MODE_W_HELP+MODE_G)+(MODE_W+MODE_G)*1, MODE_Y, MODE_W, MODE_H) ? ( ui_hover_id = 101; );
+hit(MODE_X+(MODE_W_HELP+MODE_G)+(MODE_W+MODE_G)*2, MODE_Y, MODE_W, MODE_H) ? ( ui_hover_id = 102; );
+draw_tip_bar();
+
+_cp_clk = btn_down && !ui_prev_mouse_down;
+_cp_now = time_precise();
+_cp_has = (gmem[60000] == 101 && gmem[60001] == 84);
+_cp_hc && _cp_clk ? (
+  gmem[60000] = 101; gmem[60001] = 84;
+  _cp_i = 1; loop(84, gmem[60001 + _cp_i] = slider(_cp_i); _cp_i += 1; );
+  gmem[60090] = 905501; gmem[60091] = 33;
+  _cp_dir = 1; bc_cp_extras();
+  zp_cp_flash_t = _cp_now + 1.1;
+);
+_cp_hp && _cp_has && _cp_clk ? (
+  // Non si incollano: 47 pagina JSFX, 52 vista GUI/JSFX, 53 maschera blocchi GUI (stato di questa finestra).
+  _cp_i = 1;
+  loop(84,
+    (_cp_i != 47 && _cp_i != 52 && _cp_i != 53) ? (
+      slider(_cp_i) = gmem[60001 + _cp_i];
+      // La maschera -1 copre solo gli slider 1..64: i successivi (ANA, routing, invii, caratteri) uno per uno.
+      _cp_i > 64 ? ( sliderchange(slider(_cp_i)); slider_automate(slider(_cp_i)); );
+    );
+    _cp_i += 1;
+  );
+  // Il preset Brown incollato arriva insieme ai suoi valori (59..63): @slider non deve ricaricarlo
+  // sopra quelli appena incollati, ne' armare il Brown Manual.
+  last_brn_preset = floor(brn_preset + 0.5);
+  brn_initialized = 1;
+  // Stato esteso (solo se gli appunti lo contengono: una copia fatta da una versione precedente non lo ha).
+  gmem[60090] == 905501 && gmem[60091] == 33 ? (
+    _cp_dir = 0; bc_cp_extras();
+    // Stessi limiti di @serialize.
+    mt_attack_ms = clamp(mt_attack_ms <= 0 ? 10 : mt_attack_ms, 0.2, 50);
+    brn_amu_on = brn_amu_on >= 0.5 ? 1 : 0;
+    brn_points_dyn = brn_points_dyn >= 0.5 ? 1 : 0;
+    brn_manual_armed = brn_manual_armed >= 0.5 ? 1 : 0;
+    brn_user1 = clamp(brn_user1, -6, 6); brn_user2 = clamp(brn_user2, -6, 6);
+    brn_user3 = clamp(brn_user3, -6, 6); brn_user4 = clamp(brn_user4, -6, 6);
+    brn_xmove1 = clamp(brn_xmove1, -8, 8); brn_xmove2 = clamp(brn_xmove2, -8, 8);
+    brn_xmove3 = clamp(brn_xmove3, -8, 8); brn_xmove4 = clamp(brn_xmove4, -8, 8);
+  );
+  analog_recalc();
+  sliderchange(-1); slider_automate(-1);
+  dsp_needs_update = 1;
+  zp_ps_flash_t = _cp_now + 1.1;
+);
+_cp_c_ok = _cp_now < zp_cp_flash_t;
+_cp_cbr = _cp_c_ok ? 0.14 : _cp_hc ? 0.24 : 0.15;
+_cp_cbg = _cp_c_ok ? 0.56 : _cp_hc ? 0.30 : 0.18;
+_cp_cbb = _cp_c_ok ? 0.34 : _cp_hc ? 0.38 : 0.23;
+gfx_set(_cp_cbr, _cp_cbg, _cp_cbb, 1); zp_rect(_cp_x, _cp_y, _cp_wc, _cp_h);
+gfx_set(_cp_c_ok ? 0.36 : 0.34, _cp_c_ok ? 0.88 : 0.44, _cp_c_ok ? 0.56 : 0.58, 0.92);
+bc_draw_frame(_cp_x, _cp_y, _cp_wc, _cp_h);
+_cp_clbl = _cp_c_ok ? "OK" : (ui_lang == 1 ? "COPY" : "COPIA");
+gfx_setfont(1, "Arial", max(8, floor(10 * zp_sc + 0.5)), 'b');
+(gfx_measurestr(_cp_clbl, _cp_tw, _cp_th); _cp_tw /= zp_sc; _cp_th /= zp_sc);
+_cp_isx = _cp_x + (_cp_wc - (9 + 4 + _cp_tw)) * 0.5;
+_cp_icy = _cp_y + _cp_h * 0.5;
+_cp_c_ok ? (
+  gfx_set(0.94, 1.0, 0.96, 1); bc_icon_check(_cp_isx, _cp_icy - 4.5);
+) : (
+  bc_icon_copy(_cp_isx, _cp_icy - 4.5, _cp_cbr, _cp_cbg, _cp_cbb, 0.92, 0.96, 1.0, 0.95);
+);
+gfx_set(0.94, 0.97, 1.0, 1);
+zp_gx = _cp_isx + 13; zp_gy = _cp_y + floor((_cp_h - _cp_th) * 0.5) + 0.5; zp_drawstr(_cp_clbl);
+
+_cp_px = _cp_x + _cp_wc + _cp_g;
+_cp_p_ok = _cp_now < zp_ps_flash_t;
+_cp_pbr = _cp_p_ok ? 0.14 : _cp_has ? (_cp_hp ? 0.18 : 0.13) : 0.11;
+_cp_pbg = _cp_p_ok ? 0.56 : _cp_has ? (_cp_hp ? 0.48 : 0.36) : 0.13;
+_cp_pbb = _cp_p_ok ? 0.34 : _cp_has ? (_cp_hp ? 0.34 : 0.26) : 0.16;
+gfx_set(_cp_pbr, _cp_pbg, _cp_pbb, 1); zp_rect(_cp_px, _cp_y, _cp_wp, _cp_h);
+_cp_has ? gfx_set(0.32, 0.80, 0.52, 0.95) : gfx_set(0.24, 0.28, 0.34, 0.60);
+bc_draw_frame(_cp_px, _cp_y, _cp_wp, _cp_h);
+_cp_plbl = _cp_p_ok ? "OK" : (ui_lang == 1 ? "PASTE" : "INCOLLA");
+(gfx_measurestr(_cp_plbl, _cp_tw, _cp_th); _cp_tw /= zp_sc; _cp_th /= zp_sc);
+_cp_isx = _cp_px + (_cp_wp - (9 + 4 + _cp_tw)) * 0.5;
+_cp_has || _cp_p_ok ? gfx_set(0.94, 1.0, 0.96, 1) : gfx_set(0.46, 0.50, 0.56, 0.80);
+_cp_p_ok ? bc_icon_check(_cp_isx, _cp_icy - 4.5) : bc_icon_paste(_cp_isx, _cp_icy - 4.5);
+zp_gx = _cp_isx + 13; zp_gy = _cp_y + floor((_cp_h - _cp_th) * 0.5) + 0.5; zp_drawstr(_cp_plbl);
 ui_help_toggle_btn(MODE_X, MODE_Y, MODE_W_HELP, MODE_H, 100);
 ui_dbg_btn(MODE_X+(MODE_W_HELP+MODE_G), MODE_Y, MODE_W, MODE_H, 103);
 ui_tab_button(52,0,MODE_X+(MODE_W_HELP+MODE_G)+(MODE_W+MODE_G)*1,MODE_Y,MODE_W,MODE_H,"GUI",0.18,0.45,0.90,101);

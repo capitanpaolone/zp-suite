@@ -17,6 +17,7 @@ check("percorso da kb: id sconosciuto", M.kb_path(kb, "_RSzzz") == nil)
 local block = M.startup_block("/R/Scripts/ZP Suite/ZP Voce/ZP Harmonic Space Carver Cue Navigator.lua")
 check("blocco di avvio compilabile", load(block) ~= nil)
 local mine = "-- mio avvio\nreaper.ShowConsoleMsg('ciao')"
+check("avvio: non rilancia il Cue Navigator se e' gia' partito (niente avviso Termina/Nuova istanza)", block:find('reaper.GetExtState("ZP_HSC", "owner") == ""', 1, true) ~= nil)
 local t1 = M.put_startup_block(mine, block)
 check("blocco aggiunto, il mio resta", t1:sub(1, #mine) == mine and M.has_startup_block(t1))
 local t2 = M.put_startup_block(t1, M.startup_block("/altro.lua"))
@@ -147,6 +148,16 @@ check("verifica Windows: percorso con apice raddoppiato e niente stub Store", vs
 local pv = M.parse_verify("python=C:\\Py\\python.exe\r\n")
 check("verifica Windows: legge python presente", pv.python == "C:\\Py\\python.exe" and pv.done)
 check("verifica Windows: file assente", not M.parse_verify(nil).done)
+
+-- Cartella progetto e sottocartella Media
+check("ini_int: legge chiave intera", M.ini_int("[REAPER]\nsaveFlags=3\ncopyimpmedia=25\n", "saveFlags") == 3 and M.ini_int("copyimpmedia=25\n", "copyimpmedia") == 25)
+check("ini_int: chiave assente = nil", M.ini_int("[REAPER]\nfoo=1\n", "saveFlags") == nil)
+local pm1, pd1 = M.project_media_state(3, 25, "Media")
+check("project_media_state: tutto attivo = ok", pm1 == "ok" and pd1 == "Media")
+local pm2 = M.project_media_state(3, 25, "")
+check("project_media_state: manca sottocartella Media = passo", pm2 == "passo")
+local pm3 = M.project_media_state(0, 0, "")
+check("project_media_state: nulla impostato = manca", pm3 == "manca")
 
 if fails > 0 then print(fails .. " FALLITI") os.exit(1) end
 print("TUTTI OK")

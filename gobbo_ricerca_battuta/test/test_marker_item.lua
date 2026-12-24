@@ -21,4 +21,16 @@ check("copiati solo i due testi", #plan[1].add == 2 and plan[1].add[1].name == "
 check("da cancellare solo i testi (mai i segnaposto)", #fixed == 2 and fixed[1] == 1 and fixed[2] == 4)
 check("segnaposto e OK_004 riportati come lasciati", #skipped == 2 and skipped[1].reason == "segnaposto" and skipped[2].reason == "SOLO")
 check("tempo sorgente giusto", math.abs(plan[1].add[2].src - 12) < 1e-9)
+
+-- Solo il 1° marker per item (salta gli intermedi ma ignora i marker operativi prima del 1° valido)
+local plan1, fixed1 = M.plan(items, markers, { first_marker_only = true })
+check("solo 1° marker per item", #plan1[1].add == 1 and plan1[1].add[1].name == "Prima battuta" and #fixed1 == 1 and fixed1[1] == 1)
+
+-- Filtro Fixed Item Lanes (numero, "lane N", nome personalizzato case-insensitive)
+local it_l1 = { lane_num = 1, lane_name = "Mario", has_fixed_lanes = true }
+local it_l2 = { lane_num = 2, lane_name = "Note Regia", has_fixed_lanes = true }
+check("lane all accetta tutto", M.item_matches_lane(it_l1, "all") and M.item_matches_lane(it_l2, ""))
+check("lane numerica 1 / 2", M.item_matches_lane(it_l1, "1") and not M.item_matches_lane(it_l2, "1") and M.item_matches_lane(it_l2, "lane 2"))
+check("lane nome personalizzato", M.item_matches_lane(it_l1, "mario") and M.item_matches_lane(it_l2, "note") and not M.item_matches_lane(it_l1, "note"))
+
 print(fails == 0 and "\nTUTTI OK" or ("\nFALLITI: " .. fails)); os.exit(fails == 0 and 0 or 1)

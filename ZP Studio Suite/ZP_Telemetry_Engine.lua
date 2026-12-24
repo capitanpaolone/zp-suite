@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 -- ZP_Telemetry_Engine.lua
 -- Modulo puro (senza dipendenze gfx/reaper) del motore telemetrico ZP Suite:
 --   • Metro fisso di riferimento: Brown -4.5 dB/oct (±10% = ±0.45 dB/oct, 4 zone ±1.5/±3.0 dB)

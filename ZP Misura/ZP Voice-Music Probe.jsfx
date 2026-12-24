@@ -1,6 +1,6 @@
 // @description ZP Voice-Music Probe
-// @version 1.6
-// @author Paolo Balestri
+// @version 1.6.1
+// @author ZP Suite by Paolo Balestri
 // @license GPL-3.0-or-later
 // @about
 //   ### ZP Voice-Music Probe
@@ -15,6 +15,7 @@
 //   Sviluppata su un'idea di Paolo Balestri · Lato Cardioide (latocardioide.it)
 //   Guida completa: ZP Studio Suite/help/index.html#plugin-probe
 // @changelog
+//   1.6.1: Sviluppatore dichiarato: ZP Suite by Paolo Balestri (riga author: letta da REAPER). DSP e grafica invariati.
 //   1.6: profili acustici distinti VOICE (85-250 / 250-800 / 800-4k / 4k-14k Hz + monitor rumble <80 Hz su gmem +30) e FULL/MUS+FX (40-160 / 160-800 / 800-4k / 4k-14k Hz) per integrarsi con ZP Telemetry Engine e ZP Harmonic Space Carver.
 //   1.5: stato connessione sganciato da ZP BUS Chain (riconosce Master Pro, Telemetry Engine e tutti i nodi Shared Bus v3 vivi senza falsi 'DATI BUS VECCHI'); misura passiva 4 zone Brown (-4,5 dB/oct) e tilt residuo su Shared Bus v3.
 //   1.4: telemetria ZP Shared Bus v3 multi-istanza verso Master Pro (supporto completo Voice Probe e Music Probe).
@@ -23,6 +24,7 @@
 //     altrimenti dice dove trovarla). Testi di aiuto in italiano o inglese secondo la lingua della Suite.
 //   Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.
 desc:ZP Voice-Music Probe - Passive Bus Telemetry · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
 // v1.1 Role Switch Fix: VOICE/MUSIC change works at STOP, from GUI and from Chain Builder.
 tags: analysis meter voice music probe telemetry zp paolo balestri
 options:gmem=ZPVoiceoverSharedBus

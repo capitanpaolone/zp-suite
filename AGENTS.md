@@ -858,3 +858,17 @@ Memoria condivisa per entrambi i checkout: `../AGENTS.md`. Consultarla prima di 
 - **`ZP Master/ZP Audition Noise Monitor.jsfx` (`1.1`)**: calibrazione `norm_g` a 0 dBFS RMS reale (`5.90, 4.01, 8.75, 3.81`), SNR esteso fino a `+6 dB` (`slider3`, tasti `-18..+3 dB`, `gmem[3674]` `-24..+6 dB`), simulatore diffusori Monitor FX su `slider6` (`Studio Flat`, `Auto / Furgone`, `Soffitto Mono`, `Cuffiette Open` con attenuazione passiva `-3.5 dB @ 2.5 kHz` sul rumore esterno), soft-limiter protettivo `-1.0..-0.3 dBFS`, banner ambra e check `srate != last_srate`. UI `Master Pro 2.50` invariata (ampliato solo clamp `aud_send_cmd()`).
 - **Hardening Lookahead / PDC / Sample Rate**: `Harmonic Space Carver 2.6.13` (`pdc_delay = 0` con slider a 0; PDC fisso 20 ms quando attivo + dual-tap ring buffer per musica/voice-return e detector SC), `Stagekeeper 2.5.4` (capacità fisse `G_BUF_CAP = 100000`, `LIM_BUF_CAP = 2048` disgiunti `0/2048`, `memset` e `pdc_delay` onesto in `refresh_runtime()`), `Master Pro 2.50` (`max_look_spl=12000;`, `clear_lim_peak_buf()` senza azzerare audio al solo drag lookahead, K-weighting e `lra_tick_rate` al cambio `srate`), più check `srate != last_srate` su `Magic Voice LAB 1.2.5`, `Click & Attack Softener 0.3`, `BUS Chain 1.3.4`, `Voiceover Unified Chain 4.1.10`.
 - **Comb Cepstrale (`BrownSlope Prism 1.2`) + `Telemetry Engine`**: analisi cepstrale passiva (`0.33-8 ms`, `gmem[zp3_b+30/+31]`), `rebuild_sr_tables()`, pillola `COMB`, griglia modernizzata con crosshair mouse; `Telemetry Engine` verifica `chain_pdc_mode == 2` con `pdc > 0` e alert `comb:` da Prism. Archivio LaCie: `/Volumes/DISCO LACIE/Archivio_Storico_ZP/ZP Suite/2026-11-24_PDC_Comb_AuditionNoise/`.
+
+## Debug strutturato — 2026-12-18
+
+- Ogni debug segue `docs/debug/PROCEDURA_DEBUG.md` (7 fasi: preparazione, controlli automatici, mappa del rischio,
+  checklist per tipo di file, allargare ogni difetto a tutto il repo, rapporto, correzioni solo dopo il via di Paolo, chiusura).
+- Partire da `docs/debug/REGISTRO.md`: dà la **base** (commit dell'ultimo debug) e i **difetti aperti** da ricontrollare.
+- Fase 1 in un comando: `python3 -I tools/debug_controlli.py --base <commit> --out docs/debug/<data>_controlli.md`
+  (file cambiati per fascia, `run_all.sh`, `fumo_tutte.sh`, schemi di errore già incontrati, slider/versioni JSFX,
+  `@provides`/help degli script nuovi, template, installatori, confronto con REAPER). Legge soltanto.
+- Rapporto da `docs/debug/MODELLO_RAPPORTO.md`. Ogni errore nuovo imparato va aggiunto alla checklist o allo script.
+- `fumo_tutte.sh` prova ora 31 finestre, in italiano, in inglese e con un cambio di scheda progetto a metà
+  (`ZP_FUMO_SCHEDE=1` in `fumo_finestre.lua`): ogni script nuovo con finestra va aggiunto alla lista.
+- Ogni finestra che legge dati del progetto deve seguire il cambio di scheda (difetto 14 del 18/12, 9 script corretti):
+  vedi la checklist «Progetto e Undo» della procedura.

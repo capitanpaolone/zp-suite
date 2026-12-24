@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- ZP Studio Suite: zoom proporzionale per le finestre gfx.
 --
@@ -21,17 +22,25 @@ local floor, max = math.floor, math.max
 -- a grandezza normale il testo era troppo piccolo). Si applica anche a fattore di scala 1.
 -- Per cambiare la leggibilita' di tutta la Suite basta questo numero (0 = come prima).
 M.FONT_BONUS = 2
+-- Fattore di apertura finestra di default (+12% proporzionale per leggibilita' immediata senza zoommare).
+M.OPEN_SCALE = 1.12
 
 function M.wrap(real)
   if type(real) ~= "table" then return real end
   local fn = rawget(_G, "ZP_GFX_SCALE_FN")
   if type(fn) ~= "function" then return real end
 
+  local function ret_factor()
+    local r = real.ext_retina
+    return (type(r) == "number" and r > 1) and r or 1
+  end
+
   local function sc()
     local w, h = real.w, real.h
     if not w or not h or w <= 0 or h <= 0 then return 1 end
-    local s = fn(w, h)
-    if type(s) ~= "number" or s ~= s or s < 0.25 or s > 8 then return 1 end
+    local ret = ret_factor()
+    local s = fn(w / ret, h / ret) * ret
+    if type(s) ~= "number" or s ~= s or s < 0.25 or s > 12 then return 1 end
     -- fattori a un passo di 1/64: niente vibrazioni quando si trascina il bordo
     return floor(s * 64 + 0.5) / 64
   end
@@ -89,10 +98,29 @@ function M.wrap(real)
     if a[13] ~= nil then a[13] = a[13] * s end
     return real.blit(table.unpack(a, 1, max(n, 3)))
   end
+  W.init = function(title, w, h, dock, x, y)
+    if w ~= nil and h ~= nil then
+      real.ext_retina = 1
+      local k = M.OPEN_SCALE or 1.0
+      if k > 1.001 and type(w) == "number" and type(h) == "number" and w > 0 and h > 0 then
+        w = floor(w * k + 0.5)
+        h = floor(h * k + 0.5)
+      end
+    end
+    return real.init(title, w, h, dock, x, y)
+  end
+  -- Riapertura con la misura salvata (gfx.dock(-1) o gfx._real.w/h, cioe' pixel veri):
+  -- niente OPEN_SCALE, altrimenti la finestra crescerebbe del 12% a ogni riapertura.
+  -- Gli script la usano come (gfx.init_saved or gfx.init): senza wrapper resta gfx.init.
+  W.init_saved = function(title, w, h, dock, x, y)
+    if w ~= nil and h ~= nil then real.ext_retina = 1 end
+    return real.init(title, w, h, dock, x, y)
+  end
   W.setfont = function(idx, name, size, ...)
     if name == nil or size == nil then return real.setfont(idx, name, size, ...) end
     local s = sc()
-    return real.setfont(idx, name, max(6, P(size, s) + M.FONT_BONUS), ...)
+    local bonus = floor(M.FONT_BONUS * ret_factor() + 0.5)
+    return real.setfont(idx, name, max(6, P(size, s) + bonus), ...)
   end
   W.drawstr = function(str, flags, right, bottom)
     if right ~= nil or bottom ~= nil then
@@ -128,7 +156,7 @@ function M.wrap(real)
     __index = function(_, k)
       if k == "_real" then return real end   -- misure vere della finestra (da salvare, non in logiche)
       local s = sc()
-      if s == 1 and k ~= "setfont" then return real[k] end
+      if s == 1 and k ~= "setfont" and k ~= "init" and k ~= "init_saved" then return real[k] end
       local f = W[k]; if f then return f end
       local v = V[k]; if v then return v(s) end
       return real[k]

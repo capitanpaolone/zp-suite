@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 -- Copioni: trasformazioni pure UTF-8 e adattatori OS, senza dipendenze da REAPER.
 local M = {}
 local function trim(s) return s:match('^%s*(.-)%s*$') end

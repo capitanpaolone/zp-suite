@@ -36,7 +36,7 @@ local WARMUP_SOURCE_NAME = "__ZP_WARMUP_SOURCE__.wav"
 local EPS = 0.000001
 local PLAY_PREROLL = 0.10
 local FIXED_WINDOW_W = 980
-local MIN_WINDOW_H = 620
+-- (MIN_WINDOW_H tolta: non serviva piu' dal ridimensionamento proporzionale, e il chunk e' al limite di 200 locali)
 local ADD_TO_RENDER_QUEUE_CMD = 41823
 local OPEN_RENDER_QUEUE_CMD = 40929
 local sep = package.config:sub(1, 1)
@@ -48,6 +48,7 @@ local function script_dir()
 end
 
 local ZP_UI = dofile(script_dir() .. "/ZP_UI.lua")
+SCRIPT_TITLE = ZP_UI.T(SCRIPT_TITLE)
 
 local function trim(s)
   return (s or ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -236,6 +237,53 @@ local function get_state()
   }
 end
 
+-- Tre preset veloci (Set 1-3): sorgente, opzioni, gap e padding. Il formato di render resta fuori.
+-- Clic = applica; Maiusc+clic = salva qui le impostazioni attuali. Valori di partenza pensati per tre usi tipici.
+local Presets = {
+  names = { "Essenziale", "Dialoghi", "Tutto il progetto" },
+  defaults = {
+    "items|0|1|0|0|0|3|0.5|0.5|0|0",
+    "items|0|1|1|0|1|1|0.2|0.2|0|1",
+    "all|1|0|0|0|0|3|0.5|0.5|1|0",
+  },
+}
+function Presets.get(n)
+  local raw = reaper.GetExtState(EXT_SECTION, "set_preset_" .. n)
+  if raw == "" then raw = Presets.defaults[n] end
+  local f = {}
+  for v in (raw .. "|"):gmatch("(.-)|") do f[#f + 1] = v end
+  return { mode = f[1], video = f[2] == "1", skip_muted = f[3] == "1", delete_old = f[4] == "1", markers = f[5] == "1",
+           numbers = f[6] == "1", gap = tonumber(f[7]) or 2, pad_in = tonumber(f[8]) or 0.2, pad_out = tonumber(f[9]) or 0.5,
+           index = f[10] == "1", log = f[11] == "1" }
+end
+function Presets.save(n, state)
+  local log_on = bool_from_state(reaper.GetExtState(EXT_SECTION, "mixdown_log_enabled"), false)
+  local function b(v) return v and "1" or "0" end
+  reaper.SetExtState(EXT_SECTION, "set_preset_" .. n, table.concat({ state.collect_mode or "tracks", b(state.include_video), b(state.skip_muted),
+    b(state.delete_old), b(state.make_markers), b(state.number_names), tostring(state.gap), tostring(state.pad_in),
+    tostring(state.pad_out), b(state.mixdown_index_enabled), b(log_on) }, "|"), true)
+end
+function Presets.apply(n, state)
+  local p = Presets.get(n)
+  state.collect_mode, state.include_video, state.skip_muted = p.mode, p.video, p.skip_muted
+  state.delete_old, state.make_markers, state.number_names = p.delete_old, p.markers, p.numbers
+  state.gap, state.pad_in, state.pad_out, state.mixdown_index_enabled = p.gap, p.pad_in, p.pad_out, p.index
+  reaper.SetExtState(EXT_SECTION, "mixdown_log_enabled", tostring(p.log), true)
+end
+function Presets.summary(n)
+  local p = Presets.get(n)
+  local modes = { items = ZP_UI.T("Item"), tracks = ZP_UI.T("Tracce"), folder = "Folder+", all = ZP_UI.T("Tutte") }
+  local parts = { modes[p.mode] or p.mode }
+  if p.video then parts[#parts + 1] = "Video" end
+  if not p.skip_muted then parts[#parts + 1] = ZP_UI.T("Muti") end
+  if p.delete_old then parts[#parts + 1] = ZP_UI.T("Rimuovi vecchie") end
+  if p.markers then parts[#parts + 1] = "Marker" end
+  if p.numbers then parts[#parts + 1] = ZP_UI.T("Numera nomi") end
+  if p.index then parts[#parts + 1] = "Index" end
+  if p.log then parts[#parts + 1] = "Log" end
+  return table.concat(parts, " · ") .. string.format("  |  Gap %s s, Pad %s/%s s", tostring(p.gap), tostring(p.pad_in), tostring(p.pad_out))
+end
+
 local function save_state(state)
   reaper.SetExtState(EXT_SECTION, "gap", tostring(state.gap), true)
   reaper.SetExtState(EXT_SECTION, "pad_in", tostring(state.pad_in), true)
@@ -253,13 +301,56 @@ local function save_state(state)
   reaper.SetProjExtState(0, EXT_SECTION, "draft_draft_order", state.draft_order or "")
 end
 
+local CLIP = {
+  buf = "",
+  sel_a = nil,
+  sel_b = nil,
+  sel_anchor = nil,
+  drag_active = false,
+  drag_anchor = 1,
+  drag_left_x = 0,
+  scroll_px = 0,
+  undo_stack = {},
+  edit_initial = nil,
+  last_right_down = false,
+  names_rows = 12,
+}
+
+function CLIP.is_macos_os()
+  local os_name = tostring(reaper.GetOS and reaper.GetOS() or "")
+  return os_name:find("OSX") ~= nil or os_name:find("macOS") ~= nil
+end
+
 local function get_clipboard()
   if reaper.CF_GetClipboard then
     local a, b = reaper.CF_GetClipboard("")
-    if type(b) == "string" then return b end
-    if type(a) == "string" then return a end
+    if type(b) == "string" and b ~= "" then return b end
+    if type(a) == "string" and a ~= "" then return a end
   end
+  if CLIP.is_macos_os() then
+    local p = io.popen("pbpaste 2>/dev/null", "r")
+    if p then
+      local s = p:read("*a")
+      p:close()
+      if s and s ~= "" then return s end
+    end
+  end
+  if CLIP.buf ~= "" then return CLIP.buf end
   return nil
+end
+
+function CLIP.set_clipboard(text)
+  text = tostring(text or "")
+  CLIP.buf = text
+  if reaper.CF_SetClipboard then
+    reaper.CF_SetClipboard(text)
+    return true
+  end
+  if CLIP.is_macos_os() then
+    local p = io.popen("pbcopy 2>/dev/null", "w")
+    if p then p:write(text); p:close(); return true end
+  end
+  return false
 end
 
 local function normalize_name_list(text)
@@ -285,9 +376,9 @@ local function set_clipboard_or_prompt()
   if text and text ~= "" then return normalize_name_list(text) end
 
   local ok, value = reaper.GetUserInputs(
-    "Incolla lista nomi",
+    ZP_UI.T("Incolla lista nomi"),
     1,
-    "Nomi separati da \\n oppure ;,extrawidth=700",
+    ZP_UI.T("Nomi separati da \\n oppure ;,extrawidth=700"),
     ""
   )
   if not ok then return nil end
@@ -449,13 +540,13 @@ local function collect_items(state)
   end)
 
   if mode == "items" then
-    return items, "item selezionati"
+    return items, ZP_UI.T("item selezionati")
   elseif mode == "folder" then
-    return items, "tracce selezionate + sottotracce"
+    return items, ZP_UI.T("tracce selezionate + sottotracce")
   elseif mode == "all" then
-    return items, "tutte le tracce"
+    return items, ZP_UI.T("tutte le tracce")
   end
-  return items, "tracce selezionate"
+  return items, ZP_UI.T("tracce selezionate")
 end
 
 local function analyze_groups(items, gap, pad_in, pad_out)
@@ -608,7 +699,7 @@ local function collect_project_markers()
         marker_number = marker_number + 1
         markers[#markers + 1] = {
           pos = pos,
-          name = trim(name or "") ~= "" and trim(name or "") or "(marker senza nome)",
+          name = trim(name or "") ~= "" and trim(name or "") or ZP_UI.T("(marker senza nome)"),
           idx = idx,
           number = marker_number,
           color = color,
@@ -672,7 +763,7 @@ local function annotate_groups_with_marker_rows(groups)
         label = string.format("[M%d L1] %s", marker.number or marker.idx or 0, marker.name or "")
       end
     else
-      label = "[Prima del primo marker]"
+      label = ZP_UI.T("[Prima del primo marker]")
     end
     if key ~= last_key then
       rows[#rows + 1] = {
@@ -938,7 +1029,7 @@ local function create_or_refresh_warmup_for_groups(groups)
   for _, group in ipairs(groups or {}) do
     if is_region_row(group) then has_region = true break end
   end
-  if not has_region then return nil, "nessuna regione reale" end
+  if not has_region then return nil, ZP_UI.T("nessuna regione reale") end
   local warm_start = 0
   local warm_end = WARMUP_SECONDS
 
@@ -1057,13 +1148,13 @@ end
 
 local function create_regions(groups, names, state)
   if #groups == 0 then
-    speak("Nessun gruppo trovato.")
+    speak(ZP_UI.T("Nessun gruppo trovato."))
     return false
   end
 
   local old_count = count_own_regions()
   if state.delete_old and old_count > 0 then
-    local message = string.format("Rimuovere prima %d regioni export create da questo script?", old_count)
+    local message = string.format(ZP_UI.T("Rimuovere prima %d regioni export create da questo script?"), old_count)
     if reaper.ShowMessageBox(message, SCRIPT_TITLE, 4) ~= 6 then return false end
   end
 
@@ -1103,16 +1194,16 @@ local function create_regions(groups, names, state)
     ::continue_create_region::
   end
 
-  reaper.Undo_EndBlock("Crea regioni export da item nominati", -1)
+  reaper.Undo_EndBlock(ZP_UI.T("Crea regioni export da item nominati"), -1)
   reaper.PreventUIRefresh(-1)
   reaper.UpdateArrange()
 
   local parts = {}
-  if created_count > 0 then table.insert(parts, string.format("create %d", created_count)) end
-  if updated_count > 0 then table.insert(parts, string.format("aggiornate %d", updated_count)) end
-  if marker_count > 0 then table.insert(parts, string.format("marker %d", marker_count)) end
-  if #parts == 0 then table.insert(parts, "nessuna modifica") end
-  notify_status("Regioni export: " .. table.concat(parts, ", ") .. ".")
+  if created_count > 0 then table.insert(parts, string.format(ZP_UI.T("create %d"), created_count)) end
+  if updated_count > 0 then table.insert(parts, string.format(ZP_UI.T("aggiornate %d"), updated_count)) end
+  if marker_count > 0 then table.insert(parts, string.format(ZP_UI.T("marker %d"), marker_count)) end
+  if #parts == 0 then table.insert(parts, ZP_UI.T("nessuna modifica")) end
+  notify_status(ZP_UI.T("Regioni export: ") .. table.concat(parts, ", ") .. ".")
   return true
 end
 
@@ -1339,7 +1430,7 @@ function region_selection.set_with_manager(selected_region_ids, open_manager)
   if not (reaper.JS_Window_Find and reaper.JS_Window_FindChildByID and
     reaper.JS_ListView_GetItemCount and reaper.JS_ListView_GetItemText and
     reaper.JS_ListView_SetItemState) then
-    return false, "JS_ReaScript non disponibile: non posso selezionare con certezza solo le regioni export."
+    return false, ZP_UI.T("JS_ReaScript non disponibile: non posso selezionare con certezza solo le regioni export.")
   end
 
   local title = reaper.JS_Localize and reaper.JS_Localize("Region/Marker Manager", "common") or "Region/Marker Manager"
@@ -1350,10 +1441,10 @@ function region_selection.set_with_manager(selected_region_ids, open_manager)
     manager = reaper.JS_Window_Find(title, true)
     opened_manager = manager ~= nil
   end
-  if not manager then return false, "Non riesco ad aprire Region/Marker Manager." end
+  if not manager then return false, ZP_UI.T("Non riesco ad aprire Region/Marker Manager.") end
 
   local list = reaper.JS_Window_FindChildByID(manager, 1071)
-  if not list then return false, "Non trovo la lista del Region/Marker Manager." end
+  if not list then return false, ZP_UI.T("Non trovo la lista del Region/Marker Manager.") end
 
   local item_count = reaper.JS_ListView_GetItemCount(list)
   reaper.JS_ListView_SetItemState(list, -1, 0x0, 0x3)
@@ -1367,7 +1458,7 @@ function region_selection.set_with_manager(selected_region_ids, open_manager)
   end
   if opened_manager and reaper.JS_Window_Show then reaper.JS_Window_Show(manager, "HIDE") end
   if selected == 0 and next(selected_region_ids) then
-    return false, "Nessuna regione export selezionata nel Region/Marker Manager."
+    return false, ZP_UI.T("Nessuna regione export selezionata nel Region/Marker Manager.")
   end
   return true, nil, selected
 end
@@ -1404,7 +1495,7 @@ function region_selection.set(regions, open_manager)
   end
   if selected ~= expected or unexpected > 0 then
     return false, string.format(
-      "REAPER ha selezionato %d di %d regioni richieste e %d regioni fuori selezione.",
+      ZP_UI.T("REAPER ha selezionato %d di %d regioni richieste e %d regioni fuori selezione."),
       selected, expected, unexpected
     ), selected
   end
@@ -1589,7 +1680,7 @@ end
 
 
 local MIXDOWN_PRESETS = {
-  { id = "wav24_project_mono", label = "WAV 24 Progetto mono", format = "wav", sample_rate = "project", quality = "24", channels = "mono" },
+  { id = "wav24_project_mono", label = ZP_UI.T("WAV 24 Progetto mono"), format = "wav", sample_rate = "project", quality = "24", channels = "mono" },
   { id = "wav16_48_mono", label = "WAV 16 48 mono", format = "wav", sample_rate = "48000", quality = "16", channels = "mono" },
   { id = "wav24_48_mono", label = "WAV 24 48 mono", format = "wav", sample_rate = "48000", quality = "24", channels = "mono" },
   { id = "mp3_128_441_mono", label = "MP3 44.1 128 mono", format = "mp3", sample_rate = "44100", quality = "128", channels = "mono" },
@@ -1642,7 +1733,7 @@ end
 
 local function mixdown_summary(settings)
   settings = settings or mixdown_settings()
-  local sr = settings.sample_rate == "project" and "Progetto" or (settings.sample_rate == "44100" and "44.1" or (settings.sample_rate == "48000" and "48" or "96"))
+  local sr = settings.sample_rate == "project" and ZP_UI.T("Progetto") or (settings.sample_rate == "44100" and "44.1" or (settings.sample_rate == "48000" and "48" or "96"))
   local fmt = string.upper(settings.format or "mp3")
   local quality = trim(settings.quality or "")
   if fmt == "MP3" and quality == "120" then quality = "128" end
@@ -1718,6 +1809,7 @@ local function save_mixdown_settings(settings)
   mixdown_project_set("mixdown_render_sample_rate", settings.sample_rate)
   mixdown_project_set("mixdown_render_quality", settings.quality)
   mixdown_project_set("mixdown_render_channels", settings.channels)
+  apply_mixdown_render_settings()
 end
 
 local function render_folder_info_from_marker_row(group)
@@ -1784,12 +1876,12 @@ local function render_queue_count_cached()
 end
 
 local function mixdown_folder_status(info)
-  if not info then return "gray", "nessuna sezione" end
+  if not info then return "gray", ZP_UI.T("nessuna sezione") end
   local path = mixdown_folder_path(info)
-  if not path then return "red", "salva progetto" end
-  if directory_exists(path) and directory_has_files(path) then return "yellow", "cartella con file" end
-  if directory_exists(path) then return "green", "cartella pronta" end
-  return "green", "cartella da creare"
+  if not path then return "red", ZP_UI.T("salva progetto") end
+  if directory_exists(path) and directory_has_files(path) then return "yellow", ZP_UI.T("cartella con file") end
+  if directory_exists(path) then return "green", ZP_UI.T("cartella pronta") end
+  return "green", ZP_UI.T("cartella da creare")
 end
 
 -- Per la finestra: lo stato della cartella si ricontrolla sul disco al massimo due volte al
@@ -1803,14 +1895,6 @@ local function mixdown_folder_status_cached(info)
     c.color, c.label = mixdown_folder_status(info)
   end
   return c.color, c.label
-end
-
-local function draw_mixdown_status_dot(x, y, status)
-  if status == "green" then gfx.set(0.25, 0.85, 0.48, 1)
-  elseif status == "yellow" then gfx.set(0.95, 0.76, 0.22, 1)
-  elseif status == "red" then gfx.set(0.95, 0.30, 0.26, 1)
-  else gfx.set(0.42, 0.43, 0.48, 1) end
-  gfx.circle(x, y, 5, true)
 end
 
 local function csv_escape(value)
@@ -1862,7 +1946,7 @@ end
 local function save_mixdown_index_csv(regions, folder, out_dir, settings, extension)
   regions = real_mixdown_regions(regions)
   local proj_dir = project_dir()
-  if not proj_dir then return nil, "Progetto non salvato" end
+  if not proj_dir then return nil, ZP_UI.T("Progetto non salvato") end
   local mixdown_root = proj_dir .. "/Mixdown"
   ensure_directory(mixdown_root)
   local folder_path = tostring((folder and folder.safe_path) or (folder and folder.safe_name) or "")
@@ -1942,7 +2026,7 @@ local function save_mixdown_index_csv(regions, folder, out_dir, settings, extens
   end
 
   local file, err = io.open(index_path, "w")
-  if not file then return nil, err or "Impossibile scrivere Mixdown_Index.csv" end
+  if not file then return nil, err or ZP_UI.T("Impossibile scrivere Mixdown_Index.csv") end
   file:write(table.concat(rows, "\n"))
   file:write("\n")
   file:close()
@@ -1980,7 +2064,7 @@ local function save_mixdown_reports(regions, folder, out_dir, settings_override)
   local settings = settings_override or mixdown_settings()
   local extension = settings.format == "wav" and ".wav" or settings.format == "flac" and ".flac" or ".mp3"
   local proj_dir = project_dir()
-  if not proj_dir then return nil, "Progetto non salvato" end
+  if not proj_dir then return nil, ZP_UI.T("Progetto non salvato") end
 
   local mixdown_root = proj_dir .. "/Mixdown"
   local dest_dir = directory_exists(mixdown_root) and mixdown_root or proj_dir
@@ -2006,7 +2090,7 @@ local function save_mixdown_reports(regions, folder, out_dir, settings_override)
   local file_existed = file_exists(history_path)
 
   local c, csv_err = io.open(history_path, "a")
-  if not c then return nil, csv_err or "Impossibile scrivere Mixdown_History.csv", nil, index_path, index_err end
+  if not c then return nil, csv_err or ZP_UI.T("Impossibile scrivere Mixdown_History.csv"), nil, index_path, index_err end
 
   if not file_existed then
     c:write("Data e Ora,Progetto,Sezione,Cartella Destinazione,Regione,Start,End,Durata,Durata sec\n")
@@ -2051,7 +2135,7 @@ local function setup_mixdown_render_target(groups, folder_override, action_label
   ))
   if #rows == 0 then
     render_debug_log("setup_mixdown_render_target | stop nessuna regione valida")
-    speak("Nessuna regione valida da preparare per il render.")
+    speak(ZP_UI.T("Nessuna regione valida da preparare per il render."))
     return false
   end
 
@@ -2059,7 +2143,7 @@ local function setup_mixdown_render_target(groups, folder_override, action_label
   if #regions == 0 then
     render_debug_log("setup_mixdown_render_target | stop nessuna regione allineata")
     reaper.ShowMessageBox(
-      "Non trovo regioni gia' create/allineate nel progetto.\n\nPrima usa 'Crea regioni', oppure verifica che le regioni esistenti combacino con l'anteprima.",
+      ZP_UI.T("Non trovo regioni gia' create/allineate nel progetto.\n\nPrima usa 'Crea regioni', oppure verifica che le regioni esistenti combacino con l'anteprima."),
       SCRIPT_TITLE,
       0
     )
@@ -2090,17 +2174,17 @@ local function setup_mixdown_render_target(groups, folder_override, action_label
   if #bad_names > 0 then
     local preview = {}
     for i = 1, math.min(#bad_names, 12) do preview[#preview + 1] = "- " .. bad_names[i] end
-    if #bad_names > 12 then preview[#preview + 1] = string.format("... altre %d", #bad_names - 12) end
-    local msg = "Alcune regioni contengono caratteri potenzialmente problematici per i nomi file.\n\n" ..
+    if #bad_names > 12 then preview[#preview + 1] = string.format(ZP_UI.T("... altre %d"), #bad_names - 12) end
+    local msg = ZP_UI.T("Alcune regioni contengono caratteri potenzialmente problematici per i nomi file.\n\n") ..
       table.concat(preview, "\n") ..
-      "\n\nNon le modifico automaticamente. REAPER o il sistema operativo potrebbero rifiutare o adattare i nomi finali.\n\nProcedere comunque " .. tostring(action_label or "preparando il render") .. "?"
+      ZP_UI.T("\n\nNon le modifico automaticamente. REAPER o il sistema operativo potrebbero rifiutare o adattare i nomi finali.\n\nProcedere comunque ") .. tostring(action_label or ZP_UI.T("preparando il render")) .. "?"
     if reaper.ShowMessageBox(msg, SCRIPT_TITLE, 4) ~= 6 then return false end
   end
 
   local proj_dir = project_dir()
   if not proj_dir then
     render_debug_log("setup_mixdown_render_target | stop progetto non salvato")
-    reaper.ShowMessageBox("Salva prima il progetto: la cartella Mixdown viene creata accanto al file .RPP.", SCRIPT_TITLE, 0)
+    reaper.ShowMessageBox(ZP_UI.T("Salva prima il progetto: la cartella Mixdown viene creata accanto al file .RPP."), SCRIPT_TITLE, 0)
     return false
   end
 
@@ -2113,7 +2197,7 @@ local function setup_mixdown_render_target(groups, folder_override, action_label
   ))
   if not ensure_directory(out_dir) then
     render_debug_log("setup_mixdown_render_target | stop impossibile creare cartella")
-    reaper.ShowMessageBox("Non riesco a creare la cartella:\n" .. out_dir, SCRIPT_TITLE, 0)
+    reaper.ShowMessageBox(ZP_UI.T("Non riesco a creare la cartella:\n") .. out_dir, SCRIPT_TITLE, 0)
     return false
   end
 
@@ -2138,9 +2222,9 @@ local function setup_mixdown_render_target(groups, folder_override, action_label
       end
       reaper.ShowMessageBox(
         (select_err or string.format(
-          "REAPER ha selezionato %d regioni, ma il render ne richiede %d.",
+          ZP_UI.T("REAPER ha selezionato %d regioni, ma il render ne richiede %d."),
           selected_count, expected_selected_count
-        )) .. "\n\nRender interrotto.",
+        )) .. ZP_UI.T("\n\nRender interrotto."),
         SCRIPT_TITLE,
         0
       )
@@ -2151,15 +2235,15 @@ local function setup_mixdown_render_target(groups, folder_override, action_label
     if not allow_all_regions_fallback then
       render_debug_log("setup_mixdown_render_target | stop no fallback select_err=" .. log_escape(select_err or ""))
       reaper.ShowMessageBox(
-        tostring(select_err or "Selezione regioni non disponibile") ..
-        "\n\nNon aggiungo alla Render Queue per evitare una coda troppo ampia o sbagliata. Installa/attiva JS_ReaScript oppure usa 'Render' e controlla manualmente.",
+        tostring(select_err or ZP_UI.T("Selezione regioni non disponibile")) ..
+        ZP_UI.T("\n\nNon aggiungo alla Render Queue per evitare una coda troppo ampia o sbagliata. Installa/attiva JS_ReaScript oppure usa 'Render' e controlla manualmente."),
         SCRIPT_TITLE,
         0
       )
       return false
     end
-    local msg = tostring(select_err or "Selezione regioni non disponibile") ..
-      "\n\nPosso aprire Render to File su TUTTE le regioni del progetto, ma controlla bene prima di premere Render.\n\nProcedere comunque?"
+    local msg = tostring(select_err or ZP_UI.T("Selezione regioni non disponibile")) ..
+      ZP_UI.T("\n\nPosso aprire Render to File su TUTTE le regioni del progetto, ma controlla bene prima di premere Render.\n\nProcedere comunque?")
     if reaper.ShowMessageBox(msg, SCRIPT_TITLE, 4) ~= 6 then return false end
     reaper.GetSetProjectInfo(0, "RENDER_BOUNDSFLAG", 3, true) -- Project regions
     render_debug_log("setup_mixdown_render_target | fallback tutte le regioni accettato")
@@ -2177,9 +2261,9 @@ local function setup_mixdown_render_target(groups, folder_override, action_label
 
   reaper.SetProjExtState(0, EXT_SECTION, "mixdown_pending_report_folder", out_dir)
   reaper.SetProjExtState(0, EXT_SECTION, "mixdown_pending_report_section", folder.raw_name or folder.safe_name or "")
-  reaper.SetProjExtState(0, EXT_SECTION, "mixdown_pending_report_note", "Report CSV audio da generare dopo render/dry run.")
+  reaper.SetProjExtState(0, EXT_SECTION, "mixdown_pending_report_note", ZP_UI.T("Report CSV audio da generare dopo render/dry run."))
 
-  local detail = selected_ok and string.format("%d regioni selezionate", selected_count or #regions) or "tutte le regioni del progetto"
+  local detail = selected_ok and string.format(ZP_UI.T("%d regioni selezionate"), selected_count or #regions) or ZP_UI.T("tutte le regioni del progetto")
   render_debug_project_state("setup_mixdown_render_target | ready detail=" .. detail)
   return true, folder, detail, nil, regions
 end
@@ -2194,10 +2278,10 @@ local function prepare_render_mixdown(groups, folder_override, enable_preroll_wa
   local already_open, render_window_title = render_window_is_open(true)
   if already_open then
     render_debug_log("prepare_render_mixdown | stop render gia aperto title=" .. tostring(render_window_title or ""))
-    reaper.ShowMessageBox("Ho trovato una finestra render visibile o ripristinabile (" .. tostring(render_window_title or "Render") .. ").\n\nL'ho riportata davanti se possibile: chiudila prima di aprire un nuovo Render to File. Questo evita la doppia finestra che puo' bloccare REAPER.", SCRIPT_TITLE, 0)
+    reaper.ShowMessageBox(ZP_UI.T("Ho trovato una finestra render visibile o ripristinabile (") .. tostring(render_window_title or "Render") .. ZP_UI.T(").\n\nL'ho riportata davanti se possibile: chiudila prima di aprire un nuovo Render to File. Questo evita la doppia finestra che puo' bloccare REAPER."), SCRIPT_TITLE, 0)
     return false
   end
-  local ok, folder, detail, report_path, regions = setup_mixdown_render_target(groups, folder_override, "preparando Render to File", true, false, enable_preroll_warmup)
+  local ok, folder, detail, report_path, regions = setup_mixdown_render_target(groups, folder_override, ZP_UI.T("preparando Render to File"), true, false, enable_preroll_warmup)
   if not ok then
     render_debug_log("prepare_render_mixdown | setup fallito")
     return false
@@ -2219,8 +2303,8 @@ local function add_mixdown_section_to_queue(groups, folder_override)
   local target_dir = mixdown_folder_path(target_folder)
   if target_dir and directory_exists(target_dir) and directory_has_files(target_dir) then
     local folder_label = target_folder.relative or target_folder.safe_path or target_folder.safe_name or "Mixdown"
-    local msg = "La cartella di destinazione contiene gia' file:\n" .. folder_label ..
-      "\n\nNon elimino ne' sovrascrivo file dal Gestore Progetto. Se continui, REAPER puo' chiederti come gestire i nomi gia' esistenti.\n\nAggiungere comunque il job alla Render Queue?"
+    local msg = ZP_UI.T("La cartella di destinazione contiene gia' file:\n") .. folder_label ..
+      ZP_UI.T("\n\nNon elimino ne' sovrascrivo file dal Gestore Progetto. Se continui, REAPER puo' chiederti come gestire i nomi gia' esistenti.\n\nAggiungere comunque il job alla Render Queue?")
     render_debug_log("add_mixdown_section_to_queue | destinazione con file=" .. log_escape(target_dir))
     if reaper.ShowMessageBox(msg, SCRIPT_TITLE, 4) ~= 6 then
       render_debug_log("add_mixdown_section_to_queue | annullato: destinazione con file")
@@ -2235,7 +2319,7 @@ local function add_mixdown_section_to_queue(groups, folder_override)
   local _, prev_file = reaper.GetSetProjectInfo_String(0, "RENDER_FILE", "", false)
   local _, prev_pattern = reaper.GetSetProjectInfo_String(0, "RENDER_PATTERN", "", false)
 
-  local ok, folder, detail, report_path, regions = setup_mixdown_render_target(groups, target_folder, "aggiungendo la sezione alla Render Queue", false, true)
+  local ok, folder, detail, report_path, regions = setup_mixdown_render_target(groups, target_folder, ZP_UI.T("aggiungendo la sezione alla Render Queue"), false, true)
   if not ok then
     render_debug_log("add_mixdown_section_to_queue | setup fallito")
     region_selection.restore_state(saved_sel)
@@ -2267,69 +2351,194 @@ local function add_mixdown_section_to_queue(groups, folder_override)
   render_debug_log("add_mixdown_section_to_queue | queued_delta=" .. tostring(queued))
   if queued == 0 then
     render_debug_log("add_mixdown_section_to_queue | stop nessun job creato")
-    reaper.ShowMessageBox("REAPER non ha creato alcun job nella Render Queue.\n\nControlla che il progetto sia salvato e che il formato Render sia valido.", SCRIPT_TITLE, 0)
+    reaper.ShowMessageBox(ZP_UI.T("REAPER non ha creato alcun job nella Render Queue.\n\nControlla che il progetto sia salvato e che il formato Render sia valido."), SCRIPT_TITLE, 0)
     return false
   end
-  notify_status(string.format("Aggiunto un job alla Render Queue: %s, %d regioni selezionate. Zero regioni alterate.", folder.relative, #real_mixdown_regions(regions)))
+  notify_status(string.format(ZP_UI.T("Aggiunto un job alla Render Queue: %s, %d regioni selezionate. Zero regioni alterate."), folder.relative, #real_mixdown_regions(regions)))
   return true
 end
 
 local hovered_button_help = nil
 
 local BUTTON_HELP = {
-  ["?"] = "Apre la guida del Gestore Progetto.",
-  ["Selezione"] = "Sceglie la sezione o le regioni da preparare per il mixdown.",
-  ["Crea Regioni"] = "Crea le regioni a partire dagli item raccolti e dai nomi inseriti.",
-  ["Crea Selez."] = "Crea le regioni solo per le righe selezionate nell'anteprima.",
-  ["Index"] = "Attiva o disattiva l'aggiornamento del Mixdown Index CSV.",
-  ["Render"] = "Prepara il mixdown selezionato e apre la finestra Render to File.",
-  ["+ Queue"] = "Aggiunge alla Render Queue un job per ciascuna sezione selezionata.",
-  ["Set"] = "Apre le impostazioni di formato, qualità, frequenza e canali del mixdown.",
-  ["Que"] = "Apre la Render Queue di REAPER.",
-  ["Incolla lista"] = "Incolla i nomi dagli appunti, a partire dalla riga scelta.",
-  ["Svuota lista"] = "Un clic: annulla l'ultimo inserimento. Doppio clic: azzera tutti i nomi della lista.",
-  ["Item"] = "Usa gli item selezionati come sorgente.",
-  ["Tracce"] = "Usa gli item delle tracce selezionate come sorgente.",
-  ["Folder+"] = "Usa le tracce selezionate e le relative sottotracce folder.",
-  ["Tutte"] = "Usa tutti gli item del progetto come sorgente.",
-  ["Video"] = "Include o esclude i file video dalla raccolta.",
-  ["No muti"] = "Include o esclude gli item sulle tracce mute.",
-  ["Rimuovi export"] = "Attiva la rimozione delle vecchie regioni export create da questo script.",
-  ["Marker"] = "Attiva o disattiva la creazione di un marker all'inizio di ogni regione.",
-  ["N. + nome"] = "Aggiunge il numero della regione al nome durante la creazione.",
-  ["Sel"] = "Attiva la riproduzione automatica quando selezioni una regione.",
-  ["Play"] = "Riproduce la regione selezionata.",
-  ["Salva"] = "Applica ai marker di regione i nomi in bozza, aggiorna il progetto e conserva le impostazioni.",
-  ["OK"] = "Conferma il salvataggio appena completato.",
-  ["Log"] = "Attiva o disattiva il registro Mixdown History.",
-  ["Annulla"] = "Chiude la finestra o annulla le modifiche correnti.",
-  ["Chiudi"] = "Chiude la guida rapida.",
-  ["WAV"] = "Seleziona il formato WAV per il mixdown.",
-  ["MP3"] = "Seleziona il formato MP3 per il mixdown.",
-  ["Progetto"] = "Usa la frequenza di campionamento del progetto.",
-  ["44.1"] = "Imposta la frequenza di campionamento a 44,1 kHz.",
-  ["48"] = "Imposta la frequenza di campionamento a 48 kHz.",
-  ["96"] = "Imposta la frequenza di campionamento a 96 kHz.",
-  ["Mono"] = "Esporta il mixdown in mono.",
-  ["Stereo"] = "Esporta il mixdown in stereo.",
-  ["16 bit"] = "Imposta la profondità WAV a 16 bit.",
-  ["24 bit"] = "Imposta la profondità WAV a 24 bit.",
-  ["32 bit"] = "Imposta la profondità WAV a 32 bit.",
+  ["?"] = ZP_UI.T("Apre la guida del Gestore Progetto."),
+  [ZP_UI.T("Selezione")] = ZP_UI.T("Sceglie la sezione o le regioni da preparare per il mixdown."),
+  [ZP_UI.T("Crea Regioni")] = ZP_UI.T("Crea le regioni a partire dagli item raccolti e dai nomi inseriti."),
+  [ZP_UI.T("Crea Selez.")] = ZP_UI.T("Crea le regioni solo per le righe selezionate nell'anteprima."),
+  ["Index"] = ZP_UI.T("Attiva o disattiva l'aggiornamento del Mixdown Index CSV."),
+  ["Render"] = ZP_UI.T("Prepara il mixdown selezionato e apre la finestra Render to File."),
+  ["+ Queue"] = ZP_UI.T("Aggiunge alla Render Queue un job per ciascuna sezione selezionata."),
+  ["Set"] = ZP_UI.T("Apre le impostazioni di formato, qualità, frequenza e canali del mixdown."),
+  ["Que"] = ZP_UI.T("Apre la Render Queue di REAPER."),
+  [ZP_UI.T("Copia ON")] = ZP_UI.T("ZP Render & Copy e' aperto con la copia automatica accesa: i render vanno anche nella cartella di consegna. Clic: mostra Render & Copy."),
+  [ZP_UI.T("Copia OFF")] = ZP_UI.T("ZP Render & Copy e' chiuso o ha la copia automatica spenta: i render restano solo in Mixdown. Clic: apre Render & Copy."),
+  [ZP_UI.T("Incolla lista")] = ZP_UI.T("Incolla i nomi dagli appunti, a partire dalla riga scelta."),
+  [ZP_UI.T("Svuota lista")] = ZP_UI.T("Un clic: annulla l'ultimo inserimento. Doppio clic: azzera tutti i nomi della lista."),
+  ["Item"] = ZP_UI.T("Usa gli item selezionati come sorgente."),
+  [ZP_UI.T("Tracce")] = ZP_UI.T("Usa gli item delle tracce selezionate come sorgente."),
+  ["Folder+"] = ZP_UI.T("Usa le tracce selezionate e le relative sottotracce folder."),
+  [ZP_UI.T("Tutte")] = ZP_UI.T("Usa tutti gli item del progetto come sorgente."),
+  ["Video"] = ZP_UI.T("Include o esclude i file video dalla raccolta."),
+  [ZP_UI.T("No muti")] = ZP_UI.T("Include o esclude gli item sulle tracce mute."),
+  [ZP_UI.T("Rimuovi export")] = ZP_UI.T("Attiva la rimozione delle vecchie regioni export create da questo script."),
+  ["Marker"] = ZP_UI.T("Attiva o disattiva la creazione di un marker all'inizio di ogni regione."),
+  [ZP_UI.T("N. + nome")] = ZP_UI.T("Aggiunge il numero della regione al nome durante la creazione."),
+  ["Sel"] = ZP_UI.T("Attiva la riproduzione automatica quando selezioni una regione."),
+  ["Play"] = ZP_UI.T("Riproduce la regione selezionata."),
+  [ZP_UI.T("Salva")] = ZP_UI.T("Applica ai marker di regione i nomi in bozza, aggiorna il progetto e conserva le impostazioni."),
+  ["OK"] = ZP_UI.T("Conferma il salvataggio appena completato."),
+  ["Log"] = ZP_UI.T("Attiva o disattiva il registro Mixdown History."),
+  [ZP_UI.T("Annulla")] = ZP_UI.T("Chiude la finestra o annulla le modifiche correnti."),
+  [ZP_UI.T("Chiudi")] = ZP_UI.T("Chiude la guida rapida."),
+  ["WAV"] = ZP_UI.T("Seleziona il formato WAV per il mixdown."),
+  ["MP3"] = ZP_UI.T("Seleziona il formato MP3 per il mixdown."),
+  [ZP_UI.T("Progetto")] = ZP_UI.T("Usa la frequenza di campionamento del progetto."),
+  ["44.1"] = ZP_UI.T("Imposta la frequenza di campionamento a 44,1 kHz."),
+  ["48"] = ZP_UI.T("Imposta la frequenza di campionamento a 48 kHz."),
+  ["96"] = ZP_UI.T("Imposta la frequenza di campionamento a 96 kHz."),
+  ["Mono"] = ZP_UI.T("Esporta il mixdown in mono."),
+  ["Stereo"] = ZP_UI.T("Esporta il mixdown in stereo."),
+  ["16 bit"] = ZP_UI.T("Imposta la profondità WAV a 16 bit."),
+  ["24 bit"] = ZP_UI.T("Imposta la profondità WAV a 24 bit."),
+  ["32 bit"] = ZP_UI.T("Imposta la profondità WAV a 32 bit."),
 }
+
+-- Collegamento con ZP Render & Copy (render_copy/ZP_RenderCopy.lua). Render & Copy pubblica in
+-- ExtState ZP_RENDER_COPY: "aperto" = ora reaper.time_precise() rinnovata ogni 0,5 s mentre la
+-- finestra e' aperta; "service" = on se la copia automatica e' accesa. La cartella di consegna
+-- del progetto e' in ProjExtState ZP_RENDER_COPY/DESTINATION.
+-- Tutto in una tabella: il chunk principale e' vicino al limite di 200 variabili locali di Lua.
+local RenderCopy = {
+  section = "ZP_RENDER_COPY",
+  title = "ZP Render & Copy",
+  stale = 3.0,
+  skip = {},
+  gestore_stamp = 0,
+  last_req_seq = tonumber(reaper.GetExtState("ZP_RENDER_COPY", "request_render_seq")) or 0,
+  trigger_render = false
+}
+
+function RenderCopy.publish_gestore(force)
+  local now = reaper.time_precise()
+  if not force and (now - RenderCopy.gestore_stamp) < 0.5 then return end
+  RenderCopy.gestore_stamp = now
+  reaper.SetExtState(RenderCopy.section, "gestore_open", string.format("%.3f", now), false)
+  reaper.SetExtState(RenderCopy.section, "gestore_format", mixdown_summary(), false)
+end
+
+function RenderCopy.clear_gestore()
+  RenderCopy.gestore_stamp = 0
+  reaper.SetExtState(RenderCopy.section, "gestore_open", "", false)
+  reaper.SetExtState(RenderCopy.section, "gestore_format", "", false)
+end
+
+function RenderCopy.consume_render_request()
+  local seq = tonumber(reaper.GetExtState(RenderCopy.section, "request_render_seq")) or 0
+  if seq ~= RenderCopy.last_req_seq then
+    RenderCopy.last_req_seq = seq
+    return seq > 0
+  end
+  return false
+end
+
+function RenderCopy.state()
+  local stamp = tonumber(reaper.GetExtState(RenderCopy.section, "aperto"))
+  local open = stamp ~= nil and math.abs(reaper.time_precise() - stamp) < RenderCopy.stale
+  local copying = open and reaper.GetExtState(RenderCopy.section, "service") == "on"
+  return open, copying
+end
+
+function RenderCopy.destination(proj)
+  local n, dest = reaper.GetProjExtState(proj or 0, RenderCopy.section, "DESTINATION")
+  if (n or 0) > 0 and trim(dest) ~= "" then return dest end
+  return nil
+end
+
+function RenderCopy.open()
+  apply_mixdown_render_settings()
+  RenderCopy.publish_gestore(true)
+  if RenderCopy.state() then
+    -- Gia' aperto: rilanciarlo farebbe chiedere a REAPER se terminarlo. Lo si porta davanti se si puo'.
+    if reaper.JS_Window_Find and reaper.JS_Window_SetForeground then
+      local hwnd = reaper.JS_Window_Find(RenderCopy.title, true)
+      if hwnd then reaper.JS_Window_SetForeground(hwnd) end
+    end
+    notify_status(ZP_UI.T("ZP Render & Copy e' gia' aperto."))
+    return true
+  end
+  local path = script_dir() .. sep .. "render_copy" .. sep .. "ZP_RenderCopy.lua"
+  local f = io.open(path, "r")
+  if not f then
+    reaper.ShowMessageBox(ZP_UI.T("Non trovo ZP Render & Copy:\n") .. path .. ZP_UI.T("\n\nReinstalla ZP Studio Suite."), SCRIPT_TITLE, 0)
+    return false
+  end
+  f:close()
+  local id = reaper.AddRemoveReaScript and reaper.AddRemoveReaScript(true, 0, path, true) or 0
+  if not id or id == 0 then
+    reaper.ShowMessageBox(ZP_UI.T("Non riesco ad avviare ZP Render & Copy:\n") .. path, SCRIPT_TITLE, 0)
+    return false
+  end
+  reaper.Main_OnCommand(id, 0)
+  return true
+end
+
+-- RenderCopy.skip: progetti (per tab) per cui si e' scelto "continua senza copia": non si chiede di nuovo finche'
+-- la finestra del Gestore resta aperta, o finche' la copia non torna accesa.
+
+-- Prima di Render e + Queue: se il progetto ha una cartella di consegna ma la copia automatica
+-- non e' attiva, lo dice. Restituisce false se l'utente annulla.
+function RenderCopy.confirm(what)
+  local proj = reaper.EnumProjects(-1)
+  if not proj or not RenderCopy.destination(proj) then return true end
+  local key = tostring(proj)
+  local open, copying = RenderCopy.state()
+  if copying then
+    RenderCopy.skip[key] = nil
+    return true
+  end
+  if RenderCopy.skip[key] then return true end
+  if not open then
+    local answer = reaper.ShowMessageBox(
+      ZP_UI.T("Questo progetto ha una cartella di consegna, ma ZP Render & Copy e' chiuso:\n") ..
+      ZP_UI.T("i file del ") .. what .. ZP_UI.T(" resterebbero solo in Mixdown.\n\n") ..
+      ZP_UI.T("Si' = apri Render & Copy e continua\n") ..
+      ZP_UI.T("No = continua senza copia\n") ..
+      ZP_UI.T("Annulla = non fare niente"), SCRIPT_TITLE, 3)
+    if answer == 6 then
+      RenderCopy.open()
+      return true
+    elseif answer == 7 then
+      RenderCopy.skip[key] = true
+      return true
+    end
+    return false
+  end
+  local answer = reaper.ShowMessageBox(
+    ZP_UI.T("ZP Render & Copy e' aperto ma la copia automatica e' spenta:\n") ..
+    ZP_UI.T("i file del ") .. what .. ZP_UI.T(" resterebbero solo in Mixdown.\n\n") ..
+    ZP_UI.T("OK = continua senza copia\n") ..
+    ZP_UI.T("Annulla = non fare niente (accendi la copia in Render & Copy e riprova)"), SCRIPT_TITLE, 1)
+  if answer == 1 then
+    RenderCopy.skip[key] = true
+    return true
+  end
+  return false
+end
 
 local function draw_button(rect, label, active, enabled, clicked, style, help_text)
   local text = tostring(label or "")
   local help = help_text or BUTTON_HELP[text]
-  if not help and text:match("^%d+$") then help = "Imposta il bitrate MP3 a " .. text .. " kbps." end
+  if not help and text:match("^%d+$") then help = ZP_UI.T("Imposta il bitrate MP3 a ") .. text .. ZP_UI.T(" kbps.") end
   if not help then
-    local start_row = text:match("^Incolla da (%d+)$")
-    if start_row then help = "Incolla i nomi dagli appunti a partire dalla riga " .. start_row .. "." end
+    local start_row = text:match("^Incolla da (%d+)$") or text:match("^Paste from (%d+)$")
+    if start_row then help = ZP_UI.T("Incolla i nomi dagli appunti a partire dalla riga ") .. start_row .. "." end
   end
-  if not help and (text == "" and style == "stop") then help = "Ferma la riproduzione della regione." end
-  if not help then help = "Applica l'opzione “" .. text .. "” al mixdown." end
+  if not help and (text == "" and style == "stop") then help = ZP_UI.T("Ferma la riproduzione della regione.") end
+  if not help then help = ZP_UI.T("Applica l'opzione “") .. text .. ZP_UI.T("” al mixdown.") end
   if rect and gfx.mouse_x >= rect.x and gfx.mouse_x <= rect.x + rect.w and gfx.mouse_y >= rect.y and gfx.mouse_y <= rect.y + rect.h then
     hovered_button_help = help
   end
+  if style == "flag" or style == "radio" then return ZP_UI.draw_flag(rect, label, active, enabled, clicked, style) end
   return ZP_UI.draw_button(rect, label, active, enabled, clicked, style)
 end
 
@@ -2405,10 +2614,28 @@ local KEY_HOME = 1752132965
 local KEY_END = 6647396
 local KEY_TAB = 9
 
+function CLIP.is_ctrl_or_cmd()
+  return (gfx.mouse_cap & 4) == 4 or (gfx.mouse_cap & 32) == 32
+end
+
 local function is_select_all_key(ch)
   if ch == 1 then return true end
-  local ctrl_or_cmd = (gfx.mouse_cap & 4) == 4 or (gfx.mouse_cap & 32) == 32
-  return ctrl_or_cmd and (ch == 65 or ch == 97)
+  return CLIP.is_ctrl_or_cmd() and (ch == 65 or ch == 97)
+end
+
+function CLIP.is_copy_key(ch)
+  if ch == 3 then return true end
+  return CLIP.is_ctrl_or_cmd() and (ch == 67 or ch == 99)
+end
+
+function CLIP.is_cut_key(ch)
+  if ch == 24 then return true end
+  return CLIP.is_ctrl_or_cmd() and (ch == 88 or ch == 120)
+end
+
+function CLIP.is_paste_key(ch)
+  if ch == 22 then return true end
+  return CLIP.is_ctrl_or_cmd() and (ch == 86 or ch == 118)
 end
 
 local function is_delete_key(ch)
@@ -2454,24 +2681,7 @@ local function cursor_from_x(text, target_x, left_x)
   return #text + 1
 end
 
-local caps_lock_cache_time = nil
-local caps_lock_cache_value = false
-
 local function caps_lock_on()
-  if reaper.GetOS and tostring(reaper.GetOS()):match("OSX") then
-    local now = reaper.time_precise and reaper.time_precise() or os.clock()
-    if caps_lock_cache_time and (now - caps_lock_cache_time) < 0.12 then
-      return caps_lock_cache_value
-    end
-    local ok, pipe = pcall(io.popen, "ioreg -r -k IOHIDKeyboardCapsLockState -d 1 2>/dev/null")
-    if ok and pipe then
-      local out = pipe:read("*a") or ""
-      pipe:close()
-      caps_lock_cache_time = now
-      caps_lock_cache_value = out:match("IOHIDKeyboardCapsLockState%s*=%s*1") ~= nil
-      if caps_lock_cache_value then return true end
-    end
-  end
   if reaper.JS_VKeys_GetState then
     for _, cutoff in ipairs({-2, -1, 0}) do
       local ok, state = pcall(reaper.JS_VKeys_GetState, cutoff)
@@ -2576,11 +2786,15 @@ local function draw_input(rect, label, value, active, enabled, clicked, cursor_p
   gfx.drawstr(label)
 
   local hover = enabled and point_in_rect(gfx.mouse_x, gfx.mouse_y, rect.x, rect.y, rect.w, rect.h)
-  gfx.set(active and 0.16 or (hover and 0.13 or 0.10), active and 0.22 or 0.13, active and 0.28 or 0.17, 1)
-  if not enabled then gfx.set(0.08, 0.08, 0.10, 1) end
+  -- Casella incassata: piu' scura dei pulsanti, spigoli vivi, ombra interna in alto e a sinistra.
+  gfx.set(active and 0.10 or (hover and 0.075 or 0.055), active and 0.15 or 0.07, active and 0.21 or 0.09, 1)
+  if not enabled then gfx.set(0.05, 0.05, 0.065, 1) end
   gfx.rect(rect.x, rect.y, rect.w, rect.h, true)
-  gfx.set(active and 0.20 or 0.34, active and 0.62 or 0.36, active and 0.78 or 0.42, 1)
+  gfx.set(active and 0.20 or 0.30, active and 0.62 or 0.33, active and 0.78 or 0.40, 1)
   gfx.rect(rect.x, rect.y, rect.w, rect.h, false)
+  gfx.set(0.01, 0.015, 0.025, 1)
+  gfx.line(rect.x + 1, rect.y + 1, rect.x + rect.w - 2, rect.y + 1)
+  gfx.line(rect.x + 1, rect.y + 1, rect.x + 1, rect.y + rect.h - 2)
   gfx.set(enabled and 0.95 or 0.45, enabled and 0.94 or 0.45, enabled and 0.96 or 0.45, 1)
   gfx.x = rect.x + 8
   gfx.y = rect.y + 8
@@ -2612,12 +2826,222 @@ local function set_line_in_text(text, line_index, value)
   return table.concat(lines, "\n"):gsub("\n+$", "")
 end
 
-local function first_clipboard_line()
+function CLIP.first_clipboard_line()
   local pasted = get_clipboard()
   if not pasted or pasted == "" then return nil end
   pasted = normalize_name_list(pasted)
   local first = pasted:match("^(.-)\n") or pasted
   return trim(first)
+end
+
+function CLIP.inline_clipboard_chunk(raw)
+  if not raw or raw == "" then return nil end
+  local norm = tostring(raw):gsub("\r\n", "\n"):gsub("\r", "\n")
+    :gsub("\11", "\n"):gsub("\12", "\n")
+    :gsub("\226\128\168", "\n"):gsub("\226\128\169", "\n")
+  local first = norm:match("^(.-)\n") or norm
+  if first == "" then first = CLIP.first_clipboard_line() or "" end
+  return first ~= "" and first or nil
+end
+
+function CLIP.is_undo_key(ch)
+  if ch == 26 then return true end
+  return CLIP.is_ctrl_or_cmd() and (ch == 90 or ch == 122)
+end
+
+function CLIP.prev_word(text, cur)
+  text = tostring(text or "")
+  local p = math.max(1, math.min(cur or (#text + 1), #text + 1))
+  while p > 1 do
+    local pr = prev_cursor(text, p)
+    if not text:sub(pr, p - 1):match("^[%s%p]+$") then break end
+    p = pr
+  end
+  while p > 1 do
+    local pr = prev_cursor(text, p)
+    if text:sub(pr, p - 1):match("^[%s%p]+$") then break end
+    p = pr
+  end
+  return p
+end
+
+function CLIP.next_word(text, cur)
+  text = tostring(text or "")
+  local p = math.max(1, math.min(cur or (#text + 1), #text + 1))
+  while p <= #text do
+    local nx = next_cursor(text, p)
+    if text:sub(p, nx - 1):match("^[%s%p]+$") then break end
+    p = nx
+  end
+  while p <= #text do
+    local nx = next_cursor(text, p)
+    if not text:sub(p, nx - 1):match("^[%s%p]+$") then break end
+    p = nx
+  end
+  return p
+end
+
+function CLIP.clear_sel()
+  CLIP.sel_a, CLIP.sel_b, CLIP.sel_anchor, CLIP.drag_active = nil, nil, nil, false
+end
+
+function CLIP.set_sel(a, b, text)
+  local mx = #tostring(text or "") + 1
+  a = math.max(1, math.min(a or 1, mx))
+  b = math.max(1, math.min(b or a, mx))
+  if a == b then
+    CLIP.clear_sel()
+  else
+    CLIP.sel_a = math.min(a, b)
+    CLIP.sel_b = math.max(a, b)
+    CLIP.sel_anchor = a
+  end
+end
+
+function CLIP.sel_range(text, select_all)
+  text = tostring(text or "")
+  local mx = #text + 1
+  if select_all and #text > 0 then return 1, mx end
+  if CLIP.sel_a and CLIP.sel_b then
+    local a = math.max(1, math.min(CLIP.sel_a, mx))
+    local b = math.max(1, math.min(CLIP.sel_b, mx))
+    if a < b then return a, b end
+    if b < a then return b, a end
+  end
+  return nil, nil
+end
+
+function CLIP.delete_sel(text, cur, select_all)
+  text = tostring(text or "")
+  local a, b = CLIP.sel_range(text, select_all)
+  if not a then return text, cur, select_all, false end
+  CLIP.clear_sel()
+  return text:sub(1, a - 1) .. text:sub(b), a, false, true
+end
+
+function CLIP.move_cursor(text, cur, dest, extend, select_all)
+  text = tostring(text or "")
+  dest = math.max(1, math.min(dest or 1, #text + 1))
+  if extend then
+    local anchor = CLIP.sel_anchor
+    if not anchor then
+      local a, b = CLIP.sel_range(text, select_all)
+      anchor = a and (cur == a and b or a) or cur
+    end
+    CLIP.set_sel(anchor, dest, text)
+    return dest, false
+  end
+  CLIP.clear_sel()
+  return dest, false
+end
+
+function CLIP.scroll_for_cursor(text, cur, avail_w)
+  text = tostring(text or "")
+  avail_w = math.max(24, avail_w or 120)
+  local full_w = gfx.measurestr(text)
+  if full_w <= avail_w then
+    CLIP.scroll_px = 0
+    return 0
+  end
+  cur = math.max(1, math.min(cur or (#text + 1), #text + 1))
+  local caret_px = gfx.measurestr(text:sub(1, cur - 1))
+  local sc = CLIP.scroll_px or 0
+  if caret_px - sc > avail_w - 4 then sc = caret_px - avail_w + 4 end
+  if caret_px - sc < 0 then sc = caret_px end
+  sc = math.max(0, math.min(sc, math.max(0, full_w - avail_w + 8)))
+  CLIP.scroll_px = sc
+  return sc
+end
+
+function CLIP.cursor_from_x_scrolled(text, mouse_x, left_x)
+  return cursor_from_x(text, mouse_x + (CLIP.scroll_px or 0), left_x)
+end
+
+function CLIP.draw_inline_text(x, y, avail_w, text, cur, select_all, tr, tg, tb, placeholder)
+  text = tostring(text or "")
+  avail_w = math.max(24, avail_w or 120)
+  local clip_r = x + avail_w
+  local sc = CLIP.scroll_for_cursor(text, cur, avail_w)
+  local draw_x0 = x - sc
+  local sa, sb = CLIP.sel_range(text, select_all)
+  if sa and sb and text ~= "" then
+    local bw = gfx.measurestr(text:sub(1, sa - 1))
+    local sw = gfx.measurestr(text:sub(sa, sb - 1))
+    local sx1 = math.max(x, draw_x0 + bw)
+    local sx2 = math.min(clip_r, draw_x0 + bw + math.max(2, sw))
+    if sx2 > sx1 then
+      gfx.set(0.22, 0.48, 0.70, 0.95)
+      gfx.rect(sx1, y - 2, sx2 - sx1, 19, true)
+    end
+  end
+  if text == "" then
+    gfx.set(0.52, 0.54, 0.60, 1)
+    gfx.x, gfx.y = x, y
+    gfx.drawstr(placeholder or "", 0, clip_r, y + 20)
+  else
+    local vis_start = 1
+    if sc > 0 then
+      while vis_start <= #text do
+        if gfx.measurestr(text:sub(1, vis_start - 1)) >= sc then break end
+        vis_start = next_cursor(text, vis_start)
+      end
+    end
+    local start_off = math.max(0, gfx.measurestr(text:sub(1, vis_start - 1)) - sc)
+    if sa and sb then
+      gfx.set(0.98, 0.97, 1.0, 1)
+    else
+      gfx.set(tr or 0.92, tg or 0.92, tb or 0.95, 1)
+    end
+    gfx.x, gfx.y = x + start_off, y
+    gfx.drawstr(text:sub(vis_start), 0, clip_r, y + 20)
+  end
+  if (not sa) and math.floor(reaper.time_precise() * 2) % 2 == 0 then
+    cur = math.max(1, math.min(cur or (#text + 1), #text + 1))
+    local cx = x + (gfx.measurestr(text:sub(1, cur - 1)) - sc)
+    if cx >= x - 1 and cx <= clip_r then
+      gfx.set(1.0, 0.78, 0.18, 1)
+      gfx.rect(math.min(cx, clip_r - 1), y - 2, 2, 18, true)
+    end
+  end
+end
+
+function CLIP.step_region_row_index(groups, start_index, step)
+  step = (step == -1) and -1 or 1
+  local i = start_index
+  while groups and i >= 1 and i <= #groups do
+    if is_region_row(groups[i]) then return i end
+    i = i + step
+  end
+  return nil
+end
+
+function CLIP.all_items_state(st)
+  local out = {}
+  for k, v in pairs(st or {}) do out[k] = v end
+  if out.collect_mode == "items" then out.collect_mode = "all" end
+  return out
+end
+
+function CLIP.marker_section_bounds(marker_row)
+  if not (marker_row and marker_row.marker_pos) then return nil, nil end
+  local section_start = marker_row.marker_pos
+  local section_end = nil
+  for _, marker in ipairs(collect_project_markers()) do
+    if marker.pos > section_start + EPS then
+      section_end = marker.pos
+      break
+    end
+  end
+  return section_start, section_end
+end
+
+function CLIP.enclosing_marker_for_row(all_groups, row_idx)
+  if not (all_groups and row_idx) then return nil end
+  for k = row_idx - 1, 1, -1 do
+    local g = all_groups[k]
+    if g and g.marker_only then return g end
+  end
+  return nil
 end
 
 
@@ -2626,6 +3050,7 @@ local function open_window()
   render_debug_log("open_window | Gestore Progetto aperto log=" .. tostring(RENDER_DEBUG_LOG_PATH))
 
   local state = get_state()
+  state.proj = reaper.EnumProjects(-1)   -- progetto a cui appartengono i nomi in bozza mostrati
   local gap_text = tostring(state.gap)
   local pad_in_text = tostring(state.pad_in)
   local pad_out_text = tostring(state.pad_out)
@@ -2677,7 +3102,16 @@ local function open_window()
   local _, _, last_project_region_count = reaper.CountProjectMarkers(0)
 
   -- toolbar: icona accesa finche' la finestra e' aperta; un altro clic sull'icona la chiude (REAPER 7.03+)
-  if reaper.set_action_options then reaper.set_action_options(1 | 4); reaper.atexit(function() reaper.set_action_options(8) end) end
+  if reaper.set_action_options then
+    reaper.set_action_options(1 | 4)
+    reaper.atexit(function()
+      RenderCopy.clear_gestore()
+      reaper.set_action_options(8)
+    end)
+  else
+    reaper.atexit(function() RenderCopy.clear_gestore() end)
+  end
+  RenderCopy.publish_gestore(true)
   gfx.init(SCRIPT_TITLE, FIXED_WINDOW_W, 660)
   gfx.setfont(1, "Arial", 15)
 
@@ -2772,18 +3206,18 @@ local function open_window()
       else
         stats_path = normalize_real_render_stats(pending_mixdown_report.out_dir, pending_mixdown_report.regions, pending_mixdown_report.settings)
       end
-      local msg = csv_path and ("Report Mixdown CSV creato: " .. csv_path)
-        or "Render completato. Log Mixdown History disattivato: CSV storico non richiesto."
-      if stats_path then msg = msg .. "\nStats HTML normalizzato: " .. stats_path end
-      if index_path then msg = msg .. "\nIndice aggiornato: " .. index_path end
-      if index_err then msg = msg .. "\nNota indice: " .. tostring(index_err) end
+      local msg = csv_path and (ZP_UI.T("Report Mixdown CSV creato: ") .. csv_path)
+        or ZP_UI.T("Render completato. Log Mixdown History disattivato: CSV storico non richiesto.")
+      if stats_path then msg = msg .. ZP_UI.T("\nStats HTML normalizzato: ") .. stats_path end
+      if index_path then msg = msg .. ZP_UI.T("\nIndice aggiornato: ") .. index_path end
+      if index_err then msg = msg .. ZP_UI.T("\nNota indice: ") .. tostring(index_err) end
       render_debug_log("poll_mixdown_report_monitor | report completato log_skipped=" .. tostring(log_skipped and true or false) .. " csv=" .. log_escape(csv_path or "") .. " index=" .. log_escape(index_path or ""))
       notify_status(msg)
       pending_mixdown_report = nil
       render_dialog_lock_until = 0
       render_debug_log("poll_mixdown_report_monitor | render lock rilasciato dopo report")
     elseif not pending_mixdown_report.announced then
-      speak("File renderizzati trovati, ma non riesco a scrivere il CSV: " .. tostring(err or "errore sconosciuto"))
+      speak(ZP_UI.T("File renderizzati trovati, ma non riesco a scrivere il CSV: ") .. tostring(err or ZP_UI.T("errore sconosciuto")))
       render_debug_log("poll_mixdown_report_monitor | errore report err=" .. log_escape(err or ""))
       pending_mixdown_report.announced = true
     end
@@ -2818,7 +3252,7 @@ local function open_window()
     gfx.set(0.92, 0.88, 0.78, 1)
     gfx.x = rect.x + 22
     gfx.y = rect.y + 18
-    gfx.drawstr("Impostazioni Mixdown")
+    gfx.drawstr(ZP_UI.T("Impostazioni Mixdown"))
     gfx.setfont(1, "Arial", 15)
 
     local function label(text, x, y)
@@ -2834,7 +3268,7 @@ local function open_window()
 
     local x = rect.x + 24
     local y = rect.y + 62
-    label("Preset rapido", x, y)
+    label(ZP_UI.T("Preset rapido"), x, y)
     y = y + 22
     local preset_w = 210
     for i, preset in ipairs(MIXDOWN_PRESETS) do
@@ -2846,7 +3280,7 @@ local function open_window()
     end
 
     y = y + 112
-    label("Formato", x, y)
+    label(ZP_UI.T("Formato"), x, y)
     y = y + 22
     if option_button(x, y, 90, "WAV", mixdown_draft.format == "wav") then
       mixdown_draft.format = "wav"
@@ -2858,7 +3292,7 @@ local function open_window()
       if mixdown_draft.quality ~= "128" and mixdown_draft.quality ~= "192" and mixdown_draft.quality ~= "256" and mixdown_draft.quality ~= "320" then mixdown_draft.quality = "128" end
     end
 
-    label("Qualita'", x + 260, y - 22)
+    label(ZP_UI.T("Qualita'"), x + 260, y - 22)
     local qualities = mixdown_draft.format == "wav" and { "16", "24", "32" } or { "128", "192", "256", "320" }
     for i, q in ipairs(qualities) do
       local text = mixdown_draft.format == "wav" and (q .. " bit") or q
@@ -2869,7 +3303,7 @@ local function open_window()
     label("Sample rate", x, y)
     y = y + 22
     local sample_buttons = {
-      { id = "project", label = "Progetto", w = 96 },
+      { id = "project", label = ZP_UI.T("Progetto"), w = 96 },
       { id = "44100", label = "44.1", w = 72 },
       { id = "48000", label = "48", w = 72 },
       { id = "96000", label = "96", w = 72 }
@@ -2880,7 +3314,7 @@ local function open_window()
       sx = sx + opt.w + 10
     end
 
-    label("Canali", x + 430, y - 22)
+    label(ZP_UI.T("Canali"), x + 430, y - 22)
     if option_button(x + 430, y, 100, "Mono", mixdown_draft.channels == "mono") then mixdown_draft.channels = "mono" end
     if option_button(x + 540, y, 100, "Stereo", mixdown_draft.channels == "stereo") then mixdown_draft.channels = "stereo" end
 
@@ -2888,16 +3322,17 @@ local function open_window()
     gfx.set(0.82, 0.86, 0.90, 1)
     gfx.x = x
     gfx.y = y
-    gfx.drawstr("Attuale: " .. mixdown_summary(mixdown_draft))
+    gfx.drawstr(ZP_UI.T("Attuale: ") .. mixdown_summary(mixdown_draft))
 
     local save_rect = { x = rect.x + rect.w - 214, y = rect.y + rect.h - 52, w = 96, h = 32 }
     local cancel_rect = { x = rect.x + rect.w - 108, y = rect.y + rect.h - 52, w = 86, h = 32 }
-    if draw_button(save_rect, "Salva", false, true, clicked, "save") then
+    if draw_button(save_rect, ZP_UI.T("Salva"), false, true, clicked, "save") then
       save_mixdown_settings(mixdown_draft)
+      RenderCopy.publish_gestore(true)
       mixdown_draft = nil
       show_mixdown_settings = false
     end
-    if draw_button(cancel_rect, "Annulla", false, true, clicked) then
+    if draw_button(cancel_rect, ZP_UI.T("Annulla"), false, true, clicked) then
       mixdown_draft = nil
       show_mixdown_settings = false
     end
@@ -3198,18 +3633,24 @@ local function open_window()
     names_scroll = 0
     names_anchor_row = nil
     names_undo = nil
+    CLIP.undo_stack = {}
+    CLIP.clear_sel()
+    CLIP.scroll_px = 0
     cancel_name_edit()
     save_state(state)
   end
 
   -- Fotografia dei nomi prima di un inserimento (lista incollata o riga scritta): un clic su
-  -- "Svuota lista" torna a questa; il doppio clic azzera tutto.
+  -- "Svuota lista" o Cmd/Ctrl+Z torna indietro fino a 30 passaggi; doppio clic su Svuota azzera tutto.
   local function remember_names_before_change()
     local names_copy, order_copy = {}, {}
     for key, value in pairs(custom_names) do names_copy[key] = value end
     for key, value in pairs(draft_order) do order_copy[key] = value end
-    names_undo = { names_text = state.names_text, custom_names = names_copy, draft_order = order_copy,
+    local snap = { names_text = state.names_text, custom_names = names_copy, draft_order = order_copy,
       anchor = names_anchor_row, scroll = names_scroll }
+    CLIP.undo_stack[#CLIP.undo_stack + 1] = snap
+    if #CLIP.undo_stack > 30 then table.remove(CLIP.undo_stack, 1) end
+    names_undo = snap
   end
 
   local function undo_last_name_change()
@@ -3217,13 +3658,19 @@ local function open_window()
       cancel_name_edit()
       return true
     end
-    if not names_undo then return false end
-    state.names_text = names_undo.names_text
-    custom_names = names_undo.custom_names
-    draft_order = names_undo.draft_order
-    names_anchor_row = names_undo.anchor
-    names_scroll = names_undo.scroll or 0
-    names_undo = nil
+    local snap = table.remove(CLIP.undo_stack)
+    if not snap then
+      names_undo = nil
+      return false
+    end
+    state.names_text = snap.names_text
+    custom_names = snap.custom_names
+    draft_order = snap.draft_order
+    names_anchor_row = snap.anchor
+    names_scroll = snap.scroll or 0
+    names_undo = CLIP.undo_stack[#CLIP.undo_stack]
+    CLIP.clear_sel()
+    CLIP.scroll_px = 0
     save_draft_state()
     return true
   end
@@ -3333,7 +3780,7 @@ local function open_window()
   local function rename_marker_row(group, new_name)
     if not (group and group.marker_only and group.marker_idx and group.marker_pos) then return false end
     local value = trim(new_name or "")
-    local shown = value ~= "" and value or "(marker senza nome)"
+    local shown = value ~= "" and value or ZP_UI.T("(marker senza nome)")
     if reaper.SetProjectMarker3 then
       reaper.SetProjectMarker3(0, group.marker_idx, false, group.marker_pos, 0, value, group.marker_color or 0)
     else
@@ -3387,6 +3834,9 @@ local function open_window()
     edit_name_source = nil
     edit_name_cursor = 1
     edit_name_select_all = false
+    CLIP.clear_sel()
+    CLIP.scroll_px = 0
+    CLIP.edit_initial = nil
     active_field = nil
   end
 
@@ -3396,6 +3846,9 @@ local function open_window()
     edit_name_source = nil
     edit_name_cursor = 1
     edit_name_select_all = false
+    CLIP.clear_sel()
+    CLIP.scroll_px = 0
+    CLIP.edit_initial = nil
     active_field = nil
   end
 
@@ -3449,7 +3902,7 @@ local function open_window()
         created_count = created_count + 1
       end
     end
-    reaper.Undo_EndBlock("Salva nomi in bozza nelle regioni", -1)
+    reaper.Undo_EndBlock(ZP_UI.T("Salva nomi in bozza nelle regioni"), -1)
     reaper.PreventUIRefresh(-1)
     reaper.UpdateArrange()
     return updated_count, created_count
@@ -3464,23 +3917,23 @@ local function open_window()
     save_draft_state()
     local pending = #pending_name_rows(groups, names)
     if pending == 0 then return true end
-    local noun = pending == 1 and "nome" or "nomi"
+    local noun = pending == 1 and ZP_UI.T("nome") or ZP_UI.T("nomi")
     local message = string.format(
-      "%d %s sono ancora in bozza e non sono applicati alle regioni.\n\nSì: applica i nomi alle rispettive regioni e chiude.\nNo: scarta i nomi in bozza e chiude.\nAnnulla: torna al Gestore.",
+      ZP_UI.T("%d %s sono ancora in bozza e non sono applicati alle regioni.\n\nSì: applica i nomi alle rispettive regioni e chiude.\nNo: scarta i nomi in bozza e chiude.\nAnnulla: torna al Gestore."),
       pending,
       noun
     )
     local answer = reaper.ShowMessageBox(message, SCRIPT_TITLE, 3)
     if answer == 7 then
       clear_name_state()
-      notify_status("Nomi in bozza scartati.")
+      notify_status(ZP_UI.T("Nomi in bozza scartati."))
       return true
     end
     if answer ~= 6 then return false end
     local updated, created = apply_pending_names(groups, names)
     save_draft_state()
     save_project_file()
-    notify_status(string.format("Nomi salvati nelle regioni: %d aggiornate, %d create.", updated, created))
+    notify_status(string.format(ZP_UI.T("Nomi salvati nelle regioni: %d aggiornate, %d create."), updated, created))
     return true
   end
 
@@ -3494,6 +3947,9 @@ local function open_window()
     edit_name_source = "preview"
     edit_name_cursor = #edit_name_text + 1
     edit_name_select_all = select_all and edit_name_text ~= ""
+    CLIP.clear_sel()
+    CLIP.scroll_px = 0
+    CLIP.edit_initial = edit_name_text
     active_field = "inline_name"
     return true
   end
@@ -3509,6 +3965,9 @@ local function open_window()
     edit_name_source = "marker"
     edit_name_cursor = #edit_name_text + 1
     edit_name_select_all = select_all and edit_name_text ~= ""
+    CLIP.clear_sel()
+    CLIP.scroll_px = 0
+    CLIP.edit_initial = edit_name_text
     active_field = "inline_name"
     return true
   end
@@ -3556,12 +4015,13 @@ local function open_window()
     end
   end
 
-  local function advance_name_edit(groups)
+  local function advance_name_edit(groups, step)
+    step = (step == -1) and -1 or 1
     local source_before = edit_name_source
-    local next_index = (edit_name_index or 0) + 1
+    local next_index = (edit_name_index or 0) + step
     commit_name_edit(groups)
     if source_before == "preview" then
-      next_index = next_region_row_index(groups, next_index)
+      next_index = CLIP.step_region_row_index(groups, next_index, step)
     end
     if source_before == "preview" and next_index and groups[next_index] then
       local next_group = groups[next_index]
@@ -3570,6 +4030,9 @@ local function open_window()
       edit_name_source = "preview"
       edit_name_cursor = #edit_name_text + 1
       edit_name_select_all = edit_name_text ~= ""
+      CLIP.clear_sel()
+      CLIP.scroll_px = 0
+      CLIP.edit_initial = edit_name_text
       selected_preview = next_index
       ensure_preview_row_visible(selected_preview)
       active_field = "inline_name"
@@ -3577,13 +4040,18 @@ local function open_window()
     elseif source_before == "names" then
       local _, next_groups, next_names = rebuild()
       local next_limit = math.max(#next_groups, #next_names + 1, 1)
-      if next_index <= next_limit then
+      if next_index >= 1 and next_index <= next_limit then
         edit_name_index = next_index
         edit_name_text = next_names[next_index] or ""
         edit_name_source = "names"
         edit_name_cursor = #edit_name_text + 1
         edit_name_select_all = edit_name_text ~= ""
-        names_scroll = math.max(0, next_index - 8)
+        CLIP.clear_sel()
+        CLIP.scroll_px = 0
+        CLIP.edit_initial = edit_name_text
+        local vis = CLIP.names_rows or 12
+        if next_index <= names_scroll then names_scroll = math.max(0, next_index - 1)
+        elseif next_index > names_scroll + vis then names_scroll = next_index - vis end
         active_field = "inline_name"
         if play_row then
           for row_idx, row_group in ipairs(next_groups) do
@@ -3599,6 +4067,25 @@ local function open_window()
   end
 
   local function loop()
+    -- Cambio di scheda progetto: i nomi in bozza e le selezioni sono del progetto di prima.
+    -- Si rileggono dal progetto attivo (prima si sarebbero salvati sopra i suoi).
+    local cur_proj = reaper.EnumProjects(-1)
+    if cur_proj and cur_proj ~= state.proj then
+      state.proj = cur_proj
+      cancel_name_edit()
+      show_mixdown_settings, mixdown_draft = false, nil
+      chosen_mixdown_info, chosen_mixdown_groups = nil, nil
+      state.names_text = project_draft_get("names_text")
+      state.draft_names = project_draft_get("draft_names")
+      state.draft_order = project_draft_get("draft_order")
+      custom_names = decode_draft_names(state.draft_names)
+      draft_order = decode_draft_order(state.draft_order)
+      names_undo, names_anchor_row, names_scroll = nil, nil, 0
+      selected_rows, selected_marker_indices, selected_marker_index = {}, {}, nil
+      selected_preview, preview_scroll, last_range_anchor = 1, 0, 1
+      last_rm_selection_hash = ""
+      if play_until then stop_region_play() end
+    end
     local _, _, current_region_count = reaper.CountProjectMarkers(0)
     if current_region_count ~= last_project_region_count then
       last_project_region_count = current_region_count
@@ -3620,6 +4107,7 @@ local function open_window()
     local ch = gfx.getchar()
     if ch < 0 then
       if confirm_close_with_pending_names() then
+        RenderCopy.clear_gestore()
         gfx.quit()
         return
       end
@@ -3653,6 +4141,7 @@ local function open_window()
       elseif edit_name_index then cancel_name_edit()
       else
         if confirm_close_with_pending_names() then
+          RenderCopy.clear_gestore()
           gfx.quit()
           return
         end
@@ -3663,35 +4152,109 @@ local function open_window()
     sync_preview_from_project(groups)
 
     if active_field == "inline_name" and ch > 0 then
-      if ch == 22 then
-        if edit_name_source == "names" then
-          local pasted = get_clipboard()
-          if pasted and pasted ~= "" then
-            paste_name_list_from_row(pasted, edit_name_index or 1, groups)
-          end
+      local mod_shift = (gfx.mouse_cap & 8) == 8
+      local mod_alt = (gfx.mouse_cap & 16) == 16
+      if CLIP.is_undo_key(ch) then
+        if edit_name_text ~= (CLIP.edit_initial or "") then
+          edit_name_text = CLIP.edit_initial or ""
+          edit_name_cursor = #edit_name_text + 1
+          edit_name_select_all = false
+          CLIP.clear_sel()
+          CLIP.scroll_px = 0
         else
-          local pasted = first_clipboard_line()
-          if pasted then
-            if edit_name_select_all then
-              edit_name_text = pasted
-              edit_name_cursor = #pasted + 1
-            else
-              edit_name_text = edit_name_text:sub(1, edit_name_cursor - 1) .. pasted .. edit_name_text:sub(edit_name_cursor)
-              edit_name_cursor = edit_name_cursor + #pasted
+          cancel_name_edit()
+          if undo_last_name_change() then notify_status(ZP_UI.T("Modifica nomi annullata.")) end
+        end
+      elseif edit_name_source == "names" and mod_alt and (ch == KEY_UP or ch == KEY_DOWN) then
+        local target = (ch == KEY_UP) and (edit_name_index - 1) or (edit_name_index + 1)
+        if target >= 1 then
+          remember_names_before_change()
+          local other = (parse_names_preserve_rows(state.names_text))[target] or ""
+          state.names_text = set_line_in_text(state.names_text, edit_name_index, other)
+          state.names_text = set_line_in_text(state.names_text, target, trim(edit_name_text))
+          local ord_tmp = draft_order[edit_name_index]
+          draft_order[edit_name_index] = draft_order[target]
+          draft_order[target] = ord_tmp
+          edit_name_index = target
+          CLIP.edit_initial = edit_name_text
+          CLIP.clear_sel()
+          CLIP.scroll_px = 0
+          if target <= names_scroll then names_scroll = math.max(0, target - 1)
+          elseif target > names_scroll + names_rows then names_scroll = target - names_rows end
+          save_draft_state()
+        end
+        ch = 0
+      elseif ch == KEY_UP or ch == KEY_DOWN then
+        advance_name_edit(groups, ch == KEY_UP and -1 or 1)
+        ch = 0
+      elseif CLIP.is_paste_key(ch) then
+        local raw = get_clipboard()
+        if raw and raw ~= "" then
+          if edit_name_source == "names" and #parse_names(raw) > 1 then
+            paste_name_list_from_row(raw, edit_name_index or 1, groups)
+          else
+            local chunk = CLIP.inline_clipboard_chunk(raw)
+            if chunk then
+              edit_name_text, edit_name_cursor, edit_name_select_all = CLIP.delete_sel(edit_name_text, edit_name_cursor, edit_name_select_all)
+              local c = math.max(1, math.min(edit_name_cursor or (#edit_name_text + 1), #edit_name_text + 1))
+              edit_name_text = edit_name_text:sub(1, c - 1) .. chunk .. edit_name_text:sub(c)
+              edit_name_cursor = c + #chunk
+              edit_name_select_all = false
             end
-            edit_name_select_all = false
           end
         end
+      elseif CLIP.is_copy_key(ch) then
+        local sa, sb = CLIP.sel_range(edit_name_text, edit_name_select_all)
+        if sa then CLIP.set_clipboard(edit_name_text:sub(sa, sb - 1))
+        elseif edit_name_text ~= "" then CLIP.set_clipboard(edit_name_text) end
+      elseif CLIP.is_cut_key(ch) then
+        local sa, sb = CLIP.sel_range(edit_name_text, edit_name_select_all)
+        if sa then
+          CLIP.set_clipboard(edit_name_text:sub(sa, sb - 1))
+          edit_name_text, edit_name_cursor, edit_name_select_all = CLIP.delete_sel(edit_name_text, edit_name_cursor, edit_name_select_all)
+        elseif edit_name_text ~= "" then
+          CLIP.set_clipboard(edit_name_text)
+          edit_name_text = ""
+          edit_name_cursor = 1
+          edit_name_select_all = false
+          CLIP.clear_sel()
+        end
       elseif is_select_all_key(ch) then
+        CLIP.clear_sel()
         edit_name_select_all = true
         edit_name_cursor = #edit_name_text + 1
       elseif ch == KEY_TAB or ch == 13 then
         advance_name_edit(groups)
-      elseif edit_name_select_all then
-        edit_name_text, edit_name_cursor, edit_name_select_all = edit_selected_text(edit_name_text, ch, false)
+      elseif ch == KEY_LEFT or ch == KEY_RIGHT or ch == KEY_HOME or ch == KEY_END then
+        local sa, sb = CLIP.sel_range(edit_name_text, edit_name_select_all)
+        if (not mod_shift) and sa and (ch == KEY_LEFT or ch == KEY_RIGHT) then
+          edit_name_cursor, edit_name_select_all = CLIP.move_cursor(edit_name_text, edit_name_cursor, ch == KEY_LEFT and sa or sb, false, edit_name_select_all)
+        else
+          local dest = edit_name_cursor
+          if ch == KEY_LEFT then dest = mod_alt and CLIP.prev_word(edit_name_text, edit_name_cursor) or prev_cursor(edit_name_text, edit_name_cursor)
+          elseif ch == KEY_RIGHT then dest = mod_alt and CLIP.next_word(edit_name_text, edit_name_cursor) or next_cursor(edit_name_text, edit_name_cursor)
+          elseif ch == KEY_HOME then dest = 1
+          elseif ch == KEY_END then dest = #edit_name_text + 1 end
+          edit_name_cursor, edit_name_select_all = CLIP.move_cursor(edit_name_text, edit_name_cursor, dest, mod_shift, edit_name_select_all)
+        end
       else
-        edit_name_text, edit_name_cursor = edit_text_at_cursor(edit_name_text, edit_name_cursor, ch, false)
-        edit_name_select_all = false
+        local sa = CLIP.sel_range(edit_name_text, edit_name_select_all)
+        if sa then
+          if is_delete_key(ch) then
+            edit_name_text, edit_name_cursor, edit_name_select_all = CLIP.delete_sel(edit_name_text, edit_name_cursor, edit_name_select_all)
+          else
+            local typed = text_from_char(ch, false)
+            if typed then
+              edit_name_text, edit_name_cursor, edit_name_select_all = CLIP.delete_sel(edit_name_text, edit_name_cursor, edit_name_select_all)
+              local c = math.max(1, math.min(edit_name_cursor or (#edit_name_text + 1), #edit_name_text + 1))
+              edit_name_text = edit_name_text:sub(1, c - 1) .. typed .. edit_name_text:sub(c)
+              edit_name_cursor = c + #typed
+            end
+          end
+        else
+          edit_name_text, edit_name_cursor = edit_text_at_cursor(edit_name_text, edit_name_cursor, ch, false)
+          edit_name_select_all = false
+        end
       end
     elseif active_field and ch > 0 then
       if is_select_all_key(ch) and (active_field == "gap" or active_field == "pad_in" or active_field == "pad_out") then
@@ -3720,7 +4283,9 @@ local function open_window()
       end
     elseif ch == 13 then
       start_preview_inline_name_input(groups, selected_preview, false)
-    elseif ch == 22 then
+    elseif CLIP.is_undo_key(ch) and not show_mixdown_settings then
+      if undo_last_name_change() then notify_status(ZP_UI.T("Modifica nomi annullata.")) end
+    elseif CLIP.is_paste_key(ch) then
       local pasted = set_clipboard_or_prompt()
       if pasted then
         local start_row = paste_start_row_for_groups(groups) or 1
@@ -3730,15 +4295,26 @@ local function open_window()
 
     local mouse_down = (gfx.mouse_cap & 1) == 1
     local clicked = mouse_down and not last_mouse_down
+    local right_down = (gfx.mouse_cap & 2) == 2
+    local right_clicked = right_down and not CLIP.last_right_down
     -- Il clic che riporta il focus alla finestra (dopo aver copiato un nome da un'altra app) non e' un
     -- comando: prima chiudeva la riga in modifica e spostava la selezione, e l'incolla finiva sulla riga sbagliata.
     local has_focus = ((gfx.getchar(65536) or 0) & 1) == 1
     if not has_focus then refocus_guard = true
-    elseif refocus_guard and not mouse_down then refocus_guard = false end
+    elseif refocus_guard and not mouse_down and not right_down then refocus_guard = false end
     if refocus_guard and mouse_down then clicked = false end
+    if refocus_guard and right_down then right_clicked = false end
     local overlay_clicked = clicked
-    if show_mixdown_settings then clicked = false end
+    if show_mixdown_settings then clicked = false; right_clicked = false end
     last_mouse_down = mouse_down
+    CLIP.last_right_down = right_down
+    if mouse_down and CLIP.drag_active and active_field == "inline_name" then
+      edit_name_cursor = CLIP.cursor_from_x_scrolled(edit_name_text, gfx.mouse_x, CLIP.drag_left_x)
+      edit_name_select_all = false
+      CLIP.set_sel(CLIP.drag_anchor, edit_name_cursor, edit_name_text)
+    elseif not mouse_down then
+      CLIP.drag_active = false
+    end
     local wheel = gfx.mouse_wheel
     gfx.mouse_wheel = 0
 
@@ -3766,7 +4342,7 @@ local function open_window()
         if selected_preview < preview_scroll + 1 then preview_scroll = selected_preview - 1 end
         if selected_preview > preview_scroll + 14 then preview_scroll = selected_preview - 14 end
         if play_row then start_region_play(groups[next_index]) end
-        speak(string.format("Regione %02d: %s", groups[next_index].region_order or next_index, groups[next_index].edited_name or groups[next_index].name or "senza nome"))
+        notify_status(string.format(ZP_UI.T("Regione %02d: %s"), groups[next_index].region_order or next_index, groups[next_index].edited_name or groups[next_index].name or ZP_UI.T("senza nome")))
       end
     end
 
@@ -3775,8 +4351,8 @@ local function open_window()
     ZP_UI.fill_background()
     ZP_UI.draw_header({
       fallback_icon = draw_export_icon,
-      title = "Gestore Progetto",
-      description = "Crea regioni nominate per esportare file separati. Gli item non vengono modificati."
+      title = ZP_UI.T("Gestore Progetto"),
+      description = ZP_UI.T("Crea regioni nominate per esportare file separati. Gli item non vengono modificati.")
     })
 
     local content_right = FIXED_WINDOW_W - 22
@@ -3784,19 +4360,46 @@ local function open_window()
     if draw_button({ x = content_right - 34, y = 22, w = 34, h = 34 }, "?", false, true, clicked) then
       ZP_UI.open_help("tool-17")
     end
+    -- Set 1-3: tre impostazioni veloci prima del "?".
+    for n = 1, 3 do
+      local rect = { x = content_right - 34 - 8 - (4 - n) * 32 + 4, y = 22, w = 28, h = 34 }
+      local tip = string.format(ZP_UI.T("Set %d - %s: %s. Clic: applica. Maiusc+clic: salva qui le impostazioni attuali."),
+        n, ZP_UI.T(Presets.names[n]), Presets.summary(n))
+      if draw_button(rect, tostring(n), false, true, clicked, "tab", tip) then
+        if (gfx.mouse_cap & 8) == 8 then
+          Presets.save(n, state)
+          notify_status(string.format(ZP_UI.T("Set %d salvato con le impostazioni attuali."), n))
+        else
+          Presets.apply(n, state)
+          save_state(state)
+          gap_text, pad_in_text, pad_out_text = tostring(state.gap), tostring(state.pad_in), tostring(state.pad_out)
+          active_field = nil
+          notify_status(string.format(ZP_UI.T("Set %d applicato: %s."), n, ZP_UI.T(Presets.names[n])))
+        end
+      end
+    end
+    gfx.setfont(1, "Arial", 11 + ZP_UI.font_bonus)
+    gfx.set(0.55, 0.60, 0.68, 1)
+    gfx.x = content_right - 34 - 8 - 3 * 32 + 4 - 30
+    gfx.y = 33
+    gfx.drawstr("SET")
+    gfx.setfont(1, "Arial", 13 + ZP_UI.font_bonus)
 
     local render_info = chosen_mixdown_info or render_folder_info(groups)
     local status_color, status_label = mixdown_folder_status_cached(chosen_mixdown_info)
     local render_panel_x = content_right - 394
     local choose_btn = { x = render_panel_x, y = 64, w = 94, h = 28 }
     local create_top_btn = { x = render_panel_x + 100, y = 64, w = 104, h = 28 }
-    local prepare_btn = { x = render_panel_x + 210, y = 64, w = 88, h = 28 }
-    local queue_btn = { x = render_panel_x + 304, y = 64, w = 88, h = 28 }
-    local index_btn = { x = render_panel_x + 104, y = 98, w = 150, h = 24 }
-    local set_btn = { x = render_panel_x + 260, y = 98, w = 42, h = 24 }
-    local open_queue_btn = { x = render_panel_x + 310, y = 98, w = 82, h = 24 }
+    -- Riga 1: Selezione, Crea | Copia (flag) + Render. Riga 2: Index, Log (flag) | + Queue, Que.
+    -- Riga 3: riquadro Formato, che al clic apre le impostazioni (non serve piu' un pulsante Set).
+    local copy_flag_btn = { x = render_panel_x + 210, y = 64, w = 84, h = 28 }
+    local prepare_btn = { x = render_panel_x + 300, y = 64, w = 94, h = 28 }
+    local index_btn = { x = render_panel_x + 100, y = 98, w = 70, h = 24 }
+    local log_btn = { x = render_panel_x + 174, y = 98, w = 58, h = 24 }
+    local queue_btn = { x = render_panel_x + 236, y = 98, w = 76, h = 24 }
+    local open_queue_btn = { x = render_panel_x + 316, y = 98, w = 78, h = 24 }
     local selection_active = selected_row_count(groups) > 0
-    if draw_button(choose_btn, "Selezione", selection_active, region_count > 0, clicked, "tab_contrast") then
+    if draw_button(choose_btn, ZP_UI.T("Selezione"), selection_active, region_count > 0, clicked, "tab_contrast") then
       if edit_name_index and active_field == "inline_name" then commit_name_edit(groups) end
       save_draft_state()
       local group = groups[selected_preview]
@@ -3814,7 +4417,7 @@ local function open_window()
       select_project_material_for_groups(chosen_mixdown_groups or {}, state)
     end
     local chosen_count_top = selected_row_count(groups)
-    local create_top_label = chosen_count_top > 0 and "Crea Selez." or "Crea Regioni"
+    local create_top_label = chosen_count_top > 0 and ZP_UI.T("Crea Selez.") or ZP_UI.T("Crea Regioni")
     if draw_button(create_top_btn, create_top_label, false, region_count > 0, clicked, "tab") then
       create_selected_regions_from_preview(groups, names, state)
       items, groups, names, source = rebuild()
@@ -3822,21 +4425,39 @@ local function open_window()
       renderable_region_count = count_renderable_region_rows(groups)
     end
     state.preroll_warmup = false -- Forza la disattivazione del ghost in background
-    if draw_button(index_btn, "Index", state.mixdown_index_enabled, true, clicked, state.mixdown_index_enabled and "save" or "tab") then
+    if draw_button(index_btn, "Index", state.mixdown_index_enabled, true, clicked, "flag") then
       state.mixdown_index_enabled = not state.mixdown_index_enabled
       save_draft_state()
       if state.mixdown_index_enabled then
-        notify_status("Mixdown Index attivo: aggiorno anche Mixdown Index CSV.")
+        notify_status(ZP_UI.T("Mixdown Index attivo: aggiorno anche Mixdown Index CSV."))
       else
-        notify_status("Mixdown Index disattivato: aggiorno solo Mixdown Report CSV.")
+        notify_status(ZP_UI.T("Mixdown Index disattivato: aggiorno solo Mixdown Report CSV."))
       end
     end
+    RenderCopy.publish_gestore(false)
+    RenderCopy.trigger_render = RenderCopy.consume_render_request()
     local render_button_ready = renderable_region_count > 0 and reaper.time_precise() >= render_dialog_lock_until and not pending_mixdown_report
-    if draw_button(prepare_btn, "Render", false, render_button_ready, clicked, "save") then
+    if RenderCopy.trigger_render and not render_button_ready then
+      RenderCopy.trigger_render = false
+      if renderable_region_count == 0 then
+        apply_mixdown_render_settings()
+        notify_status(ZP_UI.T("Render richiesto da Render & Copy: nessuna regione pronta, apro la finestra di render col formato del Gestore."))
+        reaper.Main_OnCommand(40015, 0)
+      else
+        notify_status(ZP_UI.T("Render richiesto da Render & Copy: finestra di render o report già in corso."))
+      end
+    end
+    if draw_button(prepare_btn, "Render", false, render_button_ready, clicked, "save") or (RenderCopy.trigger_render and render_button_ready) then
+      RenderCopy.trigger_render = false
       render_dialog_lock_until = reaper.time_precise() + 300.0
       render_debug_log("render_button | click Render lock_until=" .. tostring(render_dialog_lock_until))
       if edit_name_index and active_field == "inline_name" then commit_name_edit(groups) end
       save_draft_state()
+      if not RenderCopy.confirm("render") then
+        render_debug_log("render_button | annullato: Render & Copy non attivo")
+        render_dialog_lock_until = 0
+        goto skip_prepare_mixdown
+      end
       local render_groups = chosen_mixdown_groups
       local folder = chosen_mixdown_info
       if not render_groups then
@@ -3852,7 +4473,7 @@ local function open_window()
         log_escape(folder_path or "")
       ))
       if folder_path and directory_exists(folder_path) and directory_has_files(folder_path) then
-        local msg = "La cartella Mixdown contiene gia' file:\n" .. folder.relative .. "\n\nNon sovrascrivo nulla automaticamente. Controlla la finestra Render to File prima di premere Render.\n\nProcedere?"
+        local msg = ZP_UI.T("La cartella Mixdown contiene gia' file:\n") .. folder.relative .. ZP_UI.T("\n\nNon sovrascrivo nulla automaticamente. Controlla la finestra Render to File prima di premere Render.\n\nProcedere?")
         if reaper.ShowMessageBox(msg, SCRIPT_TITLE, 4) ~= 6 then
           render_debug_log("render_button | annullato: cartella mixdown gia piena")
           render_dialog_lock_until = 0
@@ -3876,9 +4497,10 @@ local function open_window()
       save_draft_state()
       local sections = queue_sections_from_current_selection(groups, chosen_mixdown_groups, chosen_mixdown_info)
       if not sections or #sections == 0 then
-        reaper.ShowMessageBox("Prima scegli una o piu' sezioni/marker con 'Selezione', oppure lascia attiva una riga marker Lane 1/Lane 2.\n\nLa queue lavora per cartella marker: ogni job contiene tutte le regioni della sua sezione.", SCRIPT_TITLE, 0)
+        reaper.ShowMessageBox(ZP_UI.T("Prima scegli una o piu' sezioni/marker con 'Selezione', oppure lascia attiva una riga marker Lane 1/Lane 2.\n\nLa queue lavora per cartella marker: ogni job contiene tutte le regioni della sua sezione."), SCRIPT_TITLE, 0)
         goto skip_queue_mixdown
       end
+      if not RenderCopy.confirm(ZP_UI.T("render in coda")) then goto skip_queue_mixdown end
       local added_jobs = 0
       local added_regions = 0
       for _, section in ipairs(sections) do
@@ -3890,29 +4512,71 @@ local function open_window()
         end
       end
       if added_jobs > 1 then
-        notify_status(string.format("Aggiunti %d job alla Render Queue, uno per cartella marker, con %d regioni totali.", added_jobs, added_regions))
+        notify_status(string.format(ZP_UI.T("Aggiunti %d job alla Render Queue, uno per cartella marker, con %d regioni totali."), added_jobs, added_regions))
       end
       ::skip_queue_mixdown::
     end
-    if draw_button(set_btn, "Set", false, true, clicked, "tab") then
-      mixdown_draft = copy_mixdown_settings()
-      show_mixdown_settings = true
-    end
     local native_queue_count = render_queue_count_cached()
-    if draw_button(open_queue_btn, "Que", native_queue_count > 0, native_queue_count > 0, clicked, native_queue_count > 0 and "save" or nil) then
+    if draw_button(open_queue_btn, "Que", native_queue_count > 0, native_queue_count > 0, clicked, native_queue_count > 0 and "save" or nil,
+        ZP_UI.T("Apre la Render Queue nativa di REAPER (si accende quando ci sono render in coda).")) then
       render_debug_log("open_queue_button | apro Render Queue count=" .. tostring(native_queue_count))
       reaper.Main_OnCommand(OPEN_RENDER_QUEUE_CMD, 0)
     end
+    do
+      local _, copy_on = RenderCopy.state()
+      local copy_help = copy_on
+        and ZP_UI.T("Led acceso: ZP Render & Copy e' aperto con la copia automatica accesa, i render vanno anche nella cartella di consegna. Clic: apre Render & Copy.")
+        or ZP_UI.T("Led spento: ZP Render & Copy e' chiuso o ha la copia automatica spenta, i render restano solo in Mixdown. Clic: apre Render & Copy per accenderla.")
+      if draw_button(copy_flag_btn, ZP_UI.T("Copia"), copy_on, true, clicked, "flag", copy_help) then
+        RenderCopy.open()
+      end
+    end
+    do
+      local log_enabled = bool_from_state(reaper.GetExtState(EXT_SECTION, "mixdown_log_enabled"), false)
+      if draw_button(log_btn, "Log", log_enabled, true, clicked, "flag",
+          ZP_UI.T("Led acceso: salva lo storico dei render in un file di log Mixdown History.")) then
+        local next_log = not log_enabled
+        reaper.SetExtState(EXT_SECTION, "mixdown_log_enabled", tostring(next_log), true)
+        save_draft_state()
+        notify_status(next_log and ZP_UI.T("Log Mixdown History attivo.") or ZP_UI.T("Log Mixdown History disattivato."))
+      end
+    end
     local render_summary_x = create_top_btn.x
     local render_summary_w = content_right - render_summary_x
-    draw_mixdown_status_dot(render_summary_x + 5, 136, status_color)
-    gfx.set(0.72, 0.77, 0.82, 1)
-    gfx.x = render_summary_x + 18
-    gfx.y = 127
-    gfx.drawstr(fit_text("Formato: " .. mixdown_summary(), render_summary_w - 24))
+    -- "Occhio, renderizzo cosi'": riquadro acceso con led verde e testo in evidenza.
+    -- Un clic apre le impostazioni del formato (qualita', frequenza, canali).
+    local fmt_rect = { x = render_summary_x - 8, y = 122, w = render_summary_w + 8, h = 28 }
+    local fmt_hover = point_in_rect(gfx.mouse_x, gfx.mouse_y, fmt_rect.x, fmt_rect.y, fmt_rect.w, fmt_rect.h)
+    if fmt_hover then
+      hovered_button_help = ZP_UI.T("Apre le impostazioni di formato, qualità, frequenza e canali del mixdown.")
+      if clicked then
+        mixdown_draft = copy_mixdown_settings()
+        show_mixdown_settings = true
+      end
+    end
+    gfx.set(fmt_hover and 0.13 or 0.10, fmt_hover and 0.31 or 0.24, fmt_hover and 0.22 or 0.17, 1)
+    gfx.rect(fmt_rect.x, fmt_rect.y, fmt_rect.w, fmt_rect.h, true)
+    gfx.set(fmt_hover and 0.55 or 0.32, fmt_hover and 0.95 or 0.80, fmt_hover and 0.70 or 0.50, 1)
+    gfx.rect(fmt_rect.x, fmt_rect.y, fmt_rect.w, fmt_rect.h, false)
+    gfx.set(0.32, 0.92, 0.52, 0.25)
+    gfx.circle(render_summary_x + 6, 136, 8, true)
+    gfx.set(0.32, 0.92, 0.52, 1)
+    gfx.circle(render_summary_x + 6, 136, 5, true)
+    gfx.setfont(1, "Arial", 14 + ZP_UI.font_bonus, "b")
+    gfx.set(0.95, 1.00, 0.96, 1)
+    gfx.x = render_summary_x + 22
+    gfx.y = 128
+    gfx.drawstr(fit_text(ZP_UI.T("Formato: ") .. mixdown_summary(), render_summary_w - 82))
+    gfx.setfont(1, "Arial", 12 + ZP_UI.font_bonus)
+    gfx.set(0.55, 0.78, 0.62, 1)
+    local change_label = ZP_UI.T("clic: cambia")
+    gfx.x = fmt_rect.x + fmt_rect.w - gfx.measurestr(change_label) - 8
+    gfx.y = 129
+    gfx.drawstr(change_label)
+    gfx.setfont(1, "Arial", 13 + ZP_UI.font_bonus)
     gfx.x = render_summary_x
     gfx.y = 149
-    gfx.drawstr("Cartella:")
+    gfx.drawstr(ZP_UI.T("Cartella:"))
     gfx.set(0.58, 0.78, 0.62, 1)
     gfx.x = render_summary_x + 72
     gfx.y = 149
@@ -3925,7 +4589,7 @@ local function open_window()
     local gap_rect = { x = 22, y = 104, w = 126, h = 32 }
     local pad_in_rect = { x = 168, y = 104, w = 126, h = 32 }
     local pad_out_rect = { x = 314, y = 104, w = 126, h = 32 }
-    if draw_input(gap_rect, "Gap nuovo file (s)", gap_text, active_field == "gap", true, clicked, numeric_cursor.gap, numeric_select_all.gap) then
+    if draw_input(gap_rect, ZP_UI.T("Gap nuovo file (s)"), gap_text, active_field == "gap", true, clicked, numeric_cursor.gap, numeric_select_all.gap) then
       local now = reaper.time_precise()
       local is_double = last_input_click_field == "gap" and (now - last_input_click_time) < 0.35
       active_field = "gap"
@@ -3933,7 +4597,10 @@ local function open_window()
       numeric_cursor.gap = is_double and (#gap_text + 1) or cursor_from_x(gap_text, gfx.mouse_x, gap_rect.x + 8)
       last_input_click_field, last_input_click_time = "gap", now
     end
-    if draw_input(pad_in_rect, "Padding inizio (s)", pad_in_text, active_field == "pad_in", true, clicked, numeric_cursor.pad_in, numeric_select_all.pad_in) then
+    if not hovered_button_help and point_in_rect(gfx.mouse_x, gfx.mouse_y, gap_rect.x, gap_rect.y, gap_rect.w, gap_rect.h) then
+      hovered_button_help = ZP_UI.T("Soglia di silenzio (s) oltre la quale due item consecutivi diventano file/regioni separati.")
+    end
+    if draw_input(pad_in_rect, ZP_UI.T("Padding inizio (s)"), pad_in_text, active_field == "pad_in", true, clicked, numeric_cursor.pad_in, numeric_select_all.pad_in) then
       local now = reaper.time_precise()
       local is_double = last_input_click_field == "pad_in" and (now - last_input_click_time) < 0.35
       active_field = "pad_in"
@@ -3941,7 +4608,10 @@ local function open_window()
       numeric_cursor.pad_in = is_double and (#pad_in_text + 1) or cursor_from_x(pad_in_text, gfx.mouse_x, pad_in_rect.x + 8)
       last_input_click_field, last_input_click_time = "pad_in", now
     end
-    if draw_input(pad_out_rect, "Padding fine (s)", pad_out_text, active_field == "pad_out", true, clicked, numeric_cursor.pad_out, numeric_select_all.pad_out) then
+    if not hovered_button_help and point_in_rect(gfx.mouse_x, gfx.mouse_y, pad_in_rect.x, pad_in_rect.y, pad_in_rect.w, pad_in_rect.h) then
+      hovered_button_help = ZP_UI.T("Margine aggiunto prima dell'inizio di ogni regione di export (secondi).")
+    end
+    if draw_input(pad_out_rect, ZP_UI.T("Padding fine (s)"), pad_out_text, active_field == "pad_out", true, clicked, numeric_cursor.pad_out, numeric_select_all.pad_out) then
       local now = reaper.time_precise()
       local is_double = last_input_click_field == "pad_out" and (now - last_input_click_time) < 0.35
       active_field = "pad_out"
@@ -3949,26 +4619,31 @@ local function open_window()
       numeric_cursor.pad_out = is_double and (#pad_out_text + 1) or cursor_from_x(pad_out_text, gfx.mouse_x, pad_out_rect.x + 8)
       last_input_click_field, last_input_click_time = "pad_out", now
     end
+    if not hovered_button_help and point_in_rect(gfx.mouse_x, gfx.mouse_y, pad_out_rect.x, pad_out_rect.y, pad_out_rect.w, pad_out_rect.h) then
+      hovered_button_help = ZP_UI.T("Margine aggiunto dopo la fine di ogni regione di export (secondi).")
+    end
 
     local list_btn_y = 104
     local list_btn_x = 454
     local paste_start_row = paste_start_row_for_groups(groups)
-    local paste_button_label = paste_start_row and string.format("Incolla da %02d", paste_start_row) or "Incolla lista"
-    if draw_button({ x = list_btn_x, y = list_btn_y, w = 142, h = 32 }, paste_button_label, false, true, clicked) then
+    local paste_button_label = paste_start_row and string.format(ZP_UI.T("Incolla da %02d"), paste_start_row) or ZP_UI.T("Incolla lista")
+    if draw_button({ x = list_btn_x, y = list_btn_y, w = 142, h = 32 }, paste_button_label, false, true, clicked, nil,
+        ZP_UI.T("Incolla un elenco di nomi (un nome per riga) partendo dalla riga o regione selezionata.")) then
       local pasted = set_clipboard_or_prompt()
       if pasted then
         paste_name_list_from_row(pasted, paste_start_row or 1, groups)
       end
     end
-    if draw_button({ x = list_btn_x, y = list_btn_y + 38, w = 142, h = 32 }, "Svuota lista", false, true, clicked) then
+    if draw_button({ x = list_btn_x, y = list_btn_y + 38, w = 142, h = 32 }, ZP_UI.T("Svuota lista"), false, true, clicked, nil,
+        ZP_UI.T("Un clic: annulla l'ultimo inserimento (Cmd/Ctrl+Z). Doppio clic: azzera tutti i nomi in bozza.")) then
       local now = reaper.time_precise()
       if now - last_clear_click_time < 0.45 then
         clear_name_state()
-        notify_status("Lista dei nomi azzerata.")
+        notify_status(ZP_UI.T("Lista dei nomi azzerata."))
       elseif undo_last_name_change() then
-        notify_status("Ultimo inserimento annullato. Doppio clic su Svuota lista: azzera tutti i nomi.")
+        notify_status(ZP_UI.T("Ultimo inserimento annullato. Doppio clic su Svuota lista: azzera tutti i nomi."))
       else
-        notify_status("Niente da annullare. Doppio clic su Svuota lista: azzera tutti i nomi.")
+        notify_status(ZP_UI.T("Niente da annullare. Doppio clic su Svuota lista: azzera tutti i nomi."))
       end
       last_clear_click_time = now
     end
@@ -3977,44 +4652,45 @@ local function open_window()
     gfx.set(0.80, 0.78, 0.68, 1)
     gfx.x = 22
     gfx.y = mode_y - 19
-    gfx.drawstr("Sorgente")
-    if draw_button({ x = 22, y = mode_y, w = 80, h = 30 }, "Item", state.collect_mode == "items", true, clicked) then
-      state.collect_mode = "items"
-      save_state(state)
+    gfx.drawstr(ZP_UI.T("Sorgente"))
+    local H = ZP_UI.T
+    -- Sorgente: una sola scelta (led azzurro). Opzioni: led verde acceso = attiva.
+    for _, s in ipairs({ { 22, 74, "Item", "items", "Usa gli item selezionati come sorgente." },
+                         { 102, 90, H("Tracce"), "tracks", "Usa gli item delle tracce selezionate come sorgente." },
+                         { 198, 94, "Folder+", "folder", "Usa le tracce selezionate e le relative sottotracce folder." },
+                         { 298, 78, H("Tutte"), "all", "Usa tutti gli item del progetto come sorgente." } }) do
+      if draw_button({ x = s[1], y = mode_y, w = s[2], h = 30 }, s[3], state.collect_mode == s[4], true, clicked, "radio", H(s[5])) then
+        state.collect_mode = s[4]
+        save_state(state)
+      end
     end
-    if draw_button({ x = 110, y = mode_y, w = 88, h = 30 }, "Tracce", state.collect_mode == "tracks", true, clicked) then
-      state.collect_mode = "tracks"
-      save_state(state)
-    end
-    if draw_button({ x = 206, y = mode_y, w = 92, h = 30 }, "Folder+", state.collect_mode == "folder", true, clicked) then
-      state.collect_mode = "folder"
-      save_state(state)
-    end
-    if draw_button({ x = 306, y = mode_y, w = 74, h = 30 }, "Tutte", state.collect_mode == "all", true, clicked) then
-      state.collect_mode = "all"
-      save_state(state)
-    end
-    if draw_button({ x = 390, y = mode_y, w = 74, h = 30 }, "Video", state.include_video, true, clicked) then
+    if draw_button({ x = 392, y = mode_y, w = 82, h = 30 }, "Video", state.include_video, true, clicked, "flag",
+        H("Led acceso: i file video sono inclusi. Spento: solo audio.")) then
       state.include_video = not state.include_video
       save_state(state)
-      notify_status(state.include_video and "File video inclusi." or "File video esclusi: solo audio.")
+      notify_status(state.include_video and ZP_UI.T("File video inclusi.") or ZP_UI.T("File video esclusi: solo audio."))
     end
-    if draw_button({ x = 472, y = mode_y, w = 88, h = 30 }, "No muti", state.skip_muted, true, clicked) then
+    -- Salvato come skip_muted (invariato nei progetti esistenti): il led mostra l'opposto, "muti inclusi".
+    if draw_button({ x = 480, y = mode_y, w = 78, h = 30 }, H("Muti"), not state.skip_muted, true, clicked, "flag",
+        H("Led acceso: gli item sulle tracce mute sono inclusi. Spento: esclusi.")) then
       state.skip_muted = not state.skip_muted
       save_state(state)
-      notify_status(state.skip_muted and "Item muti esclusi." or "Item muti inclusi.")
+      notify_status(state.skip_muted and ZP_UI.T("Item muti esclusi.") or ZP_UI.T("Item muti inclusi."))
     end
 
     local action_y = mode_y + 42
     local old_count = count_own_regions()
     local transport_y = action_y
-    if draw_button({ x = 22, y = action_y, w = 170, h = 30 }, "Rimuovi export", state.delete_old, true, clicked) then
+    if draw_button({ x = 22, y = action_y, w = 150, h = 30 }, H("Rimuovi vecchie"), state.delete_old, true, clicked, "flag",
+        H("Led acceso: creando le regioni, prima si cancellano quelle gia' create da questo strumento (le regioni fatte a mano non si toccano), cosi' non restano doppioni. Chiede conferma.")) then
       state.delete_old = not state.delete_old
     end
-    if draw_button({ x = 200, y = action_y, w = 92, h = 30 }, "Marker", state.make_markers, true, clicked) then
+    if draw_button({ x = 178, y = action_y, w = 100, h = 30 }, "Marker", state.make_markers, true, clicked, "flag",
+        H("Led acceso: all'inizio di ogni regione si crea anche un marker.")) then
       state.make_markers = not state.make_markers
     end
-    if draw_button({ x = 300, y = action_y, w = 105, h = 30 }, "N. + nome", state.number_names, true, clicked) then
+    if draw_button({ x = 284, y = action_y, w = 124, h = 30 }, H("Numera nomi"), state.number_names, true, clicked, "flag",
+        H("Led acceso: il numero della regione viene aggiunto al nome.")) then
       state.number_names = not state.number_names
     end
     local transport_x, transport_h = 420, math.floor(30 * 1.15 + 0.5)
@@ -4029,40 +4705,29 @@ local function open_window()
       if is_region_row(group) then start_region_play(group) end
     end
     local stop_x = play_x + play_w + gap
-    if draw_icon_label_button({ x = stop_x, y = transport_y, w = stop_w, h = transport_h }, "Stop", false, true, clicked, "stop", "Ferma la riproduzione della regione.", "stop") then
+    if draw_icon_label_button({ x = stop_x, y = transport_y, w = stop_w, h = transport_h }, "Stop", false, true, clicked, "stop", ZP_UI.T("Ferma la riproduzione della regione."), "stop") then
       stop_region_play()
     end
     local save_x = stop_x + stop_w + gap
     local saved_recently = (reaper.time_precise() - last_saved_time) < 1.3
-    if draw_icon_label_button({ x = save_x, y = transport_y, w = save_w, h = transport_h }, saved_recently and "OK" or "Salva", saved_recently, true, clicked, "save", "Salva", "save") then
+    if draw_icon_label_button({ x = save_x, y = transport_y, w = save_w, h = transport_h }, saved_recently and "OK" or ZP_UI.T("Salva"), saved_recently, true, clicked, "save", ZP_UI.T("Salva"), "save") then
       if edit_name_index and active_field == "inline_name" then commit_name_edit(groups) end
       save_draft_state()
       local _, save_groups, save_names = rebuild()
       local updated_names, created_names = apply_pending_names(save_groups, save_names)
       save_project_file()
       if updated_names + created_names > 0 then
-        notify_status(string.format("Nomi salvati nelle regioni: %d aggiornate, %d create.", updated_names, created_names))
+        notify_status(string.format(ZP_UI.T("Nomi salvati nelle regioni: %d aggiornate, %d create."), updated_names, created_names))
       else
-        notify_status("Stato Gestore Progetto e progetto REAPER salvati.")
+        notify_status(ZP_UI.T("Stato Gestore Progetto e progetto REAPER salvati."))
       end
       mark_saved()
     end
-    local log_enabled = bool_from_state(reaper.GetExtState(EXT_SECTION, "mixdown_log_enabled"), false)
-    local log_x = save_x + save_w + 8
-    if draw_button({ x = log_x, y = transport_y, w = 50, h = 30 }, "Log", log_enabled, region_count > 0, clicked, log_enabled and "save" or "tab") then
-      local next_log = not log_enabled
-      reaper.SetExtState(EXT_SECTION, "mixdown_log_enabled", tostring(next_log), true)
-      save_draft_state()
-      if next_log then
-        notify_status("Log Mixdown History attivo.")
-      else
-        notify_status("Log Mixdown History disattivato.")
-      end
-    end
     local final_x = content_right - 78
     local final_y = action_y
-    if draw_button({ x = final_x, y = final_y, w = 72, h = 30 }, "Annulla", false, true, clicked) then
+    if draw_button({ x = final_x, y = final_y, w = 72, h = 30 }, ZP_UI.T("Annulla"), false, true, clicked) then
       if confirm_close_with_pending_names() then
+        RenderCopy.clear_gestore()
         gfx.quit()
         return
       end
@@ -4078,15 +4743,15 @@ local function open_window()
       end
     end
     if region_count > 0 and #items == 0 then
-      status = string.format("%d regioni esistenti nella time selection, %d nomi. Senza nome = numero regione.", region_count, effective_named)
+      status = string.format(ZP_UI.T("%d regioni esistenti nella time selection, %d nomi. Senza nome = numero regione."), region_count, effective_named)
     elseif #items == 0 then
-      status = "Nessun item/regione trovato. Seleziona item, tracce o una time selection con regioni."
+      status = ZP_UI.T("Nessun item/regione trovato. Seleziona item, tracce o una time selection con regioni.")
     elseif effective_named == region_count then
-      status = string.format("%d item da %s, %d regioni, %d nomi effettivi. Tutto allineato.", #items, source, region_count, effective_named)
+      status = string.format(ZP_UI.T("%d item da %s, %d regioni, %d nomi effettivi. Tutto allineato."), #items, source, region_count, effective_named)
     else
-      status = string.format("%d item, %d regioni, %d nomi. Le regioni senza nome useranno il numero regione.", #items, region_count, effective_named)
+      status = string.format(ZP_UI.T("%d item, %d regioni, %d nomi. Le regioni senza nome useranno il numero regione."), #items, region_count, effective_named)
     end
-    if state.number_names then status = status .. " Numero + nome attivo." end
+    if state.number_names then status = status .. ZP_UI.T(" Numero + nome attivo.") end
     local selected_count = selected_row_count(groups)
     local selected_renderable_count = 0
     for i, group in ipairs(groups) do
@@ -4095,15 +4760,15 @@ local function open_window()
       end
     end
     if selected_count > 0 then
-      status = status .. string.format(" Selezionate %d righe (%d renderizzabili).", selected_count, selected_renderable_count)
+      status = status .. string.format(ZP_UI.T(" Selezionate %d righe (%d renderizzabili)."), selected_count, selected_renderable_count)
     end
     local excluded_region_count = region_count - renderable_region_count
     if excluded_region_count > 0 then
-		status = status .. string.format(" %d escluse (Lane 3+ o nascoste), in grigio.", excluded_region_count)
+		status = status .. string.format(ZP_UI.T(" %d escluse (Lane 3+ o nascoste), in grigio."), excluded_region_count)
     end
-    status = status .. string.format(" Renderizzabili: %d/%d.", renderable_region_count, region_count)
+    status = status .. string.format(ZP_UI.T(" Renderizzabili: %d/%d."), renderable_region_count, region_count)
     if old_count > 0 then
-      status = status .. string.format(" Regioni export gia' presenti: %d.", old_count)
+      status = status .. string.format(ZP_UI.T(" Regioni export gia' presenti: %d."), old_count)
     end
     gfx.set(effective_named == region_count and region_count > 0 and 0.64 or 0.95, effective_named == region_count and region_count > 0 and 0.85 or 0.70, effective_named == region_count and region_count > 0 and 0.72 or 0.44, 1)
     gfx.x = 22
@@ -4122,6 +4787,7 @@ local function open_window()
     local preview_rows = math.max(1, math.floor((preview_box.h - 16) / preview_row_h))
     preview_visible_rows = preview_rows
     local names_rows = math.max(1, math.floor((names_box.h - 28) / names_row_h))
+    CLIP.names_rows = names_rows
     preview_scroll = math.max(0, math.min(math.max(0, #groups - preview_rows), preview_scroll))
     local first_named_row = first_non_empty_name_row(names)
     local names_min_row = names_anchor_row or first_named_row
@@ -4132,7 +4798,7 @@ local function open_window()
     gfx.set(0.80, 0.78, 0.68, 1)
     gfx.x = preview_box.x
     gfx.y = preview_box.y - 24
-    gfx.drawstr("Anteprima regioni")
+    gfx.drawstr(ZP_UI.T("Anteprima regioni"))
     gfx.set(0.10, 0.10, 0.13, 1)
     gfx.rect(preview_box.x, preview_box.y, preview_box.w, preview_box.h, true)
     gfx.set(0.34, 0.36, 0.42, 1)
@@ -4140,6 +4806,71 @@ local function open_window()
 
     if point_in_rect(gfx.mouse_x, gfx.mouse_y, preview_box.x, preview_box.y, preview_box.w, preview_box.h) and wheel ~= 0 then
       preview_scroll = math.max(0, math.min(math.max(0, #groups - preview_rows), preview_scroll - (wheel > 0 and 1 or -1)))
+    end
+    if not hovered_button_help and point_in_rect(gfx.mouse_x, gfx.mouse_y, preview_box.x, preview_box.y, preview_box.w, preview_box.h) then
+      hovered_button_help = ZP_UI.T("Clic: seleziona · Doppio clic: rinomina · ↑/↓: scorri · Option/Alt+clic o tasto destro: seleziona item in timeline.")
+    end
+
+    CLIP.select_items_in_marker_section = function(marker_row, all_groups, additive)
+      local s_start, s_end = CLIP.marker_section_bounds(marker_row)
+      if not s_start then return 0 end
+      local all_items = collect_items(CLIP.all_items_state(state))
+      if not additive then reaper.SelectAllMediaItems(0, false) end
+      local count, min_p, max_e = 0, nil, nil
+      for _, it in ipairs(all_items or {}) do
+        if it.end_pos > s_start - EPS and (not s_end or it.pos < s_end - EPS) then
+          reaper.SetMediaItemSelected(it.item, true)
+          count = count + 1
+          min_p = min_p and math.min(min_p, it.pos) or it.pos
+          max_e = max_e and math.max(max_e, it.end_pos) or it.end_pos
+        end
+      end
+      if min_p and max_e then
+        reaper.GetSet_LoopTimeRange(true, false, min_p, max_e, false)
+        reaper.SetEditCurPos(min_p, true, false)
+      end
+      reaper.UpdateArrange()
+      toggle_marker_section_selection(all_groups, marker_row, additive)
+      notify_status(string.format(ZP_UI.T("Selezionati %d item del marker «%s»."), count, marker_row.marker_name or marker_row.marker_label or "Marker"))
+      return count
+    end
+
+    CLIP.select_items_all_markers = function(all_groups)
+      local markers = collect_project_markers()
+      local count = 0
+      if #markers > 0 then
+        local first_pos = markers[1].pos
+        local all_items = collect_items(CLIP.all_items_state(state))
+        reaper.SelectAllMediaItems(0, false)
+        local min_p, max_e = nil, nil
+        for _, it in ipairs(all_items or {}) do
+          if it.end_pos > first_pos - EPS then
+            reaper.SetMediaItemSelected(it.item, true)
+            count = count + 1
+            min_p = min_p and math.min(min_p, it.pos) or it.pos
+            max_e = max_e and math.max(max_e, it.end_pos) or it.end_pos
+          end
+        end
+        if min_p and max_e then
+          reaper.GetSet_LoopTimeRange(true, false, min_p, max_e, false)
+          reaper.SetEditCurPos(min_p, true, false)
+        end
+        reaper.UpdateArrange()
+      else
+        count = select_items_overlapping_groups(region_rows_for_render(all_groups), CLIP.all_items_state(state))
+      end
+      selected_rows = {}
+      for i, g in ipairs(all_groups or {}) do
+        if is_region_row(g) then selected_rows[i] = true end
+      end
+      notify_status(string.format(ZP_UI.T("Selezionati %d item di tutti i marker."), count))
+      return count
+    end
+
+    CLIP.select_items_for_rows = function(target_groups)
+      local count = select_items_overlapping_groups(target_groups, CLIP.all_items_state(state))
+      notify_status(string.format(ZP_UI.T("Selezionati %d item in timeline."), count))
+      return count
     end
 
 	    for row = 1, math.min(preview_rows, #groups) do
@@ -4162,24 +4893,48 @@ local function open_window()
 	          local is_double = (now - last_preview_click_time) < 0.35
 	          if same_inline then
 	            if is_double then
+	              CLIP.clear_sel()
 	              edit_name_select_all = true
 	              edit_name_cursor = #edit_name_text + 1
 	            else
+	              CLIP.clear_sel()
 	              edit_name_select_all = false
 	              local prefix = string.format("[M%d] ", group.marker_number or group.marker_idx or 0)
-	              edit_name_cursor = cursor_from_x(edit_name_text, gfx.mouse_x, preview_box.x + 10 + gfx.measurestr(prefix))
+	              local lx = preview_box.x + 10 + gfx.measurestr(prefix)
+	              edit_name_cursor = CLIP.cursor_from_x_scrolled(edit_name_text, gfx.mouse_x, lx)
+	              CLIP.drag_active, CLIP.drag_anchor, CLIP.drag_left_x = true, edit_name_cursor, lx
 	            end
 	          else
 	            if edit_name_index and active_field == "inline_name" then commit_name_edit(groups) end
 	            active_field = nil
 	            selected_preview = idx
-	            local additive = (gfx.mouse_cap & 4) == 4 or (gfx.mouse_cap & 32) == 32
-	            toggle_marker_section_selection(groups, group, additive)
-	            if is_double then
-	              start_marker_inline_name_input(groups, idx, true)
+	            if (gfx.mouse_cap & 16) == 16 then
+	              CLIP.select_items_in_marker_section(group, groups, (gfx.mouse_cap & 8) == 8)
+	            else
+	              local additive = (gfx.mouse_cap & 4) == 4 or (gfx.mouse_cap & 32) == 32
+	              toggle_marker_section_selection(groups, group, additive)
+	              if is_double then
+	                start_marker_inline_name_input(groups, idx, true)
+	              end
 	            end
 	          end
 	          last_preview_click_time = now
+	        end
+	        if right_clicked and hovered then
+	          gfx.x, gfx.y = gfx.mouse_x, gfx.mouse_y
+	          local pick = gfx.showmenu(
+	            ZP_UI.T("Seleziona tutti gli item di questo marker") .. "|" ..
+	            ZP_UI.T("Seleziona tutti gli item di tutti i marker") .. "|" ..
+	            ZP_UI.T("Seleziona tutte le righe in anteprima"))
+	          if pick == 1 then
+	            CLIP.select_items_in_marker_section(group, groups, false)
+	          elseif pick == 2 then
+	            CLIP.select_items_all_markers(groups)
+	          elseif pick == 3 then
+	            selected_rows = {}
+	            for i, g in ipairs(groups) do if is_region_row(g) then selected_rows[i] = true end end
+	            sync_preview_to_project(groups)
+	          end
 	        end
 	      	local marker_prefix = string.format("[M%d] ", group.marker_number or group.marker_idx or 0)
 	        if selected_marker_index == idx or selected_marker_indices[idx] then
@@ -4199,21 +4954,7 @@ local function open_window()
 	          gfx.y = y
 	          gfx.drawstr(marker_prefix)
 	          local prefix_w = gfx.measurestr(marker_prefix)
-	          if edit_name_select_all and edit_name_text ~= "" then
-	            local text_w = math.min(gfx.measurestr(edit_name_text), preview_box.w - prefix_w - 26)
-	            gfx.set(0.22, 0.48, 0.70, 0.95)
-	            gfx.rect(preview_box.x + 10 + prefix_w, y - 2, text_w + 4, 19, true)
-	          end
-	          gfx.set(0.95, 0.86, 0.66, 1)
-	          gfx.x = preview_box.x + 10 + prefix_w
-	          gfx.y = y
-	          local edit_label = edit_name_text ~= "" and edit_name_text or "(nome marker)"
-	          gfx.drawstr(fit_text(edit_label, preview_box.w - prefix_w - 22))
-	          if not edit_name_select_all and math.floor(reaper.time_precise() * 2) % 2 == 0 then
-	            local tw = prefix_w + gfx.measurestr(edit_name_text:sub(1, edit_name_cursor - 1))
-	            gfx.set(1.0, 0.78, 0.18, 1)
-	            gfx.rect(preview_box.x + 10 + math.min(tw, preview_box.w - 24), y - 2, 2, 18, true)
-	          end
+	          CLIP.draw_inline_text(preview_box.x + 10 + prefix_w, y, preview_box.w - prefix_w - 22, edit_name_text, edit_name_cursor, edit_name_select_all, 0.95, 0.86, 0.66, ZP_UI.T("(nome marker)"))
 	        else
 	          gfx.set(0.95, 0.68, 0.28, 1)
 	          gfx.x = preview_box.x + 10
@@ -4250,11 +4991,15 @@ local function open_window()
 	        local is_double = (now - last_preview_click_time) < 0.35
         if same_inline then
           if is_double then
+            CLIP.clear_sel()
             edit_name_select_all = true
             edit_name_cursor = #edit_name_text + 1
           else
+            CLIP.clear_sel()
             edit_name_select_all = false
-            edit_name_cursor = cursor_from_x(edit_name_text, gfx.mouse_x, preview_box.x + 10 + gfx.measurestr(prefix_for_edit))
+            local lx = preview_box.x + 10 + gfx.measurestr(prefix_for_edit)
+            edit_name_cursor = CLIP.cursor_from_x_scrolled(edit_name_text, gfx.mouse_x, lx)
+            CLIP.drag_active, CLIP.drag_anchor, CLIP.drag_left_x = true, edit_name_cursor, lx
           end
 	          selected_preview = idx
 	          selected_marker_index = nil
@@ -4265,22 +5010,49 @@ local function open_window()
 	        selected_marker_index = nil
 	        select_preview_row(idx, groups)
         active_field = nil
-	        if play_row then
-	          start_region_play(group)
+	        if (gfx.mouse_cap & 16) == 16 then
+	          CLIP.select_items_for_rows({ group })
+	        else
+	          if play_row then
+	            start_region_play(group)
+	          end
+          if is_double then
+            start_preview_inline_name_input(groups, idx, true)
+          end
 	        end
-        if is_double then
-          start_preview_inline_name_input(groups, idx, true)
-        end
         last_preview_click_time = now
         end
       end
-      local label = group.edited_name or group.name or "(senza nome)"
-      if label == "" then label = "(senza nome)" end
+      if right_clicked and hovered then
+        gfx.x, gfx.y = gfx.mouse_x, gfx.mouse_y
+        local sel_targets = {}
+        for i, g in ipairs(groups) do
+          if selected_rows[i] and is_region_row(g) then sel_targets[#sel_targets + 1] = g end
+        end
+        local enc_m = CLIP.enclosing_marker_for_row(groups, idx)
+        local m_items, m_acts = {}, {}
+        m_items[#m_items + 1] = ZP_UI.T("Seleziona gli item di questa riga")
+        m_acts[#m_acts + 1] = function() CLIP.select_items_for_rows({ group }) end
+        if #sel_targets > 1 then
+          m_items[#m_items + 1] = ZP_UI.T("Seleziona gli item delle righe selezionate")
+          m_acts[#m_acts + 1] = function() CLIP.select_items_for_rows(sel_targets) end
+        end
+        if enc_m then
+          m_items[#m_items + 1] = ZP_UI.T("Seleziona tutti gli item del marker")
+          m_acts[#m_acts + 1] = function() CLIP.select_items_in_marker_section(enc_m, groups, false) end
+        end
+        m_items[#m_items + 1] = ZP_UI.T("Seleziona tutti gli item di tutti i marker")
+        m_acts[#m_acts + 1] = function() CLIP.select_items_all_markers(groups) end
+        local pick = gfx.showmenu(table.concat(m_items, "|"))
+        if pick and pick > 0 and m_acts[pick] then m_acts[pick]() end
+      end
+      local label = group.edited_name or group.name or ZP_UI.T("(senza nome)")
+      if label == "" then label = ZP_UI.T("(senza nome)") end
       if group.existing_region and not region_is_renderable(group) then
         if group.region_visible == false then
-          label = label .. "  [nascosta · esclusa dal render]"
+          label = label .. ZP_UI.T("  [nascosta · esclusa dal render]")
         else
-          label = string.format("%s  [Lane %d · esclusa dal render]", label, group.region_lane or 2)
+          label = string.format(ZP_UI.T("%s  [Lane %d · esclusa dal render]"), label, group.region_lane or 2)
         end
       end
       if edit_name_source == "preview" and edit_name_index == idx then
@@ -4294,32 +5066,11 @@ local function open_window()
 	        gfx.x = preview_box.x + 10
         gfx.y = y
         gfx.drawstr(prefix)
-        if edit_name_select_all and edit_name_text ~= "" then
-          local prefix_w = gfx.measurestr(prefix)
-          local text_w = math.min(gfx.measurestr(edit_name_text), preview_box.w - prefix_w - 26)
-          gfx.set(0.22, 0.48, 0.70, 0.95)
-          gfx.rect(preview_box.x + 10 + prefix_w, y - 2, text_w + 4, 19, true)
-          gfx.set(0.98, 0.97, 1.0, 1)
-          gfx.x = preview_box.x + 10
-          gfx.y = y
-        end
-        local active_existing_region = group.existing_region and region_is_renderable(group)
-        if active_existing_region then
-          gfx.set(0.38, 0.86, 1.0, 1)
-        elseif group.existing_region then
-          gfx.set(0.52, 0.54, 0.58, 1)
-        else
-          gfx.set(0.88, 0.88, 0.91, 1)
-        end
-        gfx.x = preview_box.x + 10 + gfx.measurestr(prefix)
-        gfx.y = y
-        local edit_label = edit_name_text ~= "" and edit_name_text or "(nome regione)"
-        gfx.drawstr(fit_text(edit_label, preview_box.w - 70))
-        if not edit_name_select_all and math.floor(reaper.time_precise() * 2) % 2 == 0 then
-          local tw = gfx.measurestr(prefix) + gfx.measurestr(edit_name_text:sub(1, edit_name_cursor - 1))
-          gfx.set(1.0, 0.78, 0.18, 1)
-          gfx.rect(preview_box.x + 10 + math.min(tw, preview_box.w - 24), y - 2, 2, 18, true)
-        end
+        local prefix_w = gfx.measurestr(prefix)
+        local tr, tg, tb = 0.88, 0.88, 0.91
+        if group.existing_region and region_is_renderable(group) then tr, tg, tb = 0.38, 0.86, 1.0
+        elseif group.existing_region then tr, tg, tb = 0.52, 0.54, 0.58 end
+        CLIP.draw_inline_text(preview_box.x + 10 + prefix_w, y, preview_box.w - prefix_w - 24, edit_name_text, edit_name_cursor, edit_name_select_all, tr, tg, tb, ZP_UI.T("(nome regione)"))
 	      else
 	        local row_number = group.region_order or idx
 	        local text = string.format("  %02d  %s", row_number, label)
@@ -4340,14 +5091,14 @@ local function open_window()
       gfx.set(0.50, 0.50, 0.56, 1)
       gfx.x = preview_box.x + 10
       gfx.y = preview_box.y + 10
-      gfx.drawstr("Seleziona item, tracce con item, o una time selection con regioni.")
+      gfx.drawstr(ZP_UI.T("Seleziona item, tracce con item, o una time selection con regioni."))
     end
     draw_v_scroll(preview_box, #groups, preview_rows, preview_scroll)
 
     gfx.set(0.80, 0.78, 0.68, 1)
     gfx.x = names_box.x
     gfx.y = names_box.y - 24
-    gfx.drawstr("Nomi incollabili/editabili")
+    gfx.drawstr(ZP_UI.T("Nomi incollabili/editabili"))
     gfx.set(0.10, 0.10, 0.13, 1)
     gfx.rect(names_box.x, names_box.y, names_box.w, names_box.h, true)
     gfx.set(0.34, 0.36, 0.42, 1)
@@ -4374,12 +5125,16 @@ local function open_window()
       local is_double = (now - last_names_click_time) < 0.35
       if same_inline then
         if is_double then
+          CLIP.clear_sel()
           edit_name_select_all = true
           edit_name_cursor = #edit_name_text + 1
         else
           local prefix = string.format("%02d  ", row)
+          CLIP.clear_sel()
           edit_name_select_all = false
-          edit_name_cursor = cursor_from_x(edit_name_text, gfx.mouse_x, names_box.x + 10 + gfx.measurestr(prefix))
+          local lx = names_box.x + 10 + gfx.measurestr(prefix)
+          edit_name_cursor = CLIP.cursor_from_x_scrolled(edit_name_text, gfx.mouse_x, lx)
+          CLIP.drag_active, CLIP.drag_anchor, CLIP.drag_left_x = true, edit_name_cursor, lx
         end
       else
         if edit_name_index and active_field == "inline_name" then commit_name_edit(groups) end
@@ -4389,6 +5144,9 @@ local function open_window()
         edit_name_source = "names"
         edit_name_cursor = #edit_name_text + 1
         edit_name_select_all = is_double
+        CLIP.clear_sel()
+        CLIP.scroll_px = 0
+        CLIP.edit_initial = edit_name_text
         active_field = "inline_name"
       end
       last_names_click_time = now
@@ -4406,24 +5164,12 @@ local function open_window()
         gfx.set(1.0, 0.78, 0.18, 1)
         gfx.rect(row_rect.x, row_rect.y, row_rect.w, row_rect.h, false)
         local prefix = string.format("%02d  ", i)
+        local prefix_w = gfx.measurestr(prefix)
         gfx.set(0.88, 0.88, 0.91, 1)
         gfx.x = names_box.x + 10
         gfx.y = line_y
-        if edit_name_select_all and edit_name_text ~= "" then
-          local prefix_w = gfx.measurestr(prefix)
-          local text_w = math.min(gfx.measurestr(edit_name_text), names_box.w - prefix_w - 26)
-          gfx.set(0.22, 0.48, 0.70, 0.95)
-          gfx.rect(names_box.x + 10 + prefix_w, line_y - 2, text_w + 4, 19, true)
-          gfx.set(0.98, 0.97, 1.0, 1)
-          gfx.x = names_box.x + 10
-          gfx.y = line_y
-        end
-        gfx.drawstr(prefix .. fit_text(edit_name_text, names_box.w - 58))
-        if not edit_name_select_all and math.floor(reaper.time_precise() * 2) % 2 == 0 then
-          local tw = gfx.measurestr(prefix .. edit_name_text:sub(1, edit_name_cursor - 1))
-          gfx.set(1.0, 0.78, 0.18, 1)
-          gfx.rect(names_box.x + 10 + math.min(tw, names_box.w - 24), line_y - 2, 2, 18, true)
-        end
+        gfx.drawstr(prefix)
+        CLIP.draw_inline_text(names_box.x + 10 + prefix_w, line_y, names_box.w - prefix_w - 22, edit_name_text, edit_name_cursor, edit_name_select_all, 0.94, 0.95, 0.98, "")
       else
         if names[i] then
           gfx.x = names_box.x + 10
@@ -4437,24 +5183,27 @@ local function open_window()
       gfx.set(0.50, 0.50, 0.56, 1)
       gfx.x = names_box.x + 10
       gfx.y = names_box.y + 10
-      gfx.drawstr("Scrivi qui; seleziona una riga o una regione per incollare da li'.")
+      gfx.drawstr(ZP_UI.T("Scrivi qui; seleziona una riga o una regione per incollare da li'."))
     elseif names_anchor_row and names_anchor_row > 1 then
       gfx.set(0.58, 0.58, 0.64, 1)
       gfx.x = names_box.x + 10
       gfx.y = names_box.y + names_box.h - 24
-      gfx.drawstr(string.format("Vista dal %02d: righe precedenti non interessate.", names_anchor_row))
+      gfx.drawstr(string.format(ZP_UI.T("Vista dal %02d: righe precedenti non interessate."), names_anchor_row))
     elseif first_named_row and first_named_row > 1 and names_scroll >= first_named_row - 1 then
       gfx.set(0.58, 0.58, 0.64, 1)
       gfx.x = names_box.x + 10
       gfx.y = names_box.y + names_box.h - 24
-      gfx.drawstr(string.format("Righe 1-%d vuote: non rinominano nulla.", first_named_row - 1))
+      gfx.drawstr(string.format(ZP_UI.T("Righe 1-%d vuote: non rinominano nulla."), first_named_row - 1))
     elseif #names > names_rows then
       gfx.set(0.58, 0.58, 0.64, 1)
       gfx.x = names_box.x + 10
       gfx.y = names_box.y + names_box.h - 24
-      gfx.drawstr(string.format("... altri %d nomi", #names - names_rows))
+      gfx.drawstr(string.format(ZP_UI.T("... altri %d nomi"), #names - names_rows))
     end
     draw_v_scroll(names_box, #names, names_rows, names_scroll)
+    if not hovered_button_help and point_in_rect(gfx.mouse_x, gfx.mouse_y, names_box.x, names_box.y, names_box.w, names_box.h) then
+      hovered_button_help = ZP_UI.T("Doppio clic o trascina per selezionare · Cmd/Ctrl+C/X/V/Z · Option/Alt+←/→ parola · Option/Alt+↑/↓ sposta riga.")
+    end
 
     if show_mixdown_settings then
       hovered_button_help = nil
@@ -4469,11 +5218,11 @@ local function open_window()
     gfx.set(0.95, 0.72, 0.27, 1)
     gfx.x = 32
     gfx.y = help_y + 6
-    gfx.drawstr("PULSANTE")
+    gfx.drawstr(ZP_UI.T("PULSANTE"))
     gfx.set(0.84, 0.86, 0.90, 1)
     gfx.x = 112
     gfx.y = help_y + 6
-    gfx.drawstr(fit_text(hovered_button_help or "Passa il puntatore su un pulsante per leggerne la funzione.", FIXED_WINDOW_W - 156))
+    gfx.drawstr(fit_text(hovered_button_help or ZP_UI.T("Passa il puntatore su un pulsante per leggerne la funzione."), FIXED_WINDOW_W - 156))
 
     gfx.update()
     reaper.defer(loop)
@@ -4517,21 +5266,21 @@ local function osara_groups_for_marker_row(groups, marker_row)
 end
 
 local function osara_section_summary(marker_rows)
-  local lines = { "Sezioni disponibili:" }
+  local lines = { ZP_UI.T("Sezioni disponibili:") }
   for i, marker in ipairs(marker_rows or {}) do
-    local label = marker.marker_label or marker.marker_name or marker.name or ("Sezione " .. i)
+    local label = marker.marker_label or marker.marker_name or marker.name or (ZP_UI.T("Sezione ") .. i)
     lines[#lines + 1] = string.format("%d: %s", i, label)
   end
-  if #lines == 1 then lines[#lines + 1] = "Nessun marker/sezione trovato." end
+  if #lines == 1 then lines[#lines + 1] = ZP_UI.T("Nessun marker/sezione trovato.") end
   return table.concat(lines, "\n")
 end
 
 local function run_osara_mode()
   local state = get_state()
   local ok, values = reaper.GetUserInputs(
-    "Gestore Progetto OSARA",
+    ZP_UI.T("Gestore Progetto OSARA"),
     9,
-    "Azione 1=seleziona 2=crea 3=nomi+crea,Sezione 0=tutte,Modo 1=item 2=tracce 3=folder 4=tutte,Gap nuovo file s,Padding inizio s,Padding fine s,Cancella vecchie 0/1,Includi video 0/1,Salta item muti 0/1",
+    ZP_UI.T("Azione 1=seleziona 2=crea 3=nomi+crea,Sezione 0=tutte,Modo 1=item 2=tracce 3=folder 4=tutte,Gap nuovo file s,Padding inizio s,Padding fine s,Cancella vecchie 0/1,Includi video 0/1,Salta item muti 0/1"),
     string.format("1,0,%s,%s,%s,%s,%s,%s,%s",
       state.collect_mode == "items" and "1" or state.collect_mode == "folder" and "3" or state.collect_mode == "all" and "4" or "2",
       state.gap, state.pad_in, state.pad_out, state.delete_old and "1" or "0",
@@ -4571,22 +5320,22 @@ local function run_osara_mode()
   if section > 0 then
     local marker = markers[section]
     if not marker then
-      speak(string.format("Sezione %d non trovata. Usa 0 per tutte oppure un numero tra 1 e %d.", section, #markers))
+      speak(string.format(ZP_UI.T("Sezione %d non trovata. Usa 0 per tutte oppure un numero tra 1 e %d."), section, #markers))
       return
     end
     target_groups = osara_groups_for_marker_row(groups, marker)
     if #target_groups == 0 then
-      speak("La sezione scelta non contiene regioni o gruppi da creare.")
+      speak(ZP_UI.T("La sezione scelta non contiene regioni o gruppi da creare."))
       return
     end
-    speak(string.format("Sezione scelta: %s. Righe operative: %d.", marker.marker_label or marker.marker_name or marker.name or section, #target_groups))
+    speak(string.format(ZP_UI.T("Sezione scelta: %s. Righe operative: %d."), marker.marker_label or marker.marker_name or marker.name or section, #target_groups))
   else
     target_groups = osara_region_rows(groups)
     if #target_groups == 0 then
-      speak("Nessuna regione o gruppo trovato.")
+      speak(ZP_UI.T("Nessuna regione o gruppo trovato."))
       return
     end
-    speak(string.format("Tutto il materiale: %d righe operative da %s.", #target_groups, source_label or "progetto"))
+    speak(string.format(ZP_UI.T("Tutto il materiale: %d righe operative da %s."), #target_groups, source_label or ZP_UI.T("progetto")))
   end
 
   local excluded_region_count = 0
@@ -4594,19 +5343,19 @@ local function run_osara_mode()
     if not region_is_renderable(group) then excluded_region_count = excluded_region_count + 1 end
   end
   if excluded_region_count > 0 then
-		speak(string.format("Attenzione: %d regioni grigie, nascoste o in Lane 3 e successive; restano in anteprima ma non entrano in Render o Queue.", excluded_region_count))
+		speak(string.format(ZP_UI.T("Attenzione: %d regioni grigie, nascoste o in Lane 3 e successive; restano in anteprima ma non entrano in Render o Queue."), excluded_region_count))
   end
 
   if action == 1 then
     local kind, count, err = select_project_material_for_groups(target_groups, state)
     if kind == "regions" then
-      speak(string.format("Selezionate %d regioni export nel progetto.", count))
+      speak(string.format(ZP_UI.T("Selezionate %d regioni export nel progetto."), count))
     elseif kind == "region_selection_failed" then
       speak(err)
     elseif kind == "items" then
-      speak(string.format("Selezionati %d item sorgente per creare le regioni.", count))
+      speak(string.format(ZP_UI.T("Selezionati %d item sorgente per creare le regioni."), count))
     else
-      speak("Impostata la time selection della sezione. Non ho trovato regioni o item selezionabili.")
+      speak(ZP_UI.T("Impostata la time selection della sezione. Non ho trovato regioni o item selezionabili."))
     end
     return
   end
@@ -4625,12 +5374,12 @@ local function run_osara_mode()
       local ok, err, count = region_selection.set(created_regions, true)
       set_time_selection_for_regions_or_groups(created_regions)
       if ok then
-        speak(string.format("Regioni create o aggiornate. Selezionate %d regioni nel progetto.", count))
+        speak(string.format(ZP_UI.T("Regioni create o aggiornate. Selezionate %d regioni nel progetto."), count))
       else
-        speak("Regioni create o aggiornate. " .. err)
+        speak(ZP_UI.T("Regioni create o aggiornate. ") .. err)
       end
     else
-      speak("Regioni create o aggiornate. Non sono riuscito a selezionarle nel Region Manager.")
+      speak(ZP_UI.T("Regioni create o aggiornate. Non sono riuscito a selezionarle nel Region Manager."))
     end
   end
 end

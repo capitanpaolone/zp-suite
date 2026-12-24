@@ -82,5 +82,36 @@ check("marker -> battuta tradotta, anche con arrotondamento", M.translated_text(
 check("lingua dal nome del file", M.translation_lang("Episodio 01", "Episodio 01.it.srt") == "it"
   and M.translation_lang("Ep(1)", "Ep(1).ZH.srt") == "zh" and M.translation_lang("Ep", "Ep.srt") == nil
   and M.translation_lang("Ep", "Ep2.it.srt") == nil and M.translation_lang("Ep", "Ep.it.srt.bak-1") == nil)
+
+-- coalesce_carry (accorpa ripetizioni consecutive di tagli sulla stessa battuta)
+do
+  local c = M.coalesce_carry({
+    { track = "T1", pos = 10, len = 2, text = "Frase uno", carry = false, base_src = "a.wav|10.000" },
+    { track = "T1", pos = 12.5, len = 1.5, text = P .. "Frase uno", carry = true, base_src = "a.wav|10.000" },
+    { track = "T1", pos = 15.0, len = 2.0, text = P .. "Frase uno", carry = true, base_src = "a.wav|10.000" },
+  }, 4.0)
+  check("coalesce_carry: tagli consecutivi stessa battuta accorpati",
+    #c == 1 and near(c[1].pos, 10) and near(c[1].len, 7.0) and c[1].text == "Frase uno")
+
+  local c2 = M.coalesce_carry({
+    { track = "T1", pos = 10, len = 2, text = "Frase uno", carry = false, base_src = "a.wav|10.000" },
+    { track = "T1", pos = 12.5, len = 1.5, text = "Altra", carry = false, base_src = "a.wav|12.500" },
+    { track = "T1", pos = 14.2, len = 1.0, text = P .. "Frase uno", carry = true, base_src = "a.wav|10.000" },
+  }, 4.0)
+  check("coalesce_carry: dopo altra battuta la ripresa resta", #c2 == 3 and c2[3].carry == true)
+
+  local c3 = M.coalesce_carry({
+    { track = "T1", pos = 10, len = 2, text = "Frase uno", carry = false, base_src = "a.wav|10.000" },
+    { track = "T1", pos = 17, len = 2, text = P .. "Frase uno", carry = true, base_src = "a.wav|10.000" },
+  }, 4.0)
+  check("coalesce_carry: oltre max_gap (4 s) la ripresa resta", #c3 == 2)
+
+  local c4 = M.coalesce_carry({
+    { track = "T1", pos = 10, len = 2, text = "Frase uno", carry = false, base_src = "a.wav|10.000" },
+    { track = "T2", pos = 11, len = 2, text = P .. "Frase uno", carry = true, base_src = "a.wav|10.000" },
+  }, 4.0)
+  check("coalesce_carry: tracce diverse restano indipendenti", #c4 == 2)
+end
+
 print(fails == 0 and "\nTUTTI OK" or ("\nFALLITI: " .. fails))
 os.exit(fails == 0 and 0 or 1)

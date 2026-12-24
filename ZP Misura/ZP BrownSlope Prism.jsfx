@@ -1,6 +1,6 @@
 // @description ZP BrownSlope Prism
-// @version 1.2
-// @author Paolo Balestri
+// @version 1.3.1
+// @author ZP Suite by Paolo Balestri
 // @license GPL-3.0-or-later
 // @about
 //   ### ZP BrownSlope Prism
@@ -16,6 +16,9 @@
 //   Sviluppata su un'idea di Paolo Balestri · Lato Cardioide (latocardioide.it)
 //   Guida completa: ZP Studio Suite/help/index.html#plugin-brownslope-prism
 // @changelog
+//   1.3.1: Nuovo pulsante "Carica" nella sezione Calibrazione Rif. per caricare direttamente un file audio di riferimento (WAV/AIFF/FLAC/MP3 ecc.) tramite 44_ZP_Prism_Carica_Riferimento.lua senza doverlo mandare in play.
+//   1.3.0: Nuova finestra Media "Molto lunga (voce)" (slider3=4: ~45 s di parlato attivo con gate pause -52 dB / -26 dB, smoothing letture e isteresi sul verdetto per evitare oscillazioni in assenza di musica); invertita la gerarchia visiva del grafico con la linea Live in primo piano brillante sopra la media e la traccia Brown piu' discreta sullo sfondo.
+//   1.2.1: Sviluppatore dichiarato: ZP Suite by Paolo Balestri (riga author: letta da REAPER). DSP e grafica invariati.
 //   1.2: Telemetria passiva ZP Shared Bus v3.1 (ptype=11: 4 zone Brown, pendenza residua, livello, esito) con rilevatore
 //     cepstrale reale di comb filtering (0.33-8 ms, gmem[zp3_b+30/+31], badge COMB in testata e alert verso Telemetry Engine);
 //     ricalcolo tabelle e pulizia buffer al cambio samplerate (rebuild_sr_tables) e griglia spettro moderna con crosshair al passaggio mouse.
@@ -26,8 +29,9 @@
 //   Prima versione distribuita: analizzatore passivo con riferimenti a -18 e -24 LUFS, confronto Livello o Forma,
 //     pomelli Media, Pendenza e Scala, Calibra sul proprio file di riferimento, guida con ? e vista JSFX per OSARA.
 desc:ZP BrownSlope Prism - Passive Brown Slope Analyzer · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
 // Autore: Paolo Balestri
-// Versione: 1.2
+// Versione: 1.3
 //
 // Analizzatore PASSIVO: l'audio passa intatto. Mostra lo spettro del programma
 // come TDR Prism con "Slope 4.5 dB/oct": compensando 4,5 dB per ottava, un rumore
@@ -44,7 +48,7 @@ desc:ZP BrownSlope Prism - Passive Brown Slope Analyzer · latocardioide.it · d
 
 slider1:0<0,1,1{-18 LUFS,-24 LUFS}>Riferimento
 slider2:1<0,1,1{Livello,Forma (solo EQ)}>Confronto
-slider3:3<0,3,1{Veloce 0.3 s,Media 1 s,Lenta 3 s,Lunga (fino a Reset)}>Media
+slider3:3<0,4,1{Veloce 0.3 s,Media 1 s,Lenta 3 s,Lunga (fino a Reset),Molto lunga (voce)}>Media
 slider4:2<0,3,1{0 dB/oct,3 dB/oct,4.5 dB/oct,6 dB/oct}>Pendenza grafico
 slider5:0<0,1,1{-,Reset}>Reset media
 slider6:0<0,1,1{GUI,JSFX (lista parametri, OSARA)}>Vista
@@ -147,15 +151,15 @@ function help_bridge_open(plugin_id) (
 function help_bridge_warn() local(tw2, th2) (
   time_precise() < help_warn_until ? (
     zp_setfont(9, "Arial", 14);
-    (gfx_measurestr("Guida: avvia il Cue Navigator (33 Benvenuto) per aprirla da qui, oppure apri l'Help ZP.", tw2, th2); tw2 /= zp_sc; th2 /= zp_sc);
+    (gfx_measurestr("Avvia Cue Navigator (33 Benvenuto) per questo pulsante, oppure lancia 44_ZP_Prism_Carica_Riferimento / Help ZP.", tw2, th2); tw2 /= zp_sc; th2 /= zp_sc);
     gfx_set(0.10, 0.08, 0.04, 0.95); zp_rect(16, zp_vh - th2 - 22, tw2 + 20, th2 + 12);
     gfx_set(1.0, 0.78, 0.35, 1); zp_gx = 26; zp_gy = zp_vh - th2 - 16;
-    zp_drawstr("Guida: avvia il Cue Navigator (33 Benvenuto) per aprirla da qui, oppure apri l'Help ZP.");
+    zp_drawstr("Avvia Cue Navigator (33 Benvenuto) per questo pulsante, oppure lancia 44_ZP_Prism_Carica_Riferimento / Help ZP.");
   );
 );
 
 // JSFX non accetta la notazione scientifica (1e-30): costanti calcolate qui
-TINY = 10 ^ (-30); SILENCE = 10 ^ (-8); EPSDEN = 10 ^ (-9);
+TINY = 10 ^ (-30); SILENCE = 10 ^ (-8); VOICE_FLOOR = 10 ^ (-5.2); EPSDEN = 10 ^ (-9);
 target = slider1; compare = slider2; avgmode = slider3; slopesel = slider4; RANGE = slider7;
 N = 8192; half = N / 2; hop = N / 2;
 ringL = 0; ringR = N; buf = 2 * N; win = 3 * N; avg = 4 * N; cur = 5 * N;
@@ -204,7 +208,10 @@ function reset_avg() (
   memset(avg, 0, half + 1);
   memset(live_avg, 0, half + 1);
   memset(cep_avg, 0, 512);
-  frames = 0; seconds = 0; have_data = 0; live_last_t = -10;
+  frames = 0; live_frames = 0; seconds = 0; have_data = 0; live_last_t = -10;
+  v_peak_p = 0; rd_init = 0; verdict = 0;
+  zb = 0; zlm = 0; zmh = 0; zh = 0; tilt = 0; level = 0;
+  disp_zb = 0; disp_zlm = 0; disp_zmh = 0; disp_zh = 0; disp_tilt = 0; disp_level = 0;
   comb_ms = 0; comb_est = 0; comb_z = 0; comb_state = 0; comb_frames = 0;
 );
 
@@ -260,6 +267,11 @@ function rebuild_sr_tables() local(sr_ok, b_idx, fc, lo, hi, cep_i, den_w, w_v, 
 rebuild_sr_tables();
 !cal_init ? (cal18_ok = 0; cal24_ok = 0; cal_init = 1;);
 !ui_init ? (live_on = 1; ui_theme = 0; ui_init = 1;);
+!prism_ref_init ? (
+  prism_ref_seq = (gmem[7005] == 905711) ? floor(gmem[7006] + 0.5) : 0;
+  cal_loaded_flash = 0;
+  prism_ref_init = 1;
+);
 
 function do_channel(ring) local(i, j, re, im, k) (
   i = 0; j = pos;
@@ -350,7 +362,7 @@ function ref_at(b, which) local(base) (
   base + (slope_db() - 4.5) * log(bfc[b] / 1000) / LOG2;
 );
 
-function compute_bands() local(b, k, s, sl, n, sd, x, sx, sy, sxx, sxy, cnt, z1, z2, z3, z4, c1, c2, c3, c4, f, d, okz) (
+function compute_bands() local(b, k, s, sl, n, sd, x, sx, sy, sxx, sxy, cnt, z1, z2, z3, z4, c1, c2, c3, c4, f, d, okz, raw_zb, raw_zlm, raw_zmh, raw_zh, raw_tilt, raw_lvl, c_rd, keep_ok, keep_q) (
   sd = slope_db();
   b = 0; sx = sy = sxx = sxy = cnt = 0; z1 = z2 = z3 = z4 = c1 = c2 = c3 = c4 = 0;
   loop(NB,
@@ -380,16 +392,44 @@ function compute_bands() local(b, k, s, sl, n, sd, x, sx, sy, sxx, sxy, cnt, z1,
   sm_bdb[NB - 1] = 0.80 * bdb[NB - 1] + 0.20 * bdb[NB - 2];
   sm_live[NB - 1] = 0.80 * live_bdb[NB - 1] + 0.20 * live_bdb[NB - 2];
 
-  level = cnt > 0 ? sy / cnt : 0;
-  tilt = cnt > 1 ? (cnt * sxy - sx * sy) / max(cnt * sxx - sx * sx, EPSDEN) : 0;
-  off = compare == 1 ? level : 0;
-  zb = z1 / max(c1, 1) - off; zlm = z2 / max(c2, 1) - off; zmh = z3 / max(c3, 1) - off; zh = z4 / max(c4, 1) - off;
-  okz = abs(zb) <= 1.5 && abs(zlm) <= 1.5 && abs(zmh) <= 1.5 && abs(zh) <= 1.5 && abs(tilt) <= 0.5;
-  verdict = !have_data ? 0 : okz && (compare == 1 || abs(level) <= 1.5) ? 2
-          : (abs(zb) <= 3 && abs(zlm) <= 3 && abs(zmh) <= 3 && abs(zh) <= 3 && abs(tilt) <= 1) ? 1 : 0;
+  raw_lvl = cnt > 0 ? sy / cnt : 0;
+  raw_tilt = cnt > 1 ? (cnt * sxy - sx * sy) / max(cnt * sxx - sx * sx, EPSDEN) : 0;
+  off = compare == 1 ? raw_lvl : 0;
+  raw_zb = z1 / max(c1, 1) - off; raw_zlm = z2 / max(c2, 1) - off; raw_zmh = z3 / max(c3, 1) - off; raw_zh = z4 / max(c4, 1) - off;
+
+  avgmode == 4 ? (
+    c_rd = !rd_init ? 1.0 : (1 - exp(-hop / (max(8000, srate) * 1.8)));
+    disp_zb += c_rd * (raw_zb - disp_zb);
+    disp_zlm += c_rd * (raw_zlm - disp_zlm);
+    disp_zmh += c_rd * (raw_zmh - disp_zmh);
+    disp_zh += c_rd * (raw_zh - disp_zh);
+    disp_tilt += c_rd * (raw_tilt - disp_tilt);
+    disp_level += c_rd * (raw_lvl - disp_level);
+    rd_init = 1;
+    zb = disp_zb; zlm = disp_zlm; zmh = disp_zmh; zh = disp_zh; tilt = disp_tilt; level = disp_level;
+    !have_data || seconds < 2.5 ? (
+      verdict = 0;
+    ) : (
+      okz = abs(zb) <= 1.5 && abs(zlm) <= 1.5 && abs(zmh) <= 1.5 && abs(zh) <= 1.5 && abs(tilt) <= 0.5;
+      keep_ok = abs(zb) <= 1.72 && abs(zlm) <= 1.72 && abs(zmh) <= 1.72 && abs(zh) <= 1.72 && abs(tilt) <= 0.58 && (compare == 1 || abs(level) <= 1.72);
+      keep_q = abs(zb) <= 3.25 && abs(zlm) <= 3.25 && abs(zmh) <= 3.25 && abs(zh) <= 3.25 && abs(tilt) <= 1.08;
+      (okz && (compare == 1 || abs(level) <= 1.5)) || (verdict == 2 && keep_ok) ? (
+        verdict = 2;
+      ) : ((abs(zb) <= 3 && abs(zlm) <= 3 && abs(zmh) <= 3 && abs(zh) <= 3 && abs(tilt) <= 1) || (verdict >= 1 && keep_q)) ? (
+        verdict = 1;
+      ) : (
+        verdict = 0;
+      );
+    );
+  ) : (
+    zb = raw_zb; zlm = raw_zlm; zmh = raw_zmh; zh = raw_zh; tilt = raw_tilt; level = raw_lvl;
+    okz = abs(zb) <= 1.5 && abs(zlm) <= 1.5 && abs(zmh) <= 1.5 && abs(zh) <= 1.5 && abs(tilt) <= 0.5;
+    verdict = !have_data ? 0 : okz && (compare == 1 || abs(level) <= 1.5) ? 2
+            : (abs(zb) <= 3 && abs(zlm) <= 3 && abs(zmh) <= 3 && abs(zh) <= 3 && abs(tilt) <= 1) ? 1 : 0;
+  );
 );
 
-function analyze() local(k, tot, alpha, alpha_live, p) (
+function analyze() local(k, tot, alpha, alpha_45, alpha_live, p, gate_ok) (
   memset(cur, 0, half + 1);
   do_channel(ringL);
   do_channel(ringR);
@@ -397,19 +437,35 @@ function analyze() local(k, tot, alpha, alpha_live, p) (
   loop(half - 1, tot += cur[k]; k += 1;);
   tot *= psd_scale * binw;   // potenza media del frame (circa il valore quadratico medio)
   tot > SILENCE ? (             // sotto -80 dB: silenzio, la misura resta ferma
-    frames += 1; seconds += hop / srate; have_data = 1;
+    live_frames += 1;
     live_last_t = time_precise();
-    alpha = avgmode == 3 ? 1 / frames : 1 - exp(-hop / (srate * (avgmode == 0 ? 0.3 : avgmode == 1 ? 1 : 3)));
-    alpha_live = frames == 1 ? 1.0 : (1 - exp(-hop / (srate * 0.22)));
+    alpha_live = live_frames == 1 ? 1.0 : (1 - exp(-hop / (srate * 0.22)));
     k = 1;
     loop(half - 1,
       p = cur[k] * psd_scale;
-      avg[k] += alpha * (p - avg[k]);
       live_avg[k] += alpha_live * (p - live_avg[k]);
       k += 1;
     );
-    compute_bands();
-    analyze_comb();
+    // Inviluppo vocale per il gate pause di "Molto lunga" (rilascio ~12 s): ignora silenzi/respiri
+    tot > v_peak_p ? (v_peak_p = tot;) : (v_peak_p *= exp(-hop / (srate * 12.0)););
+    gate_ok = avgmode == 4 ? (tot > max(VOICE_FLOOR, v_peak_p * 0.0025)) : 1;
+    gate_ok ? (
+      frames += 1; seconds += hop / srate; have_data = 1;
+      alpha_45 = 1 - exp(-hop / (srate * 45.0));
+      alpha = avgmode == 4 ? (frames == 1 ? 1.0 : max(1 / frames, alpha_45))
+            : avgmode == 3 ? (1 / frames)
+            : (1 - exp(-hop / (srate * (avgmode == 0 ? 0.3 : avgmode == 1 ? 1 : 3))));
+      k = 1;
+      loop(half - 1,
+        p = cur[k] * psd_scale;
+        avg[k] += alpha * (p - avg[k]);
+        k += 1;
+      );
+    );
+    have_data ? (
+      compute_bands();
+      gate_ok ? analyze_comb();
+    );
   );
 );
 
@@ -426,6 +482,7 @@ function update_visibility() local(show, n) (
 
 function sync_params() (
   slider3 != avgmode ? (avgmode = slider3; reset_avg(););
+  (slider1 != target || slider2 != compare || slider4 != slopesel) ? (rd_init = 0;);
   target = slider1; compare = slider2; slopesel = slider4; RANGE = slider7;
   update_visibility();
   have_data ? compute_bands();
@@ -592,7 +649,7 @@ function help_overlay() local(px, py, pw, ph, cx, cy, hc, ly, tw, th) (
   pw = min(820, max(540, zp_vw - 48)); px = floor((zp_vw - pw) / 2); py = 46; ph = min(520, zp_vh - 68);
   gfx_set(0.03, 0.035, 0.045, 0.96); zp_rect(px, py, pw, ph);
   gfx_set(0.36, 0.86, 0.58, 1); zp_rect(px, py, pw, 2); zp_rect(px, py + ph - 2, pw, 2); zp_rect(px, py, 2, ph); zp_rect(px + pw - 2, py, 2, ph);
-  zp_setfont(2, "Arial", 21, 'b'); gfx_set(0.94, 0.96, 0.98, 1); zp_gx = px + 24; zp_gy = py + 15; zp_drawstr("ZP BrownSlope Prism v1.2 - come si legge");
+  zp_setfont(2, "Arial", 21, 'b'); gfx_set(0.94, 0.96, 0.98, 1); zp_gx = px + 24; zp_gy = py + 15; zp_drawstr("ZP BrownSlope Prism v1.3 - come si legge");
   cx = px + pw - 44; cy = py + 15;
   hc = zp_mx >= cx && zp_mx <= cx + 28 && zp_my >= cy && zp_my <= cy + 28;
   hc ? gfx_set(0.28, 0.12, 0.10, 1) : gfx_set(0.14, 0.12, 0.12, 1); zp_rect(cx, cy, 28, 28);
@@ -611,7 +668,7 @@ function help_overlay() local(px, py, pw, ph, cx, cy, hc, ly, tw, th) (
   gfx_set(0.98, 0.74, 0.32, 1);
   zp_gx = px + 24; zp_gy = ly; zp_drawstr("Riempimento colorato rispetto alla linea target: caldo sopra (+Eccesso), azzurro sotto (-Carenza)."); ly += 23;
   gfx_set(0.72, 0.92, 0.82, 1);
-  zp_gx = px + 24; zp_gy = ly; zp_drawstr("Live: traccia istantanea traslucida (~0,22 s) dietro la media lunga, cosi' vedi il segnale respirare."); ly += 30;
+  zp_gx = px + 24; zp_gy = ly; zp_drawstr("Live: linea viva (~0,22 s) in primo piano sopra la media, cosi' vedi subito il segnale respirare sul Brown."); ly += 30;
   gfx_set(0.86, 0.88, 0.90, 1);
   zp_gx = px + 24; zp_gy = ly; zp_drawstr("Box delle 4 zone: scarto in dB + barra bipolare (±6 dB) centrata sulla finestra verde ±1,5 dB."); ly += 23;
   zp_gx = px + 24; zp_gy = ly; zp_drawstr("Livella pendenza: centro verde entro ±0,5 dB/oct; a sinistra = piu' scuro, a destra = piu' brillante."); ly += 23;
@@ -619,8 +676,8 @@ function help_overlay() local(px, py, pw, ph, cx, cy, hc, ly, tw, th) (
   gfx_set(0.98, 0.74, 0.32, 1);
   zp_gx = px + 24; zp_gy = ly; zp_drawstr("Pillola COMB (0,33-8 ms): analizza periodicita' cepstrali da comb filtering e invia alert a Telemetry Engine."); ly += 23;
   gfx_set(0.72, 0.92, 0.82, 1);
-  zp_gx = px + 24; zp_gy = ly; zp_drawstr("Media lunga: integra tutto il brano finche' non premi Reset (ferma nei silenzi sotto -80 dB)."); ly += 23;
-  zp_gx = px + 24; zp_gy = ly; zp_drawstr("Calibra: suona il tuo riferimento con media lunga e premi Calibra (salvato nel progetto; Default lo toglie)."); ly += 28;
+  zp_gx = px + 24; zp_gy = ly; zp_drawstr("Media Lunga / Molto lunga: Lunga integra fino a Reset; Molto lunga (~45 s attivi) pausa nei silenzi e stabilizza il verdetto sulla voce."); ly += 23;
+  zp_gx = px + 24; zp_gy = ly; zp_drawstr("Calibra / Carica: Calibra memorizza l'ascolto corrente; Carica importa un file audio di riferimento (WAV/FLAC/MP3); Default ripristina."); ly += 28;
   gfx_set(0.62, 0.72, 0.82, 1);
   zp_gx = px + 24; zp_gy = ly; zp_drawstr("Crosshair mouse sullo spettro: legge Hz e scarto dB esatti; Scuro/Chiaro e Vista JSFX (OSARA) in testata.");
 );
@@ -763,6 +820,20 @@ sync_params();
 
 @block
 srate != last_srate ? rebuild_sr_tables();
+// Ricezione curva di riferimento caricata da file via 44_ZP_Prism_Carica_Riferimento.lua (gmem 7005..7070)
+(gmem[7005] == 905711 && floor(gmem[7006] + 0.5) != prism_ref_seq) ? (
+  prism_ref_seq = floor(gmem[7006] + 0.5);
+  _ptgt = gmem[7007] >= 0.5 ? 1 : 0;
+  _pbase = _ptgt == 0 ? cal18 : cal24;
+  _pi = 0;
+  loop(NB,
+    _pbase[_pi] = gmem[7008 + _pi];
+    _pi += 1;
+  );
+  _ptgt == 0 ? (cal18_ok = 1;) : (cal24_ok = 1;);
+  cal_loaded_flash = time_precise() + 4.5;
+  compute_bands();
+);
 // letture per OSARA e per la vista a parametri, aggiornate ~4 volte al secondo
 (rd_t += samplesblock) >= srate * 0.25 ? (
   rd_t = 0;
@@ -839,8 +910,8 @@ zp_drawstr("ZP BrownSlope Prism");
 gfx_set(card2_r, card2_g, card2_b, 1); zp_rect(206, 13, 36, 20);
 gfx_set(acc_g_r, acc_g_g, acc_g_b, 0.75); draw_frame(206, 13, 36, 20);
 zp_setfont(1, "Arial", 11, 'b'); gfx_set(acc_g_r, acc_g_g, acc_g_b, 1);
-(gfx_measurestr("v1.2", tw, th); tw /= zp_sc; th /= zp_sc);
-zp_gx = 206 + (36 - tw) * 0.5; zp_gy = 13 + (20 - th) * 0.5; zp_drawstr("v1.2");
+(gfx_measurestr("v1.3", tw, th); tw /= zp_sc; th /= zp_sc);
+zp_gx = 206 + (36 - tw) * 0.5; zp_gy = 13 + (20 - th) * 0.5; zp_drawstr("v1.3");
 
 // Pillola rilevatore Comb cepstrale in testata (x = 526..674)
 _cb_hov = !help_open && zp_mx >= 526 && zp_mx <= 674 && zp_my >= 10 && zp_my <= 36;
@@ -899,7 +970,7 @@ ui_button(114, cy0 + 40, 68, 25, "Livello", compare == 0,
 
 ui_button(194, cy0 + 9, 66, 25, "Reset", 0, "Azzera la media e riparte da zero.") ? reset_avg();
 ui_button(266, cy0 + 9, 64, 25, "Live", live_on,
-  "Mostra o nasconde la traccia istantanea (~0,22 s) dietro la media lunga.") ? (live_on = !live_on);
+  "Mostra o nasconde la linea viva (~0,22 s) in primo piano sopra la media.") ? (live_on = !live_on);
 
 // Legenda chiara sotto Reset / Live
 gfx_set(acc_w_r, acc_w_g, acc_w_b, 0.88); zp_rect(194, cy0 + 47, 10, 10);
@@ -910,9 +981,9 @@ gfx_set(sub_r, sub_g, sub_b, 1);
 zp_gx = 279; zp_gy = cy0 + 46; zp_drawstr("-Carenza");
 
 // Gruppo 2: Pomelli
-ui_knob(3, 400, cy0 + 25, 16, 0, 3, 3, 1, "Media",
-  avgmode == 0 ? "0,3 s" : avgmode == 1 ? "1 s" : avgmode == 2 ? "3 s" : "lunga",
-  "Finestra temporale: 0,3 s, 1 s, 3 s oppure lunga fino a Reset.");
+ui_knob(3, 400, cy0 + 25, 16, 0, 4, 3, 1, "Media",
+  avgmode == 0 ? "0,3 s" : avgmode == 1 ? "1 s" : avgmode == 2 ? "3 s" : avgmode == 3 ? "lunga" : "molto l.",
+  "Finestra temporale: 0,3 s, 1 s, 3 s, lunga (fino a Reset) oppure molto lunga (voce, gate pause + 45 s).");
 ui_knob(4, 508, cy0 + 25, 16, 0, 3, 2, 1, "Pendenza",
   slopesel == 0 ? "0 dB/o" : slopesel == 1 ? "3 dB/o" : slopesel == 2 ? "4,5 dB/o" : "6 dB/o",
   "Compensazione pendenza: 4,5 dB/oct rende piatto il rumore brown.");
@@ -926,19 +997,28 @@ zp_setfont(1, "Arial", 10, 'b'); gfx_set(sub_r, sub_g, sub_b, 1);
 zp_gx = 686; zp_gy = cy0 + 6; zp_drawstr("CALIBRAZIONE RIF.");
 gfx_set(cal_act ? acc_g_r : line_r, cal_act ? acc_g_g : line_g, cal_act ? acc_g_b : line_b, 1);
 zp_circle(867, cy0 + 11, 4, 1);
-ui_button(686, cy0 + 23, 90, 25, "Calibra", cal_act,
-  "Memorizza la curva misurata per il riferimento attivo (usa media lunga).") && have_data ? (
+ui_button(686, cy0 + 23, 58, 25, "Calibra", cal_act,
+  "Memorizza la curva misurata in ascolto per il riferimento attivo (usa media lunga).") && have_data ? (
   i = 0; sd = slope_db(); cbase = target == 0 ? cal18 : cal24;
   loop(NB, cbase[i] = bdb[i] - (sd - 4.5) * log(bfc[i] / 1000) / LOG2; i += 1;);
-  target == 0 ? (cal18_ok = 1) : (cal24_ok = 1); compute_bands();
+  target == 0 ? (cal18_ok = 1) : (cal24_ok = 1); cal_loaded_flash = 0; compute_bands();
 );
-ui_button(782, cy0 + 23, 90, 25, "Default", 0,
+ui_button(748, cy0 + 23, 58, 25, "Carica", time_precise() < cal_loaded_flash,
+  "Carica un file audio di riferimento (WAV/AIFF/FLAC/MP3) nello slot -18 o -24 attivo.") ? (
+  gmem[7002] = target;
+  help_bridge_open(103);
+);
+ui_button(810, cy0 + 23, 62, 25, "Default", 0,
   "Rimuove la calibrazione utente sul riferimento scelto e torna di serie.") ? (
-  target == 0 ? (cal18_ok = 0) : (cal24_ok = 0); compute_bands();
+  target == 0 ? (cal18_ok = 0) : (cal24_ok = 0); cal_loaded_flash = 0; compute_bands();
 );
 zp_setfont(1, "Arial", 10); gfx_set(cal_act ? acc_g_r : sub_r, cal_act ? acc_g_g : sub_g, cal_act ? acc_g_b : sub_b, 1);
 zp_gx = 686; zp_gy = cy0 + 54;
-zp_drawstr(cal_act ? (target == 0 ? "Custom -18 attiva" : "Custom -24 attiva") : "Curva di serie (-4.5 dB/oct)");
+time_precise() < cal_loaded_flash ? (
+  zp_drawstr(target == 0 ? "File rif. -18 caricato!" : "File rif. -24 caricato!");
+) : (
+  zp_drawstr(cal_act ? (target == 0 ? "Custom -18 attiva" : "Custom -24 attiva") : "Curva di serie (-4.5 dB/oct)");
+);
 
 // Stato / Tooltip in testata (clippato a x=520 per lasciare spazio alla pillola COMB)
 zp_setfont(1, "Arial", 12); zp_gx = 252; zp_gy = 17;
@@ -1027,20 +1107,20 @@ gfx_set(grid0_r, grid0_g, grid0_b, 0.65);
 draw_dashed_vline(zx160, gy0, gy1); draw_dashed_vline(zx800, gy0, gy1); draw_dashed_vline(zx4k, gy0, gy1);
 gfx_set(line_r, line_g, line_b, 0.9); draw_frame(gx0, gy0, gx1 - gx0, gy1 - gy0);
 
-// Corridoio target ±3 dB e ±1,5 dB attorno al riferimento selezionato
+// Corridoio target ±3 dB e ±1,5 dB attorno al riferimento selezionato (leggermente piu' discreto per far emergere la linea viva)
 i = 0;
 loop(NB - 1,
   x0 = xf(bfc[i]); x1 = xf(bfc[i + 1]);
   r0 = ref_at(i, target); r1 = ref_at(i + 1, target);
   y0h3 = max(gy0, min(gy1, yv(r0 + 3.0))); y0l3 = max(gy0, min(gy1, yv(r0 - 3.0)));
   y1h3 = max(gy0, min(gy1, yv(r1 + 3.0))); y1l3 = max(gy0, min(gy1, yv(r1 - 3.0)));
-  gfx_set(acc_g_r, acc_g_g, acc_g_b, ui_theme == 0 ? 0.065 : 0.085);
+  gfx_set(acc_g_r, acc_g_g, acc_g_b, ui_theme == 0 ? 0.042 : 0.062);
   zp_quad(x0, y0h3, x1, y1h3, x1, y1l3, x0, y0l3);
   y0h1 = max(gy0, min(gy1, yv(r0 + 1.5))); y0l1 = max(gy0, min(gy1, yv(r0 - 1.5)));
   y1h1 = max(gy0, min(gy1, yv(r1 + 1.5))); y1l1 = max(gy0, min(gy1, yv(r1 - 1.5)));
-  gfx_set(acc_g_r, acc_g_g, acc_g_b, ui_theme == 0 ? 0.145 : 0.175);
+  gfx_set(acc_g_r, acc_g_g, acc_g_b, ui_theme == 0 ? 0.095 : 0.125);
   zp_quad(x0, y0h1, x1, y1h1, x1, y1l1, x0, y0l1);
-  gfx_set(acc_g_r, acc_g_g, acc_g_b, 0.30);
+  gfx_set(acc_g_r, acc_g_g, acc_g_b, 0.22);
   zp_line(x0, y0h1, x1, y1h1, 1); zp_line(x0, y0l1, x1, y1l1, 1);
   i += 1;
 );
@@ -1048,7 +1128,7 @@ loop(NB - 1,
 // Seconda curva di riferimento (solo in Livello; nascosta in Forma per pulizia)
 compare == 0 ? (
   other_t = target == 0 ? 1 : 0;
-  gfx_set(acc_g_r, acc_g_g, acc_g_b, 0.28);
+  gfx_set(acc_g_r, acc_g_g, acc_g_b, 0.20);
   i = 1;
   loop(NB - 1,
     y0o = max(gy0, min(gy1, yv(ref_at(i - 1, other_t))));
@@ -1062,49 +1142,30 @@ compare == 0 ? (
   zp_drawstr(other_t == 0 ? "-18 LUFS" : "-24 LUFS");
 );
 
-// Curva di riferimento attiva
-gfx_set(acc_g_r, acc_g_g, acc_g_b, 0.96);
+// Curva di riferimento attiva (Brown: nitida ma leggermente attenuata sullo sfondo)
+gfx_set(acc_g_r, acc_g_g, acc_g_b, ui_theme == 0 ? 0.56 : 0.64);
 i = 1;
 loop(NB - 1,
   y0t = max(gy0, min(gy1, yv(ref_at(i - 1, target))));
   y1t = max(gy0, min(gy1, yv(ref_at(i, target))));
   zp_line(xf(bfc[i - 1]), y0t, xf(bfc[i]), y1t, 1);
-  zp_line(xf(bfc[i - 1]), y0t + 1, xf(bfc[i]), y1t + 1, 1);
   i += 1;
 );
-zp_setfont(1, "Arial", 10, 'b');
+zp_setfont(1, "Arial", 10, 'b'); gfx_set(acc_g_r, acc_g_g, acc_g_b, ui_theme == 0 ? 0.78 : 0.84);
 (gfx_measurestr(target == 0 ? "-18 LUFS" : "-24 LUFS", tw, th); tw /= zp_sc; th /= zp_sc);
 zp_gx = gx1 - 6 - tw; zp_gy = max(gy0 + 2, min(gy1 - 14, yv(ref_at(NB - 1, target)) - 14));
 zp_drawstr(target == 0 ? "-18 LUFS" : "-24 LUFS");
-zp_setfont(1, "Arial", 9); gfx_set(acc_g_r, acc_g_g, acc_g_b, 0.72);
+zp_setfont(1, "Arial", 9); gfx_set(acc_g_r, acc_g_g, acc_g_b, 0.62);
 (gfx_measurestr("±1.5 dB", tw, th); tw /= zp_sc; th /= zp_sc);
 zp_gx = gx1 - 6 - tw; zp_gy = max(gy0 + 2, min(gy1 - 12, yv(ref_at(NB - 1, target) - 1.5) + 2));
 zp_drawstr("±1.5 dB");
 
-// Curve audio (Live traslucida + media principale Catmull-Rom con riempimento differenziale)
+// Curve audio (gerarchia invertita: media integrata sotto + linea viva Live in primo piano brillante)
 have_data ? (
   shift = compare == 1 ? -level : 0;
-  live_vis = max(0, 1.0 - (time_precise() - live_last_t) / 0.8);
-
-  live_on && avgmode != 0 && live_vis > 0.02 ? (
-    SUB_L = 3;
-    i = 0;
-    loop(NB - 1,
-      i0 = max(0, i - 1); i1 = i; i2 = i + 1; i3 = min(NB - 1, i + 2);
-      xa = xf(bfc[i1]); xb = xf(bfc[i2]);
-      s = 0;
-      loop(SUB_L,
-        t0 = s / SUB_L; t1 = (s + 1) / SUB_L;
-        x0 = xa + (xb - xa) * t0; x1 = xa + (xb - xa) * t1;
-        yl0 = max(gy0, min(gy1, yv(catmull(sm_live[i0], sm_live[i1], sm_live[i2], sm_live[i3], t0) + shift)));
-        yl1 = max(gy0, min(gy1, yv(catmull(sm_live[i0], sm_live[i1], sm_live[i2], sm_live[i3], t1) + shift)));
-        gfx_set(prog_r, prog_g, prog_b, 0.30 * live_vis);
-        zp_line(x0, yl0, x1, yl1, 1);
-        s += 1;
-      );
-      i += 1;
-    );
-  );
+  live_vis = max(0, 1.0 - (time_precise() - live_last_t) / 1.1);
+  live_fg = live_on && avgmode != 0 && live_vis > 0.02;
+  avg_alp = live_fg ? (0.58 + 0.38 * (1.0 - live_vis)) : 1.0;
 
   SUB_M = 4;
   i = 0;
@@ -1123,14 +1184,44 @@ have_data ? (
       ya0 = max(gy0, min(gy1, yv(va0))); ya1 = max(gy0, min(gy1, yv(va1)));
       yr0 = max(gy0, min(gy1, yv(vr0))); yr1 = max(gy0, min(gy1, yv(vr1)));
       fill_diff_seg(x0, x1, ya0, ya1, yr0, yr1, va0 - vr0, va1 - vr1);
-      gfx_set(prog_r, prog_g, prog_b, 0.25);
-      zp_line(x0, ya0 + 1, x1, ya1 + 1, 1);
-      gfx_set(prog_r, prog_g, prog_b, 1.0);
+      gfx_set(prog_r, prog_g, prog_b, avg_alp);
       zp_line(x0, ya0, x1, ya1, 1);
-      zp_line(x0, max(gy0, ya0 - 0.8), x1, max(gy0, ya1 - 0.8), 1);
+      !live_fg ? (
+        gfx_set(prog_r, prog_g, prog_b, 0.25);
+        zp_line(x0, ya0 + 1, x1, ya1 + 1, 1);
+        gfx_set(prog_r, prog_g, prog_b, 0.92);
+        zp_line(x0, max(gy0, ya0 - 0.8), x1, max(gy0, ya1 - 0.8), 1);
+      );
       s += 1;
     );
     i += 1;
+  );
+
+  // Linea VIVA in primo piano (disegnata sopra la media e sopra il Brown)
+  live_fg ? (
+    lv_r = ui_theme == 0 ? 1.00 : 0.92;
+    lv_g = ui_theme == 0 ? 0.86 : 0.36;
+    lv_b = ui_theme == 0 ? 0.42 : 0.04;
+    SUB_L = 3;
+    i = 0;
+    loop(NB - 1,
+      i0 = max(0, i - 1); i1 = i; i2 = i + 1; i3 = min(NB - 1, i + 2);
+      xa = xf(bfc[i1]); xb = xf(bfc[i2]);
+      s = 0;
+      loop(SUB_L,
+        t0 = s / SUB_L; t1 = (s + 1) / SUB_L;
+        x0 = xa + (xb - xa) * t0; x1 = xa + (xb - xa) * t1;
+        yl0 = max(gy0, min(gy1, yv(catmull(sm_live[i0], sm_live[i1], sm_live[i2], sm_live[i3], t0) + shift)));
+        yl1 = max(gy0, min(gy1, yv(catmull(sm_live[i0], sm_live[i1], sm_live[i2], sm_live[i3], t1) + shift)));
+        gfx_set(lv_r, lv_g, lv_b, 0.30 * live_vis);
+        zp_line(x0, min(gy1, yl0 + 1.0), x1, min(gy1, yl1 + 1.0), 1);
+        gfx_set(lv_r, lv_g, lv_b, 0.98 * live_vis);
+        zp_line(x0, yl0, x1, yl1, 1);
+        zp_line(x0, max(gy0, yl0 - 0.8), x1, max(gy0, yl1 - 0.8), 1);
+        s += 1;
+      );
+      i += 1;
+    );
   );
 ) : (
   zp_setfont(1, "Arial", 14); gfx_set(sub_r, sub_g, sub_b, 0.92);
@@ -1221,6 +1312,11 @@ bd_x = rx + 12; bd_y = zy + 76; bd_w = rw - 24; bd_h = 25;
   gfx_set(line_r, line_g, line_b, 1); draw_frame(bd_x, bd_y, bd_w, bd_h);
   gfx_set(sub_r, sub_g, sub_b, 1);
   #vrd = "IN ATTESA DI SEGNALE";
+) : (avgmode == 4 && seconds < 2.5) ? (
+  gfx_set(card2_r, card2_g, card2_b, 1); zp_rect(bd_x, bd_y, bd_w, bd_h);
+  gfx_set(acc_c_r, acc_c_g, acc_c_b, 0.80); draw_frame(bd_x, bd_y, bd_w, bd_h);
+  gfx_set(acc_c_r, acc_c_g, acc_c_b, 1);
+  #vrd = "STABILIZZO MEDIA...";
 ) : verdict == 2 ? (
   gfx_set(acc_g_r, acc_g_g, acc_g_b, ui_theme == 0 ? 0.22 : 0.16); zp_rect(bd_x, bd_y, bd_w, bd_h);
   gfx_set(acc_g_r, acc_g_g, acc_g_b, 0.95); draw_frame(bd_x, bd_y, bd_w, bd_h);

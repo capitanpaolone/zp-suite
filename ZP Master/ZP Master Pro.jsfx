@@ -1,6 +1,6 @@
 // @description ZP Master Pro
-// @version 2.52
-// @author Paolo Balestri
+// @version 2.54
+// @author ZP Suite by Paolo Balestri
 // @license GPL-3.0-or-later
 // @about
 //   ### ZP Master Pro
@@ -17,6 +17,9 @@
 //   Sviluppata su un'idea di Paolo Balestri · Lato Cardioide (latocardioide.it)
 //   Guida completa: ZP Studio Suite/help/index.html#plugin-master-pro
 // @changelog
+//   2.54: Pulsanti COPIA / INCOLLA con icone, stato pronto/vuoto e tooltip nella barra in basso.
+//   2.53: CPY|PST incolla tutti i parametri e lo stato interno che cambia il suono (curve Tone, Link, preset uscita).
+//   2.53: Telecomando Monitor FX esteso a Stereo / Fase (ST, MONO, DIFF L-R, SOLO L, SOLO R, SWAP + controfase Ø R) sincronizzato in tempo reale con ZP Audition Noise Monitor 1.2 via gmem[3684..3689] (mai renderizzato nel mix).
 //   2.52: Aggiornamento meter LIVE e target alta loudness (fino a -6 LUFS): barre M/S/I/RMS/TP/IN allineate esattamente alla scala dB non lineare dell'asse, soglie colore adattate al Target attivo (niente falso giallo a -8 LUFS), linee orizzontali verdi di Target su M/S/I/RMS e linea rossa Ceiling + peak-hold flottante su TP stereo, preset rapido SPT (-8 LUFS) accanto a POD/AUD/MIX/BRD/RAD e lettura I/PK colorata rispetto a Target/Ceiling.
 //   2.51: Profilo TRANSPARENT potenziato per spot radio e alta loudness (fino a -8 LUFS): nuovo Pre-Clipper trasparente 2x oversampled prima del Precision Limiter (slider74 PRECLIP 0-100%, retrocompatibile a 0), oversampling 2x sullo shaper ENHANCE (fino a +7.5 dB, zero aliasing medio-alte) con guardia anti-asprezza 2.4-6.2 kHz (fino a -3.2 dB), Input esteso fino a +30 dB e Target LUFS/RMS/L+R fino a -6 dB.
 //   2.50: Doppio profilo mastering ANALOG | TRANSPARENT (nuovo motore trasparente con Precision Limiter dual-stage Auto-Release, Soft Knee, ISP 4x e dosatore ENHANCE per densita' percepita senza colorazione analogica; profilo ANALOG invariato) + controllo diretto via gmem[3670..3683] del simulatore Monitor FX ZP Audition Noise (Auto Citta', Autostrada, Ambiente Rosa, Treno/Aereo — mai renderizzato nel mix).
@@ -42,6 +45,7 @@
 // ============================================================
 
 desc:ZP Master Pro Glue Matrix - Master Processor · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
 tags: mastering master processor tape compressor tone guard limiter lufs rms true peak paolo balestri lato cardioide
 options:gmem=ZPVoiceoverSharedBus
 //autror: Paolo Balestri · Lato Cardioide
@@ -166,6 +170,30 @@ function zp_arc(x, y, r, a1, a2, aa) (
 );
 function zp_triangle(x1, y1, x2, y2, x3, y3) (
   gfx_triangle(zp_ox + (x1) * zp_sc, (y1) * zp_sc, zp_ox + (x2) * zp_sc, (y2) * zp_sc, zp_ox + (x3) * zp_sc, (y3) * zp_sc);
+);
+function mp_draw_frame(fx0, fy0, fw0, fh0) (
+  zp_rect(fx0, fy0, fw0, 1); zp_rect(fx0, fy0 + fh0 - 1, fw0, 1);
+  zp_rect(fx0, fy0, 1, fh0); zp_rect(fx0 + fw0 - 1, fy0, 1, fh0);
+);
+function mp_icon_copy(icx, icy, mbr, mbg, mbb, ir0, ig0, ib0, ia0) (
+  gfx_set(ir0, ig0, ib0, ia0); mp_draw_frame(icx, icy, 5.5, 7);
+  gfx_set(mbr, mbg, mbb, 1); zp_rect(icx + 2.5, icy + 2, 5.5, 7);
+  gfx_set(ir0, ig0, ib0, ia0); mp_draw_frame(icx + 2.5, icy + 2, 5.5, 7);
+  gfx_set(ir0, ig0, ib0, ia0 * 0.85);
+  zp_line(icx + 3.8, icy + 4.3, icx + 6.7, icy + 4.3);
+  zp_line(icx + 3.8, icy + 6.3, icx + 6.7, icy + 6.3);
+);
+function mp_icon_paste(icx, icy) (
+  mp_draw_frame(icx + 1, icy + 1.2, 6.8, 7.8);
+  zp_rect(icx + 2.7, icy, 3.4, 2.0);
+  zp_line(icx + 2.6, icy + 4.4, icx + 6.2, icy + 4.4);
+  zp_line(icx + 2.6, icy + 6.4, icx + 6.2, icy + 6.4);
+);
+function mp_icon_check(icx, icy) (
+  zp_line(icx + 1.0, icy + 4.8, icx + 3.2, icy + 7.2);
+  zp_line(icx + 3.2, icy + 7.2, icx + 7.5, icy + 2.0);
+  zp_line(icx + 1.0, icy + 5.6, icx + 3.2, icy + 8.0);
+  zp_line(icx + 3.2, icy + 8.0, icx + 7.5, icy + 2.8);
 );
 function zp_setfont(idx) ( gfx_setfont(idx); );
 function zp_setfont(idx, fname, sz) ( gfx_setfont(idx, fname, max(7, floor((sz) * zp_sc + 0.5))); );
@@ -326,6 +354,19 @@ ext_noinit=1;
 function db2gain(x)  ( 10^(x*0.05) );
 function gain2db(x)  ( 20*log(max(x,0.000000000001))/log(10) );
 function clamp(x,lo,hi) ( x<lo?lo:(x>hi?hi:x) );
+// Appunti estesi: dopo i 74 slider (gmem 60002..60075) lo stato che cambia il suono ma non e' uno slider:
+// gmem[60076] = 905510, gmem[60077] = 5 valori, valori da gmem[60078].
+// Esclusi di proposito: calibrazione Auto dB, misure Navigator, viste dell'interfaccia.
+function mp_cpx(i, v) ( _cp_dir ? ( gmem[60078 + i] = v; v; ) : gmem[60078 + i]; );
+function mp_cp_extras() (
+  tone_points_dyn       = mp_cpx(0, tone_points_dyn);
+  tone_eq_dyn           = mp_cpx(1, tone_eq_dyn);
+  out_link_on           = mp_cpx(2, out_link_on);
+  out_preset_sel        = mp_cpx(3, out_preset_sel);
+  // Profilo della matrice target gia' caricata: senza, @block ricaricherebbe i default
+  // del profilo sopra i target 57..64 appena incollati.
+  target_matrix_profile = mp_cpx(4, target_matrix_profile);
+);
 function slider_mask(n) ( 2^(n-1) );
 function mono_lufs_comp() ( num_ch < 2 ? 3.0 : 0.0 );
 function out_lr_lufs_target() ( clamp(out_target_lr + 1, -30, -6) );
@@ -683,9 +724,10 @@ zp3_top_gain_idx = -1; zp3_top_gain_val = 0;
 zp3_alert_count = 0; zp3_alert_flags = 0; zp3_alert_idx = -1;
 zp3_m_prev_key <= 0 ? (zp3_m_slot = -1; zp3_m_prev_key = -1;);
 zp3_te_ok = 0; zp3_te_status = 0; zp3_te_issues = 0; zp3_te_ref_slope = 4.5; zp3_te_ref_mode = 0; zp3_te_useful = 0; zp3_te_conflicts = 0;
-// Stato volatile del telecomando Monitor FX Audition Noise (parte sempre OFF; non salvato nei progetti)
+// Stato volatile del telecomando Monitor FX Audition Noise & Phase (parte sempre OFF/ST; non salvato nei progetti)
 aud_noise_on = 0; aud_noise_prof = 1; aud_noise_snr = -12; aud_cmd_seq = 0;
 aud_mon_ok = 0; aud_mon_on = 0; aud_mon_prof = 1; aud_mon_snr = -12; aud_mon_dbfs = -28;
+aud_mon_mode = 0; aud_mon_corr = 1.0;
 ox_gr_fast_db = 0; ox_gr_slow_db = 0; ox_gr_smooth_db = 0; ox_enh_env = 0.000000000001; ui_ox_enh_lift_db = 0; ui_ox_clip_gr_db = 0; last_ox_prof = -1;
 ox_os_pxL = ox_os_pxR = ox_os_ymL = ox_os_ymR = ox_os_ycL = ox_os_ycR = 0;
 ox_cl_pxL = ox_cl_pxR = ox_cl_ymL = ox_cl_ymR = ox_cl_ycL = ox_cl_ycR = 0;
@@ -717,6 +759,8 @@ function aud_send_cmd() (
   gmem[3674] = clamp(aud_noise_snr, -24, 6);
   gmem[3675] = out_target_lufs;
   gmem[3676] = time_precise();
+  gmem[3684] = clamp(floor(aud_mon_mode + 0.5), 0, 6);
+  gmem[3685] = 905369;
   gmem[3671] = aud_cmd_seq;
 );
 
@@ -1276,6 +1320,10 @@ aud_mon_ok ? (
   aud_noise_on = aud_mon_on;
   aud_noise_prof = aud_mon_prof;
   aud_noise_snr = aud_mon_snr;
+  gmem[3688] == 905369 ? (
+    aud_mon_mode = clamp(floor(gmem[3687] + 0.5), 0, 6);
+    aud_mon_corr = clamp(gmem[3689], -1.0, 1.0);
+  );
 );
 
 // Navigator: accumula solo tempo di segnale utile. Gli eventi isolati entrano
@@ -3284,7 +3332,7 @@ gfx_set(0.18,0.20,0.24,1);zp_rect(0,_sy+HDR_H-1,zp_vw,1);
 zp_setfont(1,"Arial",21,'b');gfx_set(0.94,0.96,0.98,1);
 zp_gx=PX;zp_gy=8+_sy;zp_drawstr("ZP Master Pro");
 zp_setfont(1,"Arial",13,'b');gfx_set(0.50,0.66,0.92,1);
-zp_gx=PX;zp_gy=39+_sy;zp_drawstr("Master Processor | v2.50 Analog / Transparent+Enhance · latocardioide.it · dubbertools.com");
+zp_gx=PX;zp_gy=39+_sy;zp_drawstr("Master Processor | v2.53 Analog / Transparent+Enhance · latocardioide.it · dubbertools.com");
 
 // Selettore profilo ANALOG | TRANSP + telecomando Monitor FX Audition Noise (x=208..520, y=12..32)
 _p0x=PX+200;_pyh=12+_sy;_p0w=60;_p1x=_p0x+_p0w+2;_p1w=62;
@@ -3314,6 +3362,28 @@ sprintf(#_ns_lbl,"%.0fdB",aud_noise_snr);
 zp_setfont(1,"Arial",9,'b');gfx_set(0.84,0.90,0.96,1);zp_gx=_nsx+5;zp_gy=_pyh+5;zp_drawstr(#_ns_lbl);
 hit(_nsx,_pyh,_nsw,20)?(ui_set_hover(9214);mouse_click?(
   aud_noise_snr = aud_noise_snr <= -17 ? -12 : aud_noise_snr <= -11 ? -6 : aud_noise_snr <= -5 ? -3 : -18;
+  aud_send_cmd();
+););
+
+// Monitor FX Stereo / Phase remote selector (ST/MONO/SIDE/ØR/SOLO L/SOLO R/SWAP + tasto rapido ØR)
+_nmx=_nsx+_nsw+6;_nmw=54;_nfx=_nmx+_nmw+3;_nfw=34;
+aud_mon_mode==0?gfx_set(0.14,0.16,0.21,1):aud_mon_mode==2?gfx_set(0.76,0.36,0.16,1):aud_mon_mode==3?gfx_set(0.84,0.22,0.20,1):gfx_set(0.18,0.50,0.84,1);
+zp_rect(_nmx,_pyh,_nmw,20);
+zp_setfont(1,"Arial",9,'b');gfx_set(0.95,0.97,1.0,1);
+zp_gx=_nmx+(aud_mon_mode==0?19:aud_mon_mode==1?11:aud_mon_mode==2?14:aud_mon_mode==3?14:aud_mon_mode==4?10:aud_mon_mode==5?10:12);
+zp_gy=_pyh+5;
+aud_mon_mode==0?zp_drawstr("ST"):aud_mon_mode==1?zp_drawstr("MONO"):aud_mon_mode==2?zp_drawstr("SIDE"):aud_mon_mode==3?zp_drawstr("Ø R"):aud_mon_mode==4?zp_drawstr("SOLO L"):aud_mon_mode==5?zp_drawstr("SOLO R"):zp_drawstr("SWAP");
+hit(_nmx,_pyh,_nmw,20)?(ui_set_hover(9215);mouse_click?(
+  (mouse_cap&8)?(aud_mon_mode=0;):(aud_mon_mode=(floor(aud_mon_mode+0.5)+1)%7;);
+  aud_send_cmd();
+););
+
+aud_mon_mode==3?gfx_set(0.84,0.22,0.20,1):gfx_set(0.14,0.16,0.21,1);
+zp_rect(_nfx,_pyh,_nfw,20);
+zp_setfont(1,"Arial",9,'b');gfx_set(0.96,0.96,0.98,1);
+zp_gx=_nfx+7;zp_gy=_pyh+5;zp_drawstr("Ø R");
+hit(_nfx,_pyh,_nfw,20)?(ui_set_hover(9216);mouse_click?(
+  aud_mon_mode = (aud_mon_mode == 3) ? 0 : 3;
   aud_send_cmd();
 ););
 
@@ -4757,8 +4827,83 @@ _master_left_hover?ui_set_hover(1033);
 _master_right_hover?ui_set_hover(1032);
 gfx_set(0.09,0.08,0.07,1);zp_rect(0,zp_vh-TIP_H,zp_vw,TIP_H);
 gfx_set(0.16,0.44,0.86,0.45);zp_rect(0,zp_vh-TIP_H,zp_vw,1);
-// Glue Matrix quick help.
+// Glue Matrix quick help + CPY/PST settings clipboard.
 _ghw=24;_ghh=22;_ghx=zp_vw-_ghw-10;_ghy=zp_vh-TIP_H+5;
+_cp_x = _ghx - 138; _cp_y = _ghy; _cp_wc = 60; _cp_wp = 68; _cp_h = _ghh; _cp_g = 4;
+_cp_now = time_precise();
+_cp_has = (gmem[60000] == 110 && gmem[60001] == 74);
+_cp_hc = (zp_mx >= _cp_x && zp_mx <= _cp_x + _cp_wc && zp_my >= _cp_y && zp_my <= _cp_y + _cp_h);
+_cp_hp = (zp_mx >= _cp_x + _cp_wc + _cp_g && zp_mx <= _cp_x + _cp_wc + _cp_g + _cp_wp && zp_my >= _cp_y && zp_my <= _cp_y + _cp_h);
+_cp_hc ? ui_set_hover(1061);
+_cp_hp ? ui_set_hover(1062);
+_cp_hc && mouse_click ? (
+  gmem[60000] = 110; gmem[60001] = 74;
+  _cp_i = 1; loop(74, gmem[60001 + _cp_i] = slider(_cp_i); _cp_i += 1; );
+  gmem[60076] = 905510; gmem[60077] = 5;
+  _cp_dir = 1; mp_cp_extras();
+  zp_cp_flash_t = _cp_now + 1.1;
+);
+_cp_hp && _cp_has && mouse_click ? (
+  // Non si incollano: 32/33 calibrazione Auto dB (misura di questa istanza), 34 vista GUI/JSFX,
+  // 65/66 Navigator (66 e' solo uno specchio e non deve passare da @slider).
+  _cp_i = 1;
+  loop(74,
+    (_cp_i != 32 && _cp_i != 33 && _cp_i != 34 && _cp_i != 65 && _cp_i != 66) ? (
+      slider(_cp_i) = gmem[60001 + _cp_i];
+      // La maschera -1 copre solo gli slider 1..64: i successivi vanno notificati uno per uno.
+      _cp_i > 64 ? ( sliderchange(slider(_cp_i)); slider_automate(slider(_cp_i)); );
+    );
+    _cp_i += 1;
+  );
+  // Stato esteso (solo se gli appunti lo contengono: una copia fatta da una versione precedente non lo ha).
+  gmem[60076] == 905510 && gmem[60077] == 5 ? (
+    _cp_dir = 0; mp_cp_extras();
+    // Stessi limiti di @serialize.
+    tone_points_dyn = tone_points_dyn >= 0.5 ? 1 : 0;
+    tone_eq_dyn = tone_eq_dyn >= 0.5 ? 1 : 0;
+    out_link_on = out_link_on >= 0.5 ? 1 : 0;
+  );
+  // LINK riparte dai Gain In/Out appena incollati (come alla riapertura del progetto).
+  out_link_anchor_in = clamp(out_intrim, -12, 12);
+  out_link_anchor_mkp = clamp(out_makeup, -12, 12);
+  sliderchange(-1); slider_automate(-1);
+  dsp_needs_update = 1;
+  zp_ps_flash_t = _cp_now + 1.1;
+);
+_cp_c_ok = _cp_now < zp_cp_flash_t;
+_cp_cbr = _cp_c_ok ? 0.14 : _cp_hc ? 0.24 : 0.15;
+_cp_cbg = _cp_c_ok ? 0.56 : _cp_hc ? 0.30 : 0.18;
+_cp_cbb = _cp_c_ok ? 0.34 : _cp_hc ? 0.38 : 0.23;
+gfx_set(_cp_cbr, _cp_cbg, _cp_cbb, 1); zp_rect(_cp_x, _cp_y, _cp_wc, _cp_h);
+gfx_set(_cp_c_ok ? 0.36 : 0.34, _cp_c_ok ? 0.88 : 0.44, _cp_c_ok ? 0.56 : 0.58, 0.92);
+mp_draw_frame(_cp_x, _cp_y, _cp_wc, _cp_h);
+_cp_clbl = _cp_c_ok ? "OK" : (ui_lang == 1 ? "COPY" : "COPIA");
+gfx_setfont(1, "Arial", max(8, floor(10 * zp_sc + 0.5)), 'b');
+(gfx_measurestr(_cp_clbl, _cp_tw, _cp_th); _cp_tw /= zp_sc; _cp_th /= zp_sc);
+_cp_isx = _cp_x + (_cp_wc - (9 + 4 + _cp_tw)) * 0.5;
+_cp_icy = _cp_y + _cp_h * 0.5;
+_cp_c_ok ? (
+  gfx_set(0.94, 1.0, 0.96, 1); mp_icon_check(_cp_isx, _cp_icy - 4.5);
+) : (
+  mp_icon_copy(_cp_isx, _cp_icy - 4.5, _cp_cbr, _cp_cbg, _cp_cbb, 0.92, 0.96, 1.0, 0.95);
+);
+gfx_set(0.94, 0.97, 1.0, 1);
+zp_gx = _cp_isx + 13; zp_gy = _cp_y + floor((_cp_h - _cp_th) * 0.5) + 0.5; zp_drawstr(_cp_clbl);
+
+_cp_px = _cp_x + _cp_wc + _cp_g;
+_cp_p_ok = _cp_now < zp_ps_flash_t;
+_cp_pbr = _cp_p_ok ? 0.14 : _cp_has ? (_cp_hp ? 0.18 : 0.13) : 0.11;
+_cp_pbg = _cp_p_ok ? 0.56 : _cp_has ? (_cp_hp ? 0.48 : 0.36) : 0.13;
+_cp_pbb = _cp_p_ok ? 0.34 : _cp_has ? (_cp_hp ? 0.34 : 0.26) : 0.16;
+gfx_set(_cp_pbr, _cp_pbg, _cp_pbb, 1); zp_rect(_cp_px, _cp_y, _cp_wp, _cp_h);
+_cp_has ? gfx_set(0.32, 0.80, 0.52, 0.95) : gfx_set(0.24, 0.28, 0.34, 0.60);
+mp_draw_frame(_cp_px, _cp_y, _cp_wp, _cp_h);
+_cp_plbl = _cp_p_ok ? "OK" : (ui_lang == 1 ? "PASTE" : "INCOLLA");
+(gfx_measurestr(_cp_plbl, _cp_tw, _cp_th); _cp_tw /= zp_sc; _cp_th /= zp_sc);
+_cp_isx = _cp_px + (_cp_wp - (9 + 4 + _cp_tw)) * 0.5;
+_cp_has || _cp_p_ok ? gfx_set(0.94, 1.0, 0.96, 1) : gfx_set(0.46, 0.50, 0.56, 0.80);
+_cp_p_ok ? mp_icon_check(_cp_isx, _cp_icy - 4.5) : mp_icon_paste(_cp_isx, _cp_icy - 4.5);
+zp_gx = _cp_isx + 13; zp_gy = _cp_y + floor((_cp_h - _cp_th) * 0.5) + 0.5; zp_drawstr(_cp_plbl);
 _ghover=hit(_ghx,_ghy,_ghw,_ghh);
 _ghover?ui_set_hover(1060);
 _ghover&&mouse_click?(glue_help_open=1-glue_help_open;auto_help_open=0;help_bridge_open(7););
@@ -4770,6 +4915,8 @@ zp_setfont(1,"Arial",14,'b');gfx_set(0.88,0.94,1.00,1);
 zp_setfont(1,"Arial",14,'b');gfx_set(0.74,0.84,0.90,1);zp_gx=10;zp_gy=zp_vh-23;
 time_precise() < help_warn_until ? zp_drawstr(ui_lang == 0 ? "Apri Cue Navigator o la guida da ZP Studio Suite" : "Open Cue Navigator or ZP Suite help") :
 ui_hover_id==1060?zp_drawstr(ui_lang == 0 ? "?: apre la guida rapida e la documentazione nel browser" : "?: opens quick help and documentation in browser"):
+ui_hover_id==1061?zp_drawstr(ui_lang == 0 ? "COPIA: copia tutti i parametri audio e lo stato interno negli appunti ZP" : "COPY: copies all audio parameters and internal state to the ZP clipboard"):
+ui_hover_id==1062?(_cp_has?zp_drawstr(ui_lang == 0 ? "INCOLLA (pronto): applica i parametri copiati da un'altra istanza di Master Pro" : "PASTE (ready): applies copied settings from another Master Pro instance"):zp_drawstr(ui_lang == 0 ? "INCOLLA (vuoto): premi prima COPIA su un'istanza di Master Pro" : "PASTE (empty): click COPY on a Master Pro instance first")):
 ui_hover_id==1001?zp_drawstr("Drive: ingresso del Tape Glue; 0.50 e' unity, sopra spinge la saturazione"):
 ui_hover_id==1002?zp_drawstr("Ceil: tetto brickwall del limiter (dBFS)"):
 ui_hover_id==1003?zp_drawstr("Rel: rilascio limiter (ms)"):
@@ -4859,6 +5006,8 @@ ui_hover_id==9211?zp_drawstr("Profilo TRANSPARENT: percorso pulito senza colore 
 ui_hover_id==9212?zp_drawstr(aud_mon_ok ? "NOISE ON/OFF: attiva/disattiva il simulatore Monitor FX (non entra mai nel mix ne' nei render)" : "Carica ZP Audition Noise Monitor nella catena Monitor FX di REAPER per attivare l'ascolto simulato"):
 ui_hover_id==9213?zp_drawstr("Profilo ambiente Monitor FX: Auto Citta', Autostrada (rotolamento+vento), Ambiente Rosa (-3 dB/o), Treno/Aereo"):
 ui_hover_id==9214?zp_drawstr("Livello rumore ambiente rispetto al target LUFS (-18 / -12 / -6 / -3 dB SNR)"):
+ui_hover_id==9215?zp_drawstr("Monitor FX Stereo/Fase: cicla ST / MONO (L+R) / DIFF (L-R) / SOLO L / SOLO R / SWAP (Shift+clic torna a ST)"):
+ui_hover_id==9216?zp_drawstr("Monitor FX Controfase Ø R: inverte la polarita' del canale destro solo in ascolto (mai nel render)"):
 ui_hover_id==9220?zp_drawstr("TRANSPARENT INPUT: guadagno lineare pulito (-12..+30 dB) verso Enhance, Pre-Clip e Precision Limiter"):
 ui_hover_id==9221?zp_drawstr("ENHANCE (0-100%): upward density 2x oversampled (fino a +7.5 dB) con guardia anti-asprezza medio-alte 2.4-6.2 kHz e gate -48 dB"):
 ui_hover_id==9222?zp_drawstr("SOFT KNEE (0-100%): ampiezza ginocchio morbido (0..4 dB) del Precision Limiter prima del brickwall"):

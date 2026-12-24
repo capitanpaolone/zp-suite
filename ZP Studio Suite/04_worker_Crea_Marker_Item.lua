@@ -139,6 +139,22 @@ local function choose_marker_settings_numeric()
   return mode, base_name, add_video_tc
 end
 
+local function item_matches_lane(item, lane_filter)
+  if lane_filter == nil then return true end
+  local f = trim(tostring(lane_filter))
+  if f == "" or f:lower() == "all" or f:lower() == "tutte" then return true end
+  local tr = reaper.GetMediaItem_Track(item)
+  local has_fixed = tr and (math.floor(reaper.GetMediaTrackInfo_Value(tr, "I_FREEMODE") + 0.5) == 2) or false
+  local lane_idx = has_fixed and math.floor(reaper.GetMediaItemInfo_Value(item, "I_FIXEDLANE") + 0.5) or 0
+  local lane_num = lane_idx + 1
+  local num = tonumber(f) or tonumber(f:lower():match("^lane%s*(%d+)$"))
+  if num then return lane_num == math.floor(num + 0.5) end
+  if not has_fixed or not tr then return false end
+  local ok, lane_name = reaper.GetSetMediaTrackInfo_String(tr, "P_LANENAME:" .. tostring(lane_idx), "", false)
+  if not ok or not lane_name or lane_name == "" then return false end
+  return lane_name:lower():find(f:lower(), 1, true) ~= nil
+end
+
 local function choose_marker_settings()
   if _G.RYTHMOBAND_MARKER_CONFIG then
     local cfg = _G.RYTHMOBAND_MARKER_CONFIG
@@ -147,12 +163,14 @@ local function choose_marker_settings()
     local base_name = trim(cfg.base_name or "NOME")
     if base_name == "" and mode ~= 0 then base_name = "Marker" end
     local add_video_tc = cfg.add_video_tc ~= false
-    return mode, base_name, add_video_tc
+    local lane_filter = cfg.lane_filter or "all"
+    return mode, base_name, add_video_tc, lane_filter
   end
-  return choose_marker_settings_numeric()
+  local mode, base_name, add_video_tc = choose_marker_settings_numeric()
+  return mode, base_name, add_video_tc, "all"
 end
 
-local function create_markers(mode, base_name, add_video_tc)
+local function create_markers(mode, base_name, add_video_tc, lane_filter)
   local selected_count = reaper.CountSelectedMediaItems(0)
   debug_log("selected_count=" .. tostring(selected_count))
   if selected_count == 0 then
@@ -160,15 +178,20 @@ local function create_markers(mode, base_name, add_video_tc)
     return
   end
 
-  debug_log("settings mode=" .. tostring(mode) .. " base=" .. tostring(base_name) .. " tc=" .. tostring(add_video_tc))
+  debug_log("settings mode=" .. tostring(mode) .. " base=" .. tostring(base_name) .. " tc=" .. tostring(add_video_tc) .. " lane=" .. tostring(lane_filter))
 
   local items = {}
   for i = 0, selected_count - 1 do
     local item = reaper.GetSelectedMediaItem(0, i)
-    if item then
+    if item and item_matches_lane(item, lane_filter) then
       local pos = reaper.GetMediaItemInfo_Value(item, "D_POSITION")
       table.insert(items, { item = item, pos = pos })
     end
+  end
+
+  if #items == 0 then
+    speak("Nessun item selezionato nella lane scelta.")
+    return
   end
 
   table.sort(items, function(a, b) return a.pos < b.pos end)
@@ -212,9 +235,9 @@ local function main()
     return
   end
 
-  local mode, base_name, add_video_tc = choose_marker_settings()
+  local mode, base_name, add_video_tc, lane_filter = choose_marker_settings()
   if mode == nil then return end
-  create_markers(mode, base_name, add_video_tc)
+  create_markers(mode, base_name, add_video_tc, lane_filter)
 end
 
 main()

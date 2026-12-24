@@ -1,6 +1,8 @@
 -- @description ZP Montaggio Parlato
--- @version 0.2.1
--- @author Paolo Balestri
+-- @version 0.2.2
+-- @changelog
+--   0.2.2: Autore uniformato: ZP Suite by Paolo Balestri. Funzionamento invariato.
+-- @author ZP Suite by Paolo Balestri
 -- @about
 --   Richiede ZP Studio Suite e ZP Speech installato dal 33 Benvenuto.
 --   ZP Speech deve avere un provider pronto (MacWhisper o OpenAI Whisper locale con modello).
@@ -103,6 +105,7 @@ local S = {
   layout = nil, layout_w = 0,
   stop_at = nil,
   last_down = false,
+  proj = reaper.EnumProjects(-1),            -- progetto a cui appartengono copione e analisi
 }
 
 ---------------------------------------------------------------------------
@@ -218,7 +221,15 @@ local function run_speech(wav, out_json)
   local d = jobs_dir()
   local done = d .. sep .. "done_" .. tostring(math.floor(now() * 1000))
   os.remove(done)
-  local cmd = q(speech_cli()) .. " request " .. q(wav) .. " --format json --language it --output " .. q(out_json .. ".part")
+  local lang = reaper.GetExtState("ZP_STUDIO_SUITE", "PanelSpeechLang")
+  if not lang or lang == "" then lang = "it" end
+  local model = reaper.GetExtState("ZP_STUDIO_SUITE", "PanelSpeechModel") or ""
+  local engine = reaper.GetExtState("ZP_STUDIO_SUITE", "PanelSpeechEngine") or ""
+  if engine ~= "macwhisper" and engine ~= "openai-whisper" then engine = "auto" end
+  local cmd = q(speech_cli()) .. " request " .. q(wav) .. " --format json --language " .. q(lang)
+  if engine ~= "auto" then cmd = cmd .. " --engine " .. q(engine) end
+  if model ~= "" then cmd = cmd .. " --model " .. q(model) end
+  cmd = cmd .. " --output " .. q(out_json .. ".part")
     .. " && /bin/mv " .. q(out_json .. ".part") .. " " .. q(out_json)
   os.execute("/usr/bin/nohup /bin/bash -c " .. q("{ " .. cmd .. " ; } >/dev/null 2>&1; echo $? > " .. q(done)) .. " </dev/null >/dev/null 2>&1 &")
   local t0 = now()
@@ -1032,7 +1043,27 @@ end
 ---------------------------------------------------------------------------
 -- giro
 ---------------------------------------------------------------------------
+-- Cambio di scheda progetto: copione, analisi e selezione sono del progetto di prima.
+-- Si azzerano e si rilegge il copione del progetto attivo; un'analisi in corso si ferma.
+local function follow_project()
+  local cur = reaper.EnumProjects(-1)
+  if not cur or cur == S.proj then return end
+  S.proj = cur
+  local stopped = S.busy ~= nil
+  S.busy = nil
+  S.blocks, S.layout, S.sel, S.word_sel, S.stop_at = nil, nil, nil, nil, nil
+  S.copione, S.copione_nome = nil, ""
+  load_saved_copione()
+  S.last_sel_sig = ""
+  try_autoload_cached()
+  if not S.blocks then
+    S.status = stopped and T("Progetto cambiato: analisi interrotta. Seleziona gli item e ANALIZZA di nuovo.")
+      or T("Progetto cambiato: copione e analisi letti dal progetto attivo.")
+  end
+end
+
 local function loop()
+  follow_project()
   if S.busy then
     local ok, err = coroutine.resume(S.busy)
     if not ok then S.status = T("Errore nell'analisi: ") .. tostring(err); S.busy = nil
@@ -1063,5 +1094,7 @@ end
 
 load_saved_copione()
 try_autoload_cached()
-gfx.init(TITLE, tonumber(get_ext("w", W0)) or W0, tonumber(get_ext("h", H0)) or H0)
+-- misura salvata = pixel veri: riaprire senza l'ingrandimento di apertura del modulo di zoom
+local init_fn = tonumber(get_ext("w", "")) and gfx.init_saved or gfx.init
+init_fn(TITLE, tonumber(get_ext("w", W0)) or W0, tonumber(get_ext("h", H0)) or H0)
 loop()

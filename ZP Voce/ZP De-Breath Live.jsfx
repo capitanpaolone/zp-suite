@@ -1,0 +1,638 @@
+// @description ZP De-Breath Live (Real-Time Vocal Breath & Pause Reducer)
+// @version 1.0.0
+// @author ZP Suite by Paolo Balestri
+// @license GPL-3.0-or-later
+// @about
+//   ### ZP De-Breath Live
+//   Riduttore di respiri e pause in tempo reale stile VST per voce parlata, doppiaggio, podcast e provini
+//   (da affiancare a 41_ZP_DeBreath.lua quando serve la pulizia chirurgica offline su Take Volume Envelope).
+//   Usa un lookahead reale da 15 ms (PDC dichiarato) per non tagliare mai gli attacchi delle parole,
+//   un detector a soglia di livello con aiuto spettrale (corpo vocale 120-750 Hz vs fruscio/respiro sopra 1,6 kHz:
+//   quando prevale il fruscio la soglia sale di 3,5 dB), AUTO VOCE (la soglia segue il livello della voce, cosi' lo stesso
+//   THRESHOLD vale su registrazioni piano o forti), tenuta della coda parola compensata sul lookahead, opzione GATE PAUSE per pulire anche le pause silenziose, ascolto DELTA (Solo Breath)
+//   per tarare la soglia in 3 secondi, grafico live forma d'onda + curva di riduzione e GUI stile Magic Voice LAB.
+//
+//   Real-time VST-style vocal breath and pause reducer for voiceover, dubbing and podcasting.
+//   Features 15 ms lookahead (PDC reported) for zero word-attack clipping, a level-threshold detector with spectral
+//   assist (vocal body vs breath hiss raises the threshold by 3.5 dB), AUTO VOICE (threshold follows the voice level, so one
+//   setting works on quiet or hot recordings), lookahead-compensated word-tail hold, optional pause gating, DELTA audition
+//   (listen to removed breaths only), live waveform + GR curve scope, and ZP Magic Voice LAB hardware UI.
+//
+//   Sviluppata su un'idea di Paolo Balestri · Lato Cardioide (latocardioide.it)
+// @changelog
+//   1.0.0: Prima release nella ZP Studio Suite 2.7.0 — lookahead 15 ms (PDC), detector a soglia con aiuto spettrale, AUTO VOCE (soglia relativa al livello della voce), coda parola compensata sul lookahead,
+//     Gate Pause opzionale, ascolto DELTA (Solo Breath), grafico live onda + curva GR e GUI hardware Magic Voice LAB.
+
+desc:ZP De-Breath Live (Real-Time Breath & Pause Reducer) · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
+tags: debreath breath gate vocal voiceover dubbing reducer dynamic zp paolo balestri
+options:gmem=ZPVoiceoverSharedBus
+
+slider1:red_db=-14<-36,0,0.5>-Breath Reduction (dB)
+slider2:thr_db=-30<-55,-12,0.5>-Threshold (dB)
+slider3:smooth_ms=85<20,200,5>-Fade / Release Smooth (ms)
+slider4:floor_db=-58<-75,-35,1>-Noise Floor (dB)
+slider5:gate_pauses=1<0,1,1{Off,On}>-Gate Silences / Pauses
+slider6:delta_on=0<0,1,1{Normal,Delta (Solo Breath)}>-Delta Listen (Removed Audio)
+slider7:bypass_on=0<0,1,1{Active,Bypass}>-Bypass
+slider8:gfx_view=0<0,1,1{GUI,JSFX}>-View Mode
+slider9:auto_on=1<0,1,1{Off,On}>-Auto Voice Level
+
+@init
+ext_noinit = 1;
+zp_sc = 1.0; zp_ox = 0.0; zp_vw = 640.0; zp_vh = 398.0; zp_gx = 0.0; zp_gy = 0.0; zp_mx = 0.0; zp_my = 0.0;
+function zp_rect(x, y, w, h) (
+  (x <= 0 && y <= 0 && w >= zp_vw && h >= zp_vh - 1) ? gfx_rect(0, 0, gfx_w, gfx_h) :
+  gfx_rect(floor(zp_ox + (x) * zp_sc + 0.5), floor((y) * zp_sc + 0.5), max(1, floor((w) * zp_sc + 0.5)), max(1, floor((h) * zp_sc + 0.5)));
+);
+function zp_circle(x, y, r, fill) (
+  gfx_circle(zp_ox + (x) * zp_sc, (y) * zp_sc, max(1, (r) * zp_sc), fill, 1);
+);
+function zp_line(x1, y1, x2, y2) (
+  gfx_line(zp_ox + (x1) * zp_sc, (y1) * zp_sc, zp_ox + (x2) * zp_sc, (y2) * zp_sc, 1);
+);
+function zp_arc(cx, cy, r, a1, a2) (
+  gfx_arc(zp_ox + (cx) * zp_sc, (cy) * zp_sc, max(1, (r) * zp_sc), a1, a2, 1);
+);
+function zp_setfont(idx, fname, sz) ( gfx_setfont(idx, fname, max(7, floor((sz) * zp_sc + 0.5))); );
+function zp_setfont(idx, fname, sz, flg) ( gfx_setfont(idx, fname, max(7, floor((sz) * zp_sc + 0.5)), flg); );
+function zp_drawstr(s) (
+  gfx_x = floor(zp_ox + zp_gx * zp_sc + 0.5);
+  gfx_y = floor(zp_gy * zp_sc + 0.5);
+  gfx_drawstr(s);
+  zp_gx = (gfx_x - zp_ox) / zp_sc;
+  zp_gy = gfx_y / zp_sc;
+);
+
+function clamp(v, lo, hi) ( v < lo ? lo : (v > hi ? hi : v); );
+function db2lin(d) ( d <= -96 ? 0.0 : exp(d * 0.11512925464970229); );
+function lin2db(x) ( 20 * log(max(x, 0.000000000001)) / log(10); );
+
+// Buffer circolare Lookahead 15 ms (8192 campioni per canale -> sicuro fino a 192 kHz)
+la_mask = 8191;
+la_buf_l = 4096;
+la_buf_r = 12288;
+la_w = 0;
+
+// Ring buffer grafico live (240 colonne: picco audio + attenuazione GR dB)
+sc_n = 240;
+sc_wav = 20480;
+sc_gr  = 20800;
+sc_w = 0;
+sc_cnt = 0;
+sc_pk_acc = 0;
+sc_gr_acc = 0;
+
+// Inizializza sc_wav a -60 dB cosi' a riposo il grafico parte pulito da fondo scala
+_si0 = 0; loop(sc_n, sc_wav[_si0] = -60; sc_gr[_si0] = 0; _si0 += 1;);
+
+// Filtri 1-pole per detector spettrale (corpo vocale 120-750 Hz vs fruscio/respiro >1.6 kHz)
+hp120 = 0; lp750 = 0; lp1600 = 0;
+body_env = 0.000000000001;
+hiss_env = 0.000000000001;
+broad_env = 0.000000000001;
+// Livello tipico della voce (AUTO). Parte dal livello nominale -18 dB, al quale THRESHOLD vale "come scritto":
+// finche' non ha ascoltato parlato il comportamento e' identico al manuale.
+AUTO_NOMINAL_DB = -18.0;
+speech_ref_db = AUTO_NOMINAL_DB;
+auto_learned = 0;
+last_auto_on = -1;
+lvl_db = -60.0;
+ui_thr_eff = -30.0;
+hold_cnt = 0;
+gain_sm = 1.0;
+ui_gr_db = 0.0;
+ui_state = 0; // 0=SPEECH, 1=BREATH, 2=PAUSE
+
+last_cap = 0; drag_id = 0; drag_y0 = 0; drag_v0 = 0; dbl_t = 0; dbl_id = 0;
+help_open = 0; hov_id = 0; ui_lang = 0;
+zp_hb_seen = 0; zp_hb_last = 0; zp_hb_t = -10; adv_warn_until = 0;
+
+function update_pdc() local(sr) (
+  sr = max(8000, srate);
+  la_smp = clamp(floor(0.015 * sr + 0.5), 1, la_mask - 2);
+  pdc_delay = la_smp;
+  pdc_bot_ch = 0; pdc_top_ch = 2;
+);
+
+function update_dsp() local(sr) (
+  sr = max(8000, srate);
+  c_hp120  = exp(-2 * $pi * 120.0 / sr);
+  c_lp750  = exp(-2 * $pi * 750.0 / sr);
+  c_lp1600 = exp(-2 * $pi * 1600.0 / sr);
+
+  c_det_fast = exp(-1 / (0.010 * sr));
+  c_det_rel  = exp(-1 / (0.045 * sr));
+
+  // Apertura rapidissima (6 ms, coadiuvata dal lookahead 15 ms = zero tagli attacco!)
+  c_open = exp(-1 / (0.006 * sr));
+  // Discesa morbida (smooth_ms: 20..200 ms) cosi' le code parola sfumano naturalmente nel fiato
+  c_close = exp(-1 / (clamp(smooth_ms, 20, 200) * 0.001 * sr));
+  // Hold breve coda parola dopo fine parlato (~35% di smooth_ms, min 22 ms), misurato sull'audio in USCITA:
+  // il detector lavora sull'ingresso, 15 ms prima dell'audio ritardato, quindi si aggiunge il lookahead
+  // (senza, la coda reale si riduceva a 7-15 ms e le finali deboli venivano attenuate troppo presto).
+  hold_max = la_smp + floor(max(0.022, clamp(smooth_ms, 20, 200) * 0.00035) * sr);
+
+  // AUTO: primi 3 s di parlato apprendimento rapido (0,3 s), poi il livello voce sale in ~0,5 s e scende in ~3 s.
+  c_ref_fast = exp(-1 / (0.3 * sr));
+  c_ref_up = exp(-1 / (0.5 * sr));
+  c_ref_dn = exp(-1 / (3.0 * sr));
+  auto_learn_n = floor(3.0 * sr);
+  sc_step = max(64, floor(sr / 60.0)); // ~4 secondi di storia sul grafico live
+  att_lin = db2lin(clamp(red_db, -36, 0));
+);
+
+update_pdc();
+update_dsp();
+last_srate = srate;
+dsp_sig_last = -1;
+
+@slider
+// AUTO appena acceso: riapprende in fretta il livello della voce.
+auto_on >= 0.5 && last_auto_on == 0 ? auto_learned = 0;
+last_auto_on = auto_on >= 0.5 ? 1 : 0;
+update_pdc();
+update_dsp();
+
+@block
+srate != last_srate ? (
+  update_pdc(); // lookahead e PDC in campioni seguono il nuovo sample rate
+  update_dsp();
+  last_srate = srate;
+);
+// Ricalcola solo se uno slider audio e' cambiato (prima a ogni blocco): update_dsp non ha stato nel tempo.
+_sig = 0; _si = 1;
+loop(7, _sig = _sig * 1.0001 + slider(_si) * (_si + 0.37); _si += 1;);
+_sig += auto_on * 9.91;
+_sig != dsp_sig_last ? ( update_dsp(); dsp_sig_last = _sig; );
+ui_gr_db = lin2db(max(gain_sm, 0.00001)); // lettura GR una volta per blocco
+
+@sample
+_inL = spl0; _inR = spl1;
+_mono = 0.5 * (_inL + _inR);
+
+// Scrivi nel buffer lookahead 15 ms
+la_buf_l[la_w] = _inL;
+la_buf_r[la_w] = _inR;
+_rd = (la_w - la_smp) & la_mask;
+_dlL = la_buf_l[_rd];
+_dlR = la_buf_r[_rd];
+la_w = (la_w + 1) & la_mask;
+
+// 1. Detector spettrale 2 bande sull'ingresso PRIMA del lookahead (vede il futuro di 15 ms!)
+hp120  = _mono + c_hp120  * (hp120  - _mono); _m_hp = _mono - hp120;
+lp750  = _m_hp + c_lp750  * (lp750  - _m_hp); _body = lp750;
+lp1600 = _m_hp + c_lp1600 * (lp1600 - _m_hp); _hiss = _m_hp - lp1600;
+
+_bp = _body * _body;
+_hp = _hiss * _hiss;
+_ap = _mono * _mono;
+
+body_env  = _bp > body_env  ? (_bp + c_det_fast * (body_env  - _bp)) : (_bp + c_det_rel * (body_env  - _bp));
+hiss_env  = _hp > hiss_env  ? (_hp + c_det_fast * (hiss_env  - _hp)) : (_hp + c_det_rel * (hiss_env  - _hp));
+broad_env = _ap > broad_env ? (_ap + c_det_fast * (broad_env - _ap)) : (_ap + c_det_rel * (broad_env - _ap));
+
+_broad_db = lin2db(sqrt(max(broad_env, 0.000000000001)));
+_body_rms = sqrt(max(body_env, 0.000000000001));
+_hiss_rms = sqrt(max(hiss_env, 0.000000000001));
+_hiss_rat = _hiss_rms / max(_body_rms, 0.00001);
+lvl_db = _broad_db; // livello attuale: lettura LVL e pallino ADESSO
+
+// 2. AUTO: insegue il livello tipico della voce e sposta la soglia insieme a lui, cosi' THRESHOLD vale
+//    come distanza dalla voce (-30 = 12 dB sotto una voce a -18) qualunque sia il livello di registrazione.
+//    Contano solo i momenti vicini alla voce (sopra voce-20 dB e 10 dB sopra il NOISE FLOOR): silenzi e
+//    code non spostano il riferimento; un respiro forte e' breve e lo sposta poco.
+//    Simulazione su voce reale (Mic87, 125 s): stesso THRESHOLD -30 a 0 / +10 / -10 dB di livello toglie
+//    0,18% / 0,18% / 0,37% dell'energia delle parole; in manuale a -10 dB ne toglieva il 53%.
+_spec_bonus = _hiss_rat > 0.45 ? 3.5 : 0.0;
+auto_on >= 0.5 && _broad_db > max(floor_db + 10, speech_ref_db - 20) + _spec_bonus ? (
+  auto_learned < auto_learn_n ? (
+    auto_learned += 1;
+    _c_ref = c_ref_fast;
+  ) : (
+    _c_ref = _broad_db > speech_ref_db ? c_ref_up : c_ref_dn;
+  );
+  speech_ref_db = _broad_db + _c_ref * (speech_ref_db - _broad_db);
+);
+ui_thr_eff = auto_on >= 0.5 ? clamp(thr_db + (speech_ref_db - AUTO_NOMINAL_DB), floor_db + 6, -12) : thr_db;
+
+// 3. Classificazione su soglia (manuale o AUTO) + piccolo bonus spettrale (+3.5 dB su fruscio)
+_eff_thr = ui_thr_eff + _spec_bonus;
+_is_speech = (_broad_db > _eff_thr) ? 1 : 0;
+
+_is_speech ? (
+  hold_cnt = hold_max;
+  tgt_g = 1.0;
+  ui_state = 0;
+) : (
+  hold_cnt > 0 ? (
+    hold_cnt -= 1;
+    tgt_g = 1.0;
+    ui_state = 0;
+  ) : (
+    _is_pause = (_broad_db <= floor_db) ? 1 : 0;
+    _is_pause ? (
+      tgt_g = gate_pauses >= 0.5 ? att_lin : 1.0;
+      ui_state = gate_pauses >= 0.5 ? 2 : 0;
+    ) : (
+      tgt_g = att_lin;
+      ui_state = 1;
+    );
+  );
+);
+
+bypass_on >= 0.5 ? (tgt_g = 1.0; ui_state = 0;);
+
+// 4. Smoothing guadagno asimmetrico (veloce in apertura, dolce in discesa)
+_c_g = tgt_g > gain_sm ? c_open : c_close;
+gain_sm = tgt_g + _c_g * (gain_sm - tgt_g);
+
+// 5. Uscita (Normale o DELTA = solo cio' che viene tolto!)
+_outL = _dlL * gain_sm;
+_outR = _dlR * gain_sm;
+delta_on >= 0.5 ? (
+  spl0 = _dlL - _outL;
+  spl1 = _dlR - _outR;
+) : (
+  spl0 = _outL;
+  spl1 = _outR;
+);
+
+// 6. Aggiorna scroller grafico live (livello in dB -60..0 + curva GR)
+_db_now = clamp(_broad_db, -60, 0);
+// GR: si tiene il guadagno minimo lineare e lo si converte in dB solo quando si scrive la colonna.
+sc_cnt == 0 ? (sc_pk_acc = _db_now; sc_gr_acc = gain_sm;) : (
+  _db_now > sc_pk_acc ? sc_pk_acc = _db_now;
+  gain_sm < sc_gr_acc ? sc_gr_acc = gain_sm;
+);
+sc_cnt += 1;
+sc_cnt >= sc_step ? (
+  sc_cnt = 0;
+  sc_wav[sc_w] = sc_pk_acc;
+  sc_gr[sc_w]  = clamp(lin2db(max(sc_gr_acc, 0.00001)), -36, 0);
+  sc_w = (sc_w + 1) % sc_n;
+);
+
+@gfx 640 398
+_is_jsfx = floor(gfx_view + 0.5) == 1 ? 1 : 0;
+gfx_ext_flags = _is_jsfx ? 0 : (1|2|4|8);
+slider_show(127 + 256, _is_jsfx); // 1..7 + AUTO (9); la vista (8) resta nascosta
+
+zp_dw = 640.0; zp_dh = 398.0;
+zp_sc = max(0.55, min(2.8, min(gfx_w / zp_dw, gfx_h / zp_dh)));
+zp_ox = max(0, (gfx_w - zp_dw * zp_sc) * 0.5);
+zp_vw = zp_dw; zp_vh = max(zp_dh, gfx_h / zp_sc);
+zp_mx = (mouse_x - zp_ox) / zp_sc; zp_my = mouse_y / zp_sc;
+ui_lang = (gmem[3901] == 1) ? 1 : 0;
+zp_hb = gmem[3900]; zp_hb_now = time_precise();
+!zp_hb_seen ? (zp_hb_last = zp_hb; zp_hb_seen = 1; zp_hb_t = -10;) : zp_hb != zp_hb_last ? (zp_hb_last = zp_hb; zp_hb_t = zp_hb_now;);
+zp_hb_ok = zp_hb > 0 && zp_hb_now - zp_hb_t < 3;
+btn_down = mouse_cap & 1;
+raw_click = btn_down && !(last_cap & 1);
+click = help_open ? 0 : raw_click;
+rclick = help_open ? 0 : ((mouse_cap & 2) && !(last_cap & 2));
+!btn_down ? drag_id = 0;
+last_cap = mouse_cap;
+_now_t = time_precise();
+hov_id = 0;
+
+function hit(x, y, w, h) ( zp_mx >= x && zp_mx <= x + w && zp_my >= y && zp_my <= y + h; );
+function hit_c(cx, cy, r) local(dx, dy) ( dx = zp_mx - cx; dy = zp_my - cy; (dx * dx + dy * dy) <= (r * r); );
+function check_dbl(cid) local(is_d) (
+  is_d = (dbl_id == cid && (_now_t - dbl_t) < 0.34) ? 1 : 0;
+  is_d ? (dbl_id = 0; dbl_t = 0;) : (dbl_id = cid; dbl_t = _now_t;);
+  is_d;
+);
+
+function db_border(x, y, w, h) (
+  zp_rect(x, y, w, 1); zp_rect(x, y + h - 1, w, 1);
+  zp_rect(x, y, 1, h); zp_rect(x + w - 1, y, 1, h);
+);
+
+function db_draw_c(x, y, w, str) local(tw, th) (
+  gfx_measurestr(str, tw, th); tw /= zp_sc;
+  zp_gx = x + max(2, floor((w - tw) * 0.5));
+  zp_gy = y; zp_drawstr(str);
+);
+
+function db_panel(x, y, w, h, title, ar, ag, ab) (
+  gfx_set(0.095, 0.11, 0.14, 1); zp_rect(x, y, w, h);
+  gfx_set(ar, ag, ab, 0.80); zp_rect(x, y, w, 2);
+  gfx_set(0.18, 0.21, 0.27, 1); db_border(x, y, w, h);
+  zp_setfont(1, "Arial", 9, 'b'); gfx_set(0.60, 0.68, 0.80, 1);
+  zp_gx = x + 10; zp_gy = y + 7; zp_drawstr(title);
+);
+
+function db_push(x, y, w, h, lbl, is_on, ar, ag, ab) local(hov, led_on) (
+  hov = !help_open && hit(x, y, w, h);
+  led_on = w >= 66 ? 1 : 0;
+  is_on ? (
+    gfx_set(ar * 0.28, ag * 0.28, ab * 0.30, 1); zp_rect(x, y, w, h);
+    gfx_set(ar, ag, ab, 0.60); zp_rect(x + 1, y + 1, w - 2, 1);
+    gfx_set(0.03, 0.04, 0.05, 0.85); zp_rect(x + 1, y + h - 2, w - 2, 1);
+    gfx_set(ar, ag, ab, 0.95); db_border(x, y, w, h);
+    led_on ? (
+      gfx_set(ar, ag, ab, 0.28); zp_circle(x + 10, y + h * 0.5, 5, 1);
+      gfx_set(ar, ag, ab, 1.0);  zp_circle(x + 10, y + h * 0.5, 2.7, 1);
+    );
+  ) : hov ? (
+    gfx_set(0.18, 0.21, 0.28, 1); zp_rect(x, y, w, h);
+    gfx_set(0.34, 0.40, 0.50, 0.65); zp_rect(x + 1, y + 1, w - 2, 1);
+    gfx_set(0.04, 0.05, 0.07, 0.85); zp_rect(x + 1, y + h - 2, w - 2, 1);
+    gfx_set(0.36, 0.42, 0.52, 1); db_border(x, y, w, h);
+    led_on ? (gfx_set(0.38, 0.44, 0.54, 1); zp_circle(x + 10, y + h * 0.5, 2.5, 1););
+  ) : (
+    gfx_set(0.125, 0.145, 0.185, 1); zp_rect(x, y, w, h);
+    gfx_set(0.24, 0.27, 0.34, 0.55); zp_rect(x + 1, y + 1, w - 2, 1);
+    gfx_set(0.04, 0.05, 0.07, 0.85); zp_rect(x + 1, y + h - 2, w - 2, 1);
+    gfx_set(0.22, 0.25, 0.32, 1); db_border(x, y, w, h);
+    led_on ? (gfx_set(0.28, 0.32, 0.39, 1); zp_circle(x + 10, y + h * 0.5, 2.3, 1););
+  );
+  zp_setfont(1, "Arial", 9, 'b');
+  is_on ? gfx_set(0.99, 0.99, 1.0, 1) : gfx_set(0.78, 0.84, 0.92, 1);
+  led_on ? db_draw_c(x + 13, y + floor((h - 10) * 0.5), w - 15, lbl) : db_draw_c(x, y + floor((h - 10) * 0.5), w, lbl);
+);
+
+function db_knob(cx, cy, r, norm, ar, ag, ab, lbl, val_str) local(a0, a1, ang, px, py) (
+  a0 = -2.3561945; a1 = 2.3561945;
+  gfx_set(0.18, 0.21, 0.28, 1); zp_arc(cx, cy, r + 5, a0, a1);
+  gfx_set(ar, ag, ab, 0.95); zp_arc(cx, cy, r + 5, a0, a0 + norm * (a1 - a0));
+  gfx_set(0.05, 0.06, 0.08, 1); zp_circle(cx, cy, r + 1.5, 1);
+  gfx_set(0.24, 0.27, 0.34, 1); zp_circle(cx, cy, r, 1);
+  gfx_set(0.13, 0.15, 0.19, 1); zp_circle(cx, cy, r - 2.5, 1);
+  ang = a0 + norm * (a1 - a0) - $pi * 0.5;
+  px = cx + cos(ang) * (r - 4); py = cy + sin(ang) * (r - 4);
+  gfx_set(ar, ag, ab, 1);
+  zp_line(cx + cos(ang) * 4, cy + sin(ang) * 4, px, py);
+  zp_circle(px, py, 2.2, 1);
+  zp_setfont(1, "Arial", 8.5, 'b'); gfx_set(0.62, 0.70, 0.80, 1);
+  db_draw_c(cx - 56, cy - r - 18, 112, lbl);
+  zp_setfont(1, "Arial", 10, 'b'); gfx_set(0.95, 0.97, 1.0, 1);
+  db_draw_c(cx - 56, cy + r + 10, 112, val_str);
+);
+
+// Chassis
+gfx_set(0.055, 0.065, 0.085, 1); zp_rect(0, 0, zp_vw, zp_vh);
+
+// Header
+gfx_set(0.085, 0.095, 0.12, 1); zp_rect(0, 0, zp_vw, 46);
+delta_on >= 0.5 ? gfx_set(0.96, 0.44, 0.18, 1) : gfx_set(0.24, 0.82, 0.64, 0.9);
+zp_rect(0, 0, zp_vw, 2);
+gfx_set(0.18, 0.21, 0.27, 1); zp_rect(0, 45, zp_vw, 1);
+
+zp_setfont(1, "Arial", 15, 'b'); gfx_set(0.94, 0.96, 0.99, 1);
+zp_gx = 14; zp_gy = 14; zp_drawstr("ZP DE-BREATH LIVE");
+
+gfx_set(0.14, 0.22, 0.20, 1); zp_rect(178, 15, 36, 16);
+gfx_set(0.26, 0.84, 0.64, 0.8); db_border(178, 15, 36, 16);
+zp_setfont(1, "Arial", 8.5, 'b'); gfx_set(0.62, 0.96, 0.84, 1);
+db_draw_c(178, 18, 36, "v1.0");
+
+// Tasti rapidi Header: GATE PAUSE | DELTA | BYPASS | ? | GUI/JSFX
+_hy = 13;
+db_push(228, _hy, 102, 21, gate_pauses >= 0.5 ? "GATE PAUSE" : "SOLO FIATI", gate_pauses >= 0.5, 0.24, 0.78, 0.72);
+click && hit(228, _hy, 102, 21) ? (gate_pauses = 1 - (gate_pauses >= 0.5 ? 1 : 0); sliderchange(slider5); update_dsp(););
+
+db_push(334, _hy, 96, 21, delta_on >= 0.5 ? "DELTA ON" : "DELTA", delta_on >= 0.5, 0.96, 0.46, 0.18);
+click && hit(334, _hy, 96, 21) ? (delta_on = 1 - (delta_on >= 0.5 ? 1 : 0); sliderchange(slider6););
+
+db_push(434, _hy, 82, 21, bypass_on >= 0.5 ? "BYPASS!" : "ATTIVO", 1, bypass_on >= 0.5 ? 0.96 : 0.26, bypass_on >= 0.5 ? 0.28 : 0.84, bypass_on >= 0.5 ? 0.26 : 0.56);
+click && hit(434, _hy, 82, 21) ? (bypass_on = 1 - (bypass_on >= 0.5 ? 1 : 0); sliderchange(slider7););
+
+_hqx = zp_vw - 114;
+db_push(_hqx, _hy, 24, 21, "?", help_open, 0.26, 0.72, 0.96);
+hit(_hqx, _hy, 24, 21) ? (hov_id = 10; raw_click ? (help_open = 1 - help_open; raw_click = 0; click = 0;););
+
+_vx = zp_vw - 86;
+db_push(_vx, _hy, 34, 21, "GUI", !_is_jsfx, 0.22, 0.56, 0.94);
+click && hit(_vx, _hy, 34, 21) ? (gfx_view = 0; sliderchange(slider8););
+db_push(_vx + 36, _hy, 36, 21, "JSFX", _is_jsfx, 0.22, 0.56, 0.94);
+click && hit(_vx + 36, _hy, 36, 21) ? (gfx_view = 1; sliderchange(slider8););
+
+// ── PANNELLO CONTROLLI (4 manopole hardware + preset, y=56..216) ─
+db_panel(14, 56, zp_vw - 28, 160, ui_lang == 0 ? "CONTROLLI (15 ms LOOKAHEAD)" : "CONTROLS (15 ms LOOKAHEAD)", 0.24, 0.82, 0.64);
+
+// Preset rapidi + pulsante ADVANCED (LUA) in alto a destra nel pannello
+db_push(240, 62, 82, 19, "NATURALE", abs(red_db + 8) < 0.6, 0.26, 0.80, 0.56);
+click && hit(240, 62, 82, 19) ? (red_db = -8; smooth_ms = 110; thr_db = -32; sliderchange(-1); update_dsp(););
+
+db_push(326, 62, 78, 19, "SPOT -14", abs(red_db + 14) < 0.6, 0.94, 0.58, 0.18);
+click && hit(326, 62, 78, 19) ? (red_db = -14; smooth_ms = 85; thr_db = -28; sliderchange(-1); update_dsp(););
+
+db_push(408, 62, 88, 19, "PULIZIA -24", abs(red_db + 24) < 0.6, 0.94, 0.32, 0.28);
+click && hit(408, 62, 88, 19) ? (red_db = -24; smooth_ms = 75; thr_db = -26; sliderchange(-1); update_dsp(););
+
+db_push(500, 62, 116, 19, "ADVANCED (LUA)", 0, 0.62, 0.48, 0.96);
+click && hit(500, 62, 116, 19) ? (
+  // Disabilita subito il Live JSFX per evitare doppio de-breath e passa i parametri al Lua
+  bypass_on = 1;
+  sliderchange(slider7);
+  gmem[3690] = 905369;
+  gmem[3691] = red_db;
+  // Soglia in uso (con AUTO VOCE e' quella che segue la voce), cosi' l'offline parte da cio' che si stava ascoltando.
+  gmem[3692] = clamp(floor(((ui_thr_eff + 55.0) / 43.0) * 100.0 + 0.5), 15, 95);
+  gmem[3693] = smooth_ms;
+  gmem[3694] = gate_pauses >= 0.5 ? 1 : 0;
+  zp_hb_ok ? (
+    gmem[3902] = 101;
+    gmem[3903] += 1;
+    adv_warn_until = 0;
+  ) : (
+    adv_warn_until = time_precise() + 5.0;
+  );
+);
+
+// 4 Manopole allineate
+sprintf(#_rd_s, "%.1f dB", red_db);
+db_knob(98, 148, 28, (-red_db) / 36.0, 0.96, 0.52, 0.20, "REDUCTION", #_rd_s);
+click && hit_c(98, 148, 38) ? (
+  check_dbl(1) ? (red_db = -14; sliderchange(slider1); update_dsp();) : (drag_id = 1; drag_y0 = zp_my; drag_v0 = red_db;);
+);
+rclick && hit_c(98, 148, 38) ? (red_db = -14; sliderchange(slider1); update_dsp(););
+drag_id == 1 && btn_down ? (
+  _s = (mouse_cap & 8) ? 0.05 : 0.22;
+  red_db = clamp(floor((drag_v0 - (drag_y0 - zp_my) * _s) * 2 + 0.5) * 0.5, -36, 0);
+  sliderchange(slider1); update_dsp();
+);
+
+sprintf(#_sn_s, "%.1f dB", thr_db);
+db_knob(246, 148, 28, (thr_db + 55.0) / 43.0, 0.24, 0.78, 0.98, "THRESHOLD", #_sn_s);
+click && hit_c(246, 148, 38) ? (
+  check_dbl(2) ? (thr_db = -30; sliderchange(slider2); update_dsp();) : (drag_id = 2; drag_y0 = zp_my; drag_v0 = thr_db;);
+);
+rclick && hit_c(246, 148, 38) ? (thr_db = -30; sliderchange(slider2); update_dsp(););
+drag_id == 2 && btn_down ? (
+  _s = (mouse_cap & 8) ? 0.05 : 0.25;
+  thr_db = clamp(floor((drag_v0 + (drag_y0 - zp_my) * _s) * 2 + 0.5) * 0.5, -55, -12);
+  sliderchange(slider2); update_dsp();
+);
+
+// AUTO VOCE sotto THRESHOLD: la soglia segue il livello tipico della voce (THRESHOLD resta il minimo)
+db_push(206, 200, 80, 14, "AUTO VOCE", auto_on >= 0.5, 0.24, 0.78, 0.98);
+click && hit(206, 200, 80, 14) ? (
+  auto_on = 1 - (auto_on >= 0.5 ? 1 : 0);
+  // @slider non gira per i cambi fatti dalla GUI: il riapprendimento rapido si arma anche qui.
+  auto_on >= 0.5 ? auto_learned = 0;
+  last_auto_on = auto_on;
+  sliderchange(slider9);
+);
+
+sprintf(#_sm_s, "%.0f ms", smooth_ms);
+db_knob(394, 148, 28, (smooth_ms - 20.0) / 180.0, 0.26, 0.86, 0.58, "FADE SMOOTH", #_sm_s);
+click && hit_c(394, 148, 38) ? (
+  check_dbl(3) ? (smooth_ms = 85; sliderchange(slider3); update_dsp();) : (drag_id = 3; drag_y0 = zp_my; drag_v0 = smooth_ms;);
+);
+rclick && hit_c(394, 148, 38) ? (smooth_ms = 85; sliderchange(slider3); update_dsp(););
+drag_id == 3 && btn_down ? (
+  _s = (mouse_cap & 8) ? 0.25 : 1.0;
+  smooth_ms = clamp(floor((drag_v0 + (drag_y0 - zp_my) * _s) / 5 + 0.5) * 5, 20, 200);
+  sliderchange(slider3); update_dsp();
+);
+
+sprintf(#_fl_s, "%.0f dB", floor_db);
+db_knob(542, 148, 28, (floor_db + 75.0) / 40.0, 0.68, 0.54, 0.96, "NOISE FLOOR", #_fl_s);
+click && hit_c(542, 148, 38) ? (
+  check_dbl(4) ? (floor_db = -58; sliderchange(slider4); update_dsp();) : (drag_id = 4; drag_y0 = zp_my; drag_v0 = floor_db;);
+);
+rclick && hit_c(542, 148, 38) ? (floor_db = -58; sliderchange(slider4); update_dsp(););
+drag_id == 4 && btn_down ? (
+  _s = (mouse_cap & 8) ? 0.05 : 0.25;
+  floor_db = clamp(floor(drag_v0 + (drag_y0 - zp_my) * _s + 0.5), -75, -35);
+  sliderchange(slider4); update_dsp();
+);
+
+// ── SCROLLER LIVE: FORMA D'ONDA + CURVA ATTENUAZIONE GR (y=224..370) ─
+db_panel(14, 224, zp_vw - 28, 146, ui_lang == 0 ? "MONITOR LIVE (ONDA VOCALE + CURVA RIDUZIONE RESPIRI)" : "LIVE MONITOR (VOCAL WAVEFORM + BREATH GR CURVE)", 0.96, 0.58, 0.20);
+
+// Stato live + lettura GR in alto a destra nel pannello monitor
+zp_setfont(1, "Arial", 9.5, 'b');
+bypass_on >= 0.5 ? (
+  gfx_set(0.98, 0.36, 0.30, 1);
+  strcpy(#_st_s, "IN BYPASS (clicca BYPASS in alto per riattivare)");
+) : (
+  ui_state == 1 ? gfx_set(0.98, 0.62, 0.22, 1) : ui_state == 2 ? gfx_set(0.46, 0.74, 0.98, 1) : gfx_set(0.32, 0.92, 0.58, 1);
+  sprintf(#_st_s, "%s  ·  GR: %.1f dB  ·  LVL: %.1f dB",
+    ui_state == 1 ? "RESPIRO" : ui_state == 2 ? "PAUSA" : "VOCE", ui_gr_db, lvl_db);
+);
+zp_gx = 310; zp_gy = 231; zp_drawstr(#_st_s);
+
+// Area grafico (x=24..616, y=250..358, w=592, h=108)
+_gx0 = 24; _gy0 = 250; _gw = 592; _gh = 108;
+gfx_set(0.045, 0.055, 0.075, 1); zp_rect(_gx0, _gy0, _gw, _gh);
+gfx_set(0.20, 0.24, 0.32, 1); db_border(_gx0, _gy0, _gw, _gh);
+
+// Linee guida orizzontali 0 dB, -12 dB, -24 dB
+gfx_set(0.16, 0.20, 0.26, 0.75);
+zp_rect(_gx0 + 1, _gy0 + _gh * 0.333, _gw - 2, 1);
+zp_rect(_gx0 + 1, _gy0 + _gh * 0.666, _gw - 2, 1);
+
+// Disegna 240 colonne di storia livello (in dB -60..0!) + curva arancio GR + linea THRESHOLD
+_col_w = _gw / sc_n;
+_i = 0; _prev_gry = _gy0 + 2;
+loop(sc_n,
+  _idx = (sc_w + _i) % sc_n;
+  _cx = _gx0 + _i * _col_w;
+  _dbv = sc_wav[_idx];
+  _db_norm = clamp((_dbv + 60.0) / 60.0, 0, 1);
+  _wh = _db_norm * (_gh - 6);
+  _wh > 1 ? (
+    _dbv > ui_thr_eff ? gfx_set(0.24, 0.58, 0.80, 0.65) : gfx_set(0.30, 0.40, 0.52, 0.55);
+    zp_rect(_cx, _gy0 + _gh - _wh - 2, max(1.2, _col_w), _wh);
+  );
+  _grv = clamp(-sc_gr[_idx] / 36.0, 0, 1);
+  _gry = _gy0 + 2 + _grv * (_gh - 6);
+  _grv > 0.02 ? (
+    gfx_set(0.96, 0.52, 0.18, 0.24);
+    zp_rect(_cx, _gy0 + 2, max(1.2, _col_w), _gry - (_gy0 + 2));
+  );
+  gfx_set(0.98, 0.64, 0.22, 0.95);
+  _i > 0 ? zp_line(_cx - _col_w, _prev_gry, _cx, _gry);
+  _prev_gry = _gry;
+  _i += 1;
+);
+
+// Linea orizzontale THRESHOLD luminosa (mostra ESATTAMENTE dove separi voce e respiri!)
+// Con AUTO: linea piena = soglia in uso (segue la voce), linea tenue = THRESHOLD come scritto sulla manopola.
+_auto_up = auto_on >= 0.5 && abs(ui_thr_eff - thr_db) > 0.05;
+_auto_up ? (
+  _thm_y = _gy0 + _gh - 2 - clamp((thr_db + 60.0) / 60.0, 0, 1) * (_gh - 6);
+  gfx_set(0.24, 0.88, 0.98, 0.30); zp_rect(_gx0 + 1, _thm_y, _gw - 2, 1);
+);
+_thr_y = _gy0 + _gh - 2 - clamp((ui_thr_eff + 60.0) / 60.0, 0, 1) * (_gh - 6);
+gfx_set(0.24, 0.88, 0.98, 0.90);
+zp_rect(_gx0 + 1, _thr_y, _gw - 2, 1.5);
+zp_setfont(1, "Arial", 8, 'b'); gfx_set(0.36, 0.92, 1.0, 1);
+_auto_up ? sprintf(#_th_l, "AUTO %.1f dB  (voce %.1f dB)", ui_thr_eff, speech_ref_db) : sprintf(#_th_l, "THR %.1f dB", thr_db);
+zp_gx = _gx0 + 6; zp_gy = max(_gy0 + 3, _thr_y - 11); zp_drawstr(#_th_l);
+
+// Indicatore "ADESSO / NOW" sul bordo destro (dove passa l'audio che stai sentendo in questo istante!)
+_now_x = _gx0 + _gw - 3;
+ui_state == 1 ? gfx_set(0.98, 0.60, 0.20, 0.95) : ui_state == 2 ? gfx_set(0.42, 0.72, 0.98, 0.95) : gfx_set(0.30, 0.94, 0.58, 0.95);
+zp_rect(_now_x, _gy0 + 1, 2, _gh - 2);
+_now_lvl_y = _gy0 + _gh - 2 - clamp((lvl_db + 60.0) / 60.0, 0, 1) * (_gh - 6);
+zp_circle(_now_x, _now_lvl_y, 3.5, 1);
+zp_setfont(1, "Arial", 7.5, 'b');
+zp_gx = _gx0 + _gw - 42; zp_gy = _gy0 + 4; zp_drawstr("ADESSO");
+
+// Clic sulla scritta rossa IN BYPASS riattiva subito il plugin
+bypass_on >= 0.5 && click && hit(300, 224, 320, 24) ? (bypass_on = 0; sliderchange(slider7););
+
+// Footer dinamico
+!help_open ? (
+  hit_c(98, 148, 38) ? hov_id = 1 :
+  hit_c(246, 148, 38) ? hov_id = 2 :
+  hit_c(394, 148, 38) ? hov_id = 3 :
+  hit_c(542, 148, 38) ? hov_id = 4 :
+  hit(228, _hy, 102, 21) ? hov_id = 5 :
+  hit(334, _hy, 96, 21) ? hov_id = 6 :
+  hit(500, 62, 116, 19) ? hov_id = 7 :
+  hit(206, 200, 80, 14) ? hov_id = 8;
+);
+zp_setfont(1, "Arial", 8.5, hov_id > 0 ? 'b' : 0);
+time_precise() < adv_warn_until ? gfx_set(0.98, 0.78, 0.30, 1) : hov_id > 0 ? gfx_set(0.76, 0.88, 0.98, 1) : gfx_set(0.50, 0.58, 0.68, 1);
+zp_gx = 16; zp_gy = 378;
+time_precise() < adv_warn_until ? zp_drawstr("Live messo in BYPASS: avvia 41_ZP_DeBreath.lua (o accendi Cue Navigator per l'apertura automatica).") :
+hov_id == 1 ? zp_drawstr("REDUCTION: quanti dB attenuare i respiri e le pause (-8 naturale, -14 spot, -24 pulizia spinta). Doppio clic = -14 dB.") :
+hov_id == 2 ? zp_drawstr("THRESHOLD: piu' alta (verso -12) = prende anche i respiri forti vicini al parlato. Con AUTO VOCE vale come distanza dalla voce. Tarala con DELTA.") :
+hov_id == 3 ? zp_drawstr("FADE SMOOTH: morbidezza della discesa dopo la fine della parola (apertura sempre veloce + 15 ms lookahead).") :
+hov_id == 4 ? zp_drawstr("NOISE FLOOR: soglia del rumore di fondo della tua cabina (sotto questa soglia e' considerato PAUSA).") :
+hov_id == 5 ? zp_drawstr("GATE PAUSE: se attivo abbassa dolcemente anche le pause silenziose insieme ai respiri (evita il pumping).") :
+hov_id == 6 ? zp_drawstr("DELTA: fa ascoltare SOLO i respiri/rumori che il plugin sta togliendo (perfetto per verificare di non toccare parole!).") :
+hov_id == 8 ? zp_drawstr(auto_on >= 0.5 ? "AUTO VOCE: THRESHOLD segue il livello della voce (vale per una voce a -18 dB): lo stesso valore va bene piano o forte." : "AUTO VOCE spento: THRESHOLD e' un livello fisso in dB, da ritarare se cambia il livello di registrazione.") :
+hov_id == 7 ? zp_drawstr("ADVANCED (LUA): mette in BYPASS questo JSFX, passa i parametri a 41_ZP_DeBreath.lua e apre la pulizia offline su Take Envelope.") :
+zp_drawstr("15 ms Lookahead (PDC) · Premi DELTA per sentire solo cio' che togli · ADVANCED (LUA) passa alla Take Envelope offline");
+
+// Overlay Guida Rapida (?)
+help_open ? (
+  gfx_set(0.03, 0.04, 0.06, 0.93); zp_rect(14, 52, zp_vw - 28, zp_vh - 64);
+  gfx_set(0.24, 0.82, 0.64, 0.95); db_border(14, 52, zp_vw - 28, zp_vh - 64);
+  gfx_set(0.24, 0.82, 0.64, 0.95); zp_rect(14, 52, zp_vw - 28, 3);
+
+  zp_setfont(1, "Arial", 13.5, 'b'); gfx_set(0.95, 0.98, 1.0, 1);
+  zp_gx = 28; zp_gy = 66; zp_drawstr("ZP DE-BREATH LIVE — GUIDA RAPIDA");
+  db_push(zp_vw - 96, 63, 68, 22, "CHIUDI", 1, 0.94, 0.34, 0.28);
+
+  zp_setfont(1, "Arial", 10, 'b'); gfx_set(0.32, 0.92, 0.64, 1);
+  zp_gx = 28; zp_gy = 98; zp_drawstr("1. TARATURA IN 3 SECONDI CON DELTA");
+  zp_setfont(1, "Arial", 9.2); gfx_set(0.84, 0.89, 0.95, 1);
+  zp_gx = 28; zp_gy = 114; zp_drawstr("· Metti il plugin PRIMA dei compressori sulla traccia voce. Premi DELTA e manda in play.");
+  zp_gx = 28; zp_gy = 128; zp_drawstr("· Alza THRESHOLD finche' in DELTA senti chiaramente i respiri ma NON senti mai parole o consonanti iniziali.");
+  zp_gx = 28; zp_gy = 142; zp_drawstr("· Spegni DELTA e scegli la riduzione con REDUCTION (o i preset NATURALE / SPOT -14 / PULIZIA -24).");
+
+  zp_setfont(1, "Arial", 10, 'b'); gfx_set(0.98, 0.64, 0.26, 1);
+  zp_gx = 28; zp_gy = 168; zp_drawstr("2. QUANDO USARE QUESTO JSFX vs 41_ZP_DeBreath.lua");
+  zp_setfont(1, "Arial", 9.2); gfx_set(0.84, 0.89, 0.95, 1);
+  zp_gx = 28; zp_gy = 184; zp_drawstr("· ZP De-Breath Live (JSFX): istantaneo in insert per provini, podcast, sessioni rapide o monitoraggio.");
+  zp_gx = 28; zp_gy = 198; zp_drawstr("· 41_ZP_DeBreath.lua: offline su Take Volume Envelope (guidato da Whisper, ritoccabile a mano punto per punto).");
+
+  zp_setfont(1, "Arial", 10, 'b'); gfx_set(0.36, 0.86, 1.0, 1);
+  zp_gx = 28; zp_gy = 224; zp_drawstr("3. AUTO VOCE");
+  zp_setfont(1, "Arial", 9.2); gfx_set(0.84, 0.89, 0.95, 1);
+  zp_gx = 28; zp_gy = 240; zp_drawstr("· La soglia segue il livello della voce: THRESHOLD diventa la distanza dalla voce (-30 = 12 dB sotto).");
+  zp_gx = 28; zp_gy = 254; zp_drawstr("· Lo stesso valore funziona su registrazioni piano o forti. Nel grafico la linea piena e' la soglia in uso.");
+  zp_gx = 28; zp_gy = 268; zp_drawstr("· Impara la voce nei primi secondi di parlato. Spento: THRESHOLD torna un livello fisso in dB.");
+
+  zp_setfont(1, "Arial", 9, 'b'); gfx_set(0.56, 0.68, 0.80, 1);
+  db_draw_c(14, zp_vh - 34, zp_vw - 28, "Clicca ovunque o premi ? per tornare al pannello");
+  raw_click && hit(14, 52, zp_vw - 28, zp_vh - 64) ? (help_open = 0;);
+);

@@ -4,6 +4,15 @@ A free, open-source toolkit for voiceover, dubbing, podcasts, e-learning and bro
 
 **Prefer Italian?** See [README in Italian](README.it.md). The Suite itself is available in Italian and English.
 
+## 2.7.0 · changes since 2.6.9
+
+- Open **[46 ZP Glue Across Lanes](ZP%20Studio%20Suite/help/en/index.html#tool-46)** from **ZP Tools** on toolbar 32. Select items and an optional time range. The mix stays on the same track. With multiple tracks, confirm the destination first.
+- **[45 XML Sidecar](ZP%20Studio%20Suite/help/en/index.html#tool-45)** in **ZP Tools** exports one XML delivery file per project or region. Reusable profiles stay on your computer.
+- **[47 ZP Space Items](ZP%20Studio%20Suite/help/en/index.html#tool-47)** in **ZP Tools** inserts a uniform gap in seconds between selected items (default 10 s), keeping full groups together across tracks.
+- The [toolbar](ZP%20Studio%20Suite/help/en/toolbar.html) starts with project tools and teleprompters. Its 18 buttons include **41 De-Breath**; **Actor / Notes**, **Video Window**, **Background Tab Video**, and **42 Monitor Tally** open from **43 ZP Tools**. De-Breath and Tally are separate packages.
+- Teleprompters support manual scrolling and editable search fields. **20 Import Folders** remembers multiple folders per project. **30 SRT** asks for confirmation. **37 Consolidate** locates other files moved under the same folder.
+- **44 Load Reference** analyzes a file for BrownSlope Prism. New effects include De-Breath Live, M-S Phase Matrix, Phase & Time Align and Reverb TSAR. Voice chains, the VoiceOver and Mix-Spot templates and monitoring options have also changed. [Full changes and component versions](CHANGELOG.md).
+
 ## Choose your language
 
 After installing or updating, open **33 Welcome** from REAPER's Action List. Under **Suite language**, choose **English** or **Italiano**. This preference is saved and is independent of REAPER's own language. The `?` help buttons open the guide in the selected Suite language.
@@ -18,6 +27,8 @@ After installing or updating, open **33 Welcome** from REAPER's Action List. Und
 3. Choose **Extensions → ReaPack → Browse packages**, search for **ZP**, and install **ZP Studio Suite** and any ZP effects you need.
 4. Synchronize packages to receive updates.
 
+> **Upgrading from 2.6.9:** 2.7.0 adds **10 new separate packages** (including `41 ZP De-Breath`, `42 ZP Monitor Tally`, `ZP De-Breath Live`, `ZP M-S Phase Matrix`, `ZP Phase & Time Align`, and the new `ZP Reverb` category with `ZP Reverb TSAR`). ReaPack's `Synchronize packages` does not install newly added packages automatically: enable **Install new packages when synchronizing** in repository settings (or select them in **Browse packages** searching `ZP`), then re-run **`32 Installa Toolbar ZP`** (18 buttons, automatic menu backup; custom FX chains and presets are preserved) and update **ZP Speech** from **`33 Welcome`**.
+
 The Suite works in a clean REAPER install. SWS, js_ReaScriptAPI and OSARA are optional; they add features where available.
 
 ## What is included
@@ -26,6 +37,7 @@ The Suite works in a clean REAPER install. SWS, js_ReaScriptAPI and OSARA are op
 - **ZP Voce** — voice chains, dialogue tools and voice/music processing.
 - **ZP Master** — mastering and reference-tone tools.
 - **ZP Misura** — loudness meters, oscilloscope, passive signal probes and ZP BrownSlope Prism, a passive brown-slope analyzer.
+- **ZP Reverb** — ZP Reverb TSAR, an algorithmic reverb inspired by the Softube TSAR-1R (not affiliated with Softube), and the action that replaces Softube TSAR-1R instances in a project (from 2.7.0).
 
 Version 2.6.6 adds automatic copying and Sync now in Render & Copy on Windows (requires js_ReaScriptAPI) and Linux (requires find and stat). Version 2.6.5 updates the Solo Recorder guide to explain how ZP Remote packages relate to Dubbertools. Version 2.6.4 added Render & Copy, a Dubbertools link in SOLO Web, and the ZP Remote REAPER tool for creating packages and importing deliveries. ZP Remote export requires Python 3 and ffmpeg.
 

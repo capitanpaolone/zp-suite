@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- ZP Collega marker: importa i cue SRT come take marker negli item selezionati.
 -- Parte interna della strada 29 ZP Trascrizione (tappa 2, Abbina da...); si puo' ancora
@@ -61,6 +62,47 @@ local function sidecar(path)
   return (path:gsub("%.[^./\\]+$", "")) .. ".srt"
 end
 
+local function sidecar_json(path)
+  return (path:gsub("%.[^./\\]+$", "")) .. ".zpwords.json"
+end
+
+local function get_source_filter()
+  if not (reaper and reaper.GetExtState) then return "auto" end
+  local v = reaper.GetExtState("ZP_STUDIO_SUITE", "gobbo_source_filter")
+  if v == "srt_only" or v == "json_only" then return v end
+  return "auto"
+end
+
+local function pick_sidecar(source_path, filter, exists_fn)
+  exists_fn = exists_fn or exists
+  filter = (filter == "srt_only" or filter == "json_only") and filter or "auto"
+  local srt_p = sidecar(source_path)
+  local json_p = sidecar_json(source_path)
+  if filter == "srt_only" then
+    return exists_fn(srt_p) and srt_p or nil
+  elseif filter == "json_only" then
+    return exists_fn(json_p) and json_p or nil
+  else
+    if exists_fn(srt_p) then return srt_p end
+    if exists_fn(json_p) then return json_p end
+    return nil
+  end
+end
+
+local function parse_cues_file(path, data)
+  if type(path) == "string" and path:lower():match("%.json$") then
+    local src = debug.getinfo(1, "S").source:gsub("^@", "")
+    local dir = src:match("^(.*[/\\])") or ""
+    local ok_m, mont = pcall(dofile, dir .. "ZP_Montaggio.lua")
+    if ok_m and mont and mont.json_decode and mont.cues_from_transcript then
+      local ok_j, doc = pcall(mont.json_decode, data)
+      if ok_j and doc then return mont.cues_from_transcript(doc) end
+    end
+    return {}
+  end
+  return parse_srt(data)
+end
+
 local function show(message, title)
   reaper.ShowMessageBox(message, title or "ZP Collega marker", 0)
 end
@@ -120,12 +162,14 @@ local function main()
     else
       local file_name = source_path:match("[^/\\]+$") or source_path
       -- _G.ZP_COLLEGA_SRT_PATH (dalla strada, "SRT esterno o tradotto"): stesso SRT per tutti
-      -- gli item selezionati, anche se accanto al file c'e' gia' l'SRT di whisper.
-      local path = _G.ZP_COLLEGA_SRT_PATH or sidecar(source_path)
+      -- gli item selezionati, anche se accanto al file c'e' gia' l'SRT o il .zpwords.json.
+      local filter = get_source_filter()
+      local picked = _G.ZP_COLLEGA_SRT_PATH or pick_sidecar(source_path, filter, exists)
+      local path = picked or (filter == "json_only" and sidecar_json(source_path) or sidecar(source_path))
       local existing = reaper.GetNumTakeMarkers(take)
-      local action = decide(existing, srt_cache[path] ~= nil or exists(path), _G.ZP_COLLEGA_SKIP_EXISTING, quiet)
+      local action = decide(existing, _G.ZP_COLLEGA_SRT_PATH ~= nil and (srt_cache[path] ~= nil or exists(path)) or (picked ~= nil), _G.ZP_COLLEGA_SKIP_EXISTING, quiet)
       if action == "ask_file" then
-        local ok, chosen = reaper.GetUserFileNameForRead(path, "Scegli l'SRT per " .. file_name, "srt")
+        local ok, chosen = reaper.GetUserFileNameForRead(path, "Scegli SRT o .zpwords.json per " .. file_name, "")
         if not ok then return end
         path = chosen
         action = existing > 0 and "ask_replace" or "link"
@@ -133,10 +177,10 @@ local function main()
       local cached = srt_cache[path]
       if not cached and (action == "link" or action == "ask_replace") then
         local data = read_file(path)
-        local cues = data and parse_srt(data) or {}
+        local cues = data and parse_cues_file(path, data) or {}
         if #cues == 0 then
           if not quiet then
-            show("Non trovo cue SRT validi nel file:\n" .. path .. "\n\nNessuna modifica è stata applicata.")
+            show("Non trovo cue validi nel file:\n" .. path .. "\n\nNessuna modifica è stata applicata.")
             return
           end
           invalid[#invalid + 1] = file_name
@@ -210,6 +254,8 @@ local function main()
       end
       cue_count = cue_count + 1
     end
+    local src_kind = (type(plan.path) == "string" and plan.path:lower():match("%.json$")) and "json" or "srt"
+    reaper.GetSetMediaItemTakeInfo_String(plan.take, "P_EXT:ZP_SOURCE_KIND", src_kind, true)
     applied = applied + 1
   end
   reaper.PreventUIRefresh(-1)
@@ -222,5 +268,5 @@ local function main()
 end
 
 -- Espone il parser per prove Lua fuori da REAPER.
-if not reaper then return { parse_time = parse_time, parse_srt = parse_srt, sidecar = sidecar, decide = decide, name_list = name_list } end
+if not reaper then return { parse_time = parse_time, parse_srt = parse_srt, sidecar = sidecar, sidecar_json = sidecar_json, pick_sidecar = pick_sidecar, decide = decide, name_list = name_list } end
 return main()

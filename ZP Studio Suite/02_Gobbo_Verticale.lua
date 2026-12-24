@@ -124,12 +124,122 @@ local last_proj_state = -1
 local last_track_guid = ""
 local selected_text_track_guid = ""
 local WINDOW_TITLE = ("ZP Studio Suite " .. ZP_UI.suite_version() .. " - ") .. T("Gobbo")
-local READ_ALL = "ALL"   -- flusso virtuale "Tutti" (Leggi tutto): tutte le tracce testo insieme
+local READ_ALL = "ALL"     -- flusso virtuale "Tutti" (Leggi tutto): tutte le tracce testo insieme
+local READ_MULTI = "MULTI" -- selezione personalizzata di piu' flussi (spunte nel menu flussi)
+local multi_flow_guids = {}
+local pending_items_update_at = nil
+local wrap_layout_cache = { key = "", entries = {}, orig = {} }
+
+local function SaveMultiFlowGuids()
+    local list = {}
+    for g, on in pairs(multi_flow_guids) do
+        if on and g ~= "" then list[#list + 1] = g end
+    end
+    table.sort(list)
+    reaper.SetProjExtState(0, "ZP_GOBBO_FLOW", "multi_guids", table.concat(list, "\t"))
+    reaper.SetProjExtState(0, "ZP_GOBBO_FLOW", "mode", selected_text_track_guid == READ_MULTI and READ_MULTI or "")
+end
+
+local function LoadMultiFlowGuids()
+    multi_flow_guids = {}
+    local ok, raw = reaper.GetProjExtState(0, "ZP_GOBBO_FLOW", "multi_guids")
+    if ok == 1 and raw and raw ~= "" then
+        for g in raw:gmatch("[^\t]+") do
+            if g ~= "" then multi_flow_guids[g] = true end
+        end
+    end
+    local okm, mode = reaper.GetProjExtState(0, "ZP_GOBBO_FLOW", "mode")
+    if okm == 1 and mode == READ_MULTI and next(multi_flow_guids) ~= nil then
+        selected_text_track_guid = READ_MULTI
+    end
+end
+
+local function MultiFlowEntries(tracks)
+    local out = {}
+    for _, entry in ipairs(tracks or CollectTextFlowTracks()) do
+        if multi_flow_guids[entry.guid] then out[#out + 1] = entry end
+    end
+    return out
+end
 local current_text_track = nil
 local last_win_w = 0
 
 local document_total_h = 0
 local document_scroll_y = 0
+local manual_scroll_target_y = nil
+local manual_hold_active = false
+local manual_hold_play_pos = nil
+local scroll_sync_last_time = 0
+local scroll_sync_last_pos = nil
+local scroll_sync_pending_settle = false
+local sidecar_kind_cache = { project = nil, expires = 0, map = {} }
+local show_edited_originals = reaper.GetExtState(settings_section, "show_edited_originals") ~= "0"
+
+local function PreserveOriginalText(item, old_text, new_text)
+    if not item or (reaper.ValidatePtr2 and not reaper.ValidatePtr2(0, item, "MediaItem*")) then return end
+    local old_n = tostring(old_text or ""):gsub("\r\n", "\n"):gsub("\r", "\n")
+    local new_n = tostring(new_text or ""):gsub("\r\n", "\n"):gsub("\r", "\n")
+    local _, existing_orig = reaper.GetSetMediaItemInfo_String(item, "P_EXT:ZP_GOBBO_ORIG", "", false)
+    existing_orig = tostring(existing_orig or ""):gsub("\r\n", "\n"):gsub("\r", "\n")
+    if existing_orig == "" then
+        if trim(new_n) ~= trim(old_n) then
+            reaper.GetSetMediaItemInfo_String(item, "P_EXT:ZP_GOBBO_ORIG", old_n, true)
+        end
+    else
+        if trim(new_n) == trim(existing_orig) then
+            reaper.GetSetMediaItemInfo_String(item, "P_EXT:ZP_GOBBO_ORIG", "", true)
+        end
+    end
+end
+
+local function RestoreOriginalText(item)
+    if not item or (reaper.ValidatePtr2 and not reaper.ValidatePtr2(0, item, "MediaItem*")) then return false end
+    local _, orig = reaper.GetSetMediaItemInfo_String(item, "P_EXT:ZP_GOBBO_ORIG", "", false)
+    orig = tostring(orig or ""):gsub("\r\n", "\n"):gsub("\r", "\n")
+    if orig == "" then return false end
+    reaper.Undo_BeginBlock()
+    reaper.GetSetMediaItemInfo_String(item, "P_NOTES", orig, true)
+    reaper.GetSetMediaItemInfo_String(item, "P_EXT:ZP_GOBBO_ORIG", "", true)
+    UpdateSubtitleItemName(item, orig)
+    reaper.UpdateItemInProject(item)
+    reaper.Undo_EndBlock("ZP Studio Suite: torna al copione originale", -1)
+    reaper.UpdateArrange()
+    UpdateItems()
+    return true
+end
+
+local function CountEditedItems()
+    local cnt = 0
+    for _, ci in ipairs(cached_items or {}) do
+        if ci.edited then cnt = cnt + 1 end
+    end
+    return cnt
+end
+
+local function ExportEditedScriptReport()
+    local lines = {}
+    local n = 0
+    for _, ci in ipairs(cached_items or {}) do
+        if ci.edited then
+            n = n + 1
+            local mm = math.floor((ci.pos or 0) / 60)
+            local ss = (ci.pos or 0) - mm * 60
+            local tc = string.format("%02d:%05.2f", mm, ss)
+            local o_clean = tostring(ci.orig_text or ""):gsub("[\r\n]+", " ")
+            local m_clean = tostring(ci.notes or ""):gsub("[\r\n]+", " ")
+            lines[#lines + 1] = string.format("[%s]\n  ORIG: %s\n  MOD:  %s", tc, o_clean, m_clean)
+        end
+    end
+    if n == 0 then return end
+    local report = table.concat(lines, "\n\n")
+    if reaper.CF_SetClipboard then
+        reaper.CF_SetClipboard(report)
+    end
+    reaper.ShowMessageBox(
+        string.format(T("Copiate negli appunti %d modifiche al copione (con timecode, testo originale e testo modificato)."), n),
+        T("Modifiche al copione"), 0
+    )
+end
 
 -- Impostazioni Font e Finestra
 local default_font = "Arial"
@@ -209,6 +319,11 @@ local search_active_field = "find"
 local search_input_rect = nil
 local replace_input_rect = nil
 local search_last_click_time = 0
+local search_last_click_field = nil
+local search_dragging_field = nil
+local search_drag_anchor = 1
+local search_sel_anchor = nil
+local search_field_scroll = { find = 0, replace = 0 }
 local search_results, search_results_total = {}, 0
 local search_results_dirty, search_results_deadline = true, 0
 local search_results_current, search_list_scroll = 0, 0
@@ -282,6 +397,11 @@ function CapsLockOn()
 end
 
 function TextCharFromCode(char)
+    if char >= 0x75000000 and char < 0x76000000 then
+        char = char - 0x75000000          -- forma 'u'<<24: sempre un carattere vero
+    elseif char >= 256 and not ZP_UI.char_from_code(char) then
+        return nil                        -- tasti speciali (F1-F12, Ins...) = lettere ASCII impacchettate
+    end
     if char < 32 or char > 1114111 then return nil end
     if (CapsLockOn() or (gfx.mouse_cap & 8) == 8) and char >= 97 and char <= 122 then
         char = char - 32
@@ -323,6 +443,7 @@ end
 function LoadSettings()
     focus_zone=reaper.GetExtState(settings_section,"focus_zone")~="0"
     if reaper.GetExtState(settings_section, "read_all") == "1" then selected_text_track_guid = READ_ALL end
+    LoadMultiFlowGuids()
     local saved_theme = reaper.GetExtState(settings_section, "theme_mode")
     if saved_theme == "dark" or saved_theme == "medium" or saved_theme == "light" then
         theme_mode = saved_theme
@@ -418,9 +539,15 @@ function FindTextFlowByGuid(guid)
 end
 
 function GetRythmoTrack()
-    if selected_text_track_guid == READ_ALL then
-        -- Leggi tutto: i testi nuovi vanno nella traccia principale, la lettura le prende tutte
+    if selected_text_track_guid == READ_ALL or selected_text_track_guid == READ_MULTI then
+        -- Leggi tutto / piu' flussi: i testi nuovi vanno nella traccia principale (fra quelle lette),
+        -- la lettura le prende tutte. Non cambia la scelta del flusso: prima la 2.7.0 qui ricadeva
+        -- sul ramo del flusso singolo e la combinazione di piu' flussi tornava a un flusso solo.
         local tracks = CollectTextFlowTracks()
+        if selected_text_track_guid == READ_MULTI then
+            local active = MultiFlowEntries(tracks)
+            if #active > 0 then tracks = active end
+        end
         for _, entry in ipairs(tracks) do
             if trim(entry.name) == default_track_name then return entry.track end
         end
@@ -553,8 +680,42 @@ function CurrentTextFlowEntry()
     return {track=track, name=GetTrackName(track), guid=reaper.GetTrackGUID(track)}
 end
 
-function CurrentTextFlowLabel()
-    if selected_text_track_guid == READ_ALL then return "Tutti" end
+-- Accorcia un testo alla larghezza in pixel (font gfx corrente) con "…", senza spezzare le lettere UTF-8.
+function FitTextToWidth(text, max_w)
+    text = tostring(text or "")
+    if max_w <= 0 or gfx.measurestr(text) <= max_w then return text end
+    local ell = "…"
+    local n = (utf8 and utf8.len(text)) or #text
+    while n > 0 do
+        n = n - 1
+        local cut = (utf8 and utf8.offset(text, n + 1)) or (n + 1)
+        local s = text:sub(1, cut - 1) .. ell
+        if gfx.measurestr(s) <= max_w then return s end
+    end
+    return ell
+end
+
+-- Nomi dei flussi letti insieme, nell'ordine delle tracce ("Principale + Inglese + ...").
+function ActiveTextFlowNames()
+    local entries = (selected_text_track_guid == READ_MULTI) and MultiFlowEntries() or CollectTextFlowTracks()
+    local names = {}
+    for _, e in ipairs(entries) do names[#names + 1] = TextFlowDisplayName(e.name) end
+    return names
+end
+
+-- full = true: elenco completo dei flussi combinati (titolo finestra, screen reader).
+function CurrentTextFlowLabel(full)
+    if selected_text_track_guid == READ_ALL then
+        if full then return T("Tutti") .. " (" .. table.concat(ActiveTextFlowNames(), " + ") .. ")" end
+        return "Tutti"
+    end
+    if selected_text_track_guid == READ_MULTI then
+        local names = ActiveTextFlowNames()
+        if #names == 0 then return "Nessun testo" end
+        local s = table.concat(names, " + ")
+        if full or #names <= 2 then return s end
+        return string.format("%d %s", #names, T("flussi"))
+    end
     local entry = CurrentTextFlowEntry()
     if not entry then return "Nessun testo" end
     return TextFlowDisplayName(entry.name)
@@ -565,7 +726,7 @@ end
 local window_title_shown = ""
 function UpdateWindowTitle()
     if not gfx.w or gfx.w <= 0 then return end
-    local title = WINDOW_TITLE .. " - " .. T("Flusso:") .. " " .. CurrentTextFlowLabel()
+    local title = WINDOW_TITLE .. " - " .. T("Flusso:") .. " " .. CurrentTextFlowLabel(true)
     if title ~= window_title_shown then
         window_title_shown = title
         gfx.init(title)
@@ -617,6 +778,16 @@ function FollowTick()
     end
 end
 
+local function MarkInternalProjectStateChange()
+    local st = reaper.GetProjectStateChangeCount(0)
+    if not pending_items_update_at then
+        last_proj_state = st
+    end
+    if not follow_pending then
+        follow_last_count = st
+    end
+end
+
 function CycleTextFlow(delta)
     local tracks = CollectTextFlowTracks()
     if #tracks == 0 then return end
@@ -633,19 +804,44 @@ function CycleTextFlow(delta)
     SelectTextFlow(tracks[next_index].guid)
 end
 
--- Imposta il flusso letto dal gobbo (guid di una traccia testo, o READ_ALL = Tutti).
+-- Imposta il flusso letto dal gobbo (guid di una traccia testo, READ_ALL = Tutti, o READ_MULTI = piu' flussi).
 function SelectTextFlow(guid)
     selected_text_track_guid = guid
-    local entry = guid ~= READ_ALL and FindTextFlowByGuid(guid) or nil
+    local entry = (guid ~= READ_ALL and guid ~= READ_MULTI) and FindTextFlowByGuid(guid) or nil
     current_text_track = entry and entry.track or nil
     reaper.SetExtState(settings_section, "read_all", selected_text_track_guid == READ_ALL and "1" or "0", true)
+    SaveMultiFlowGuids()
     cached_items = {}
     cached_notes = {}
     cached_headers = {}
     last_track_guid = ""
     last_proj_state = -1
+    pending_items_update_at = nil
     UpdateItems()
-    RecalculateDocumentLayout()
+end
+
+function ToggleMultiFlowGuid(guid)
+    if not guid or guid == "" or guid == READ_ALL or guid == READ_MULTI then return end
+    if selected_text_track_guid ~= READ_MULTI and selected_text_track_guid ~= READ_ALL and selected_text_track_guid ~= "" then
+        -- Se eravamo su un flusso singolo, lo teniamo acceso insieme a quello appena spuntato
+        if next(multi_flow_guids) == nil then
+            multi_flow_guids[selected_text_track_guid] = true
+        end
+    end
+    if multi_flow_guids[guid] then
+        multi_flow_guids[guid] = nil
+    else
+        multi_flow_guids[guid] = true
+    end
+    local active = MultiFlowEntries()
+    if #active == 0 then
+        SelectTextFlow(READ_ALL)
+    elseif #active == 1 then
+        multi_flow_guids = {}
+        SelectTextFlow(active[1].guid)
+    else
+        SelectTextFlow(READ_MULTI)
+    end
 end
 
 function NativeColor(color)
@@ -1058,6 +1254,12 @@ function FormatVideoTimecode(project_seconds)
 end
 
 function InsertNoteAtCurrentPosition()
+    if not notes_panel_open or panels_hidden then
+        notes_panel_open = true
+        panels_hidden = false
+        SaveSettings()
+        RecalculateDocumentLayout()
+    end
     StartInlineNoteEdit(nil)
 end
 
@@ -1167,7 +1369,7 @@ end
 -- nil per le battute scritte a mano.
 function SyncSourceFileName(item)
     local _, key = reaper.GetSetMediaItemInfo_String(item, "P_EXT:ZP_SYNC_SRCKEY", "", false)
-    local path = key and key:match("^(.*)|[^|]*$") or ""
+    local path = key and key:match("^([^|]*)") or ""
     if path == "" then return nil end
     return path:match("[^/\\]+$") or path
 end
@@ -1212,19 +1414,69 @@ function ScheduleSearchResults()
     search_results_current = 0
 end
 
+local function NormalizeSearchSnippet(s)
+    s = tostring(s or "")
+    s = s:gsub("^%s*%.%.%.%s*", ""):gsub("%s*%.%.%.%s*$", "")
+    s = s:gsub("^%s*…%s*", ""):gsub("%s*…%s*$", "")
+    s = s:gsub("^%s+", ""):gsub("%s+$", "")
+    return ZP_CERCA.fold(s)
+end
+
 function RefreshSearchResults(force)
     if not force and (not search_results_dirty or reaper.time_precise() < search_results_deadline) then return end
-    local previous_item = search_results[search_results_current] and search_results[search_results_current].item or nil
+    local prev_res = search_results[search_results_current]
+    local prev_media = prev_res and prev_res.item and prev_res.item.item or nil
+    local prev_pos = prev_res and SearchResultPosition(prev_res) or nil
     -- con Sostituisci aperto l'elenco mostra solo cio' che verrebbe cambiato (parola intera, accenti)
-    search_results, search_results_total = ZP_CERCA.results(cached_items, search_query, 500, search_replace_open and "replace" or nil)
+    local raw_results, raw_total = ZP_CERCA.results(cached_items, search_query, 500, search_replace_open and "replace" or nil)
     -- in ordine di timeline secondo il timecode mostrato (punto della parola, non inizio battuta):
     -- con take e marker gli item testo possono essere lunghi e sovrapposti
-    table.sort(search_results, function(a, b) return SearchResultPosition(a) < SearchResultPosition(b) end)
+    table.sort(raw_results, function(a, b) return SearchResultPosition(a) < SearchResultPosition(b) end)
+    if not search_replace_open then
+        local deduped = {}
+        local removed = 0
+        for _, res in ipairs(raw_results) do
+            local r_pos = SearchResultPosition(res)
+            local r_snip = NormalizeSearchSnippet(res.snippet)
+            local r_src = tostring(res.item and res.item.source_file or "")
+            local is_dup = false
+            for j = #deduped, 1, -1 do
+                local k = deduped[j]
+                if r_pos - k._pos > 20.0 then break end
+                if r_snip ~= "" and r_snip == k._snip then
+                    if math.abs(r_pos - k._pos) < 0.5 or (r_src ~= "" and r_src == k._src) then
+                        is_dup = true
+                        break
+                    end
+                end
+            end
+            if is_dup then
+                removed = removed + 1
+            else
+                res._pos = r_pos; res._snip = r_snip; res._src = r_src
+                deduped[#deduped + 1] = res
+            end
+        end
+        search_results = deduped
+        search_results_total = math.max(#deduped, (raw_total or #raw_results) - removed)
+    else
+        search_results = raw_results
+        search_results_total = raw_total
+    end
     search_results_dirty = false
     search_results_current = 0
-    if previous_item then
+    if prev_media or prev_pos then
         for i, result in ipairs(search_results) do
-            if result.item == previous_item then search_results_current = i; break end
+            if prev_media and result.item and result.item.item == prev_media then
+                search_results_current = i; break
+            end
+        end
+        if search_results_current == 0 and prev_pos then
+            for i, result in ipairs(search_results) do
+                if math.abs(SearchResultPosition(result) - prev_pos) < 0.15 then
+                    search_results_current = i; break
+                end
+            end
         end
     end
     if search_results_current == 0 then search_list_scroll = 0 end
@@ -1259,7 +1511,10 @@ function SelectSearchResult(index, jump)
     item.search_match_pos = SearchResultPosition(result)
     item.search_match_offset = result.offset_start
     KeepSearchResultVisible(index, 8)
-    if jump then JumpToSearchMatch(item) end
+    if jump then
+        search_active_field = nil
+        JumpToSearchMatch(item)
+    end
     UpdateSearchResultMessage(result, index)
     return result
 end
@@ -1299,6 +1554,7 @@ function JumpToSearchMatch(item)
     if item.doc_start_y then
         local reading_y = math.max(60, gfx.h * reading_point)
         document_scroll_y = math.max(0, item.doc_start_y - reading_y)
+        manual_scroll_target_y = nil
     end
 end
 
@@ -1395,6 +1651,7 @@ function ApplySearchReplacement(all)
             local old_text = result.item.notes or ""
             local new_text, count = ZP_CERCA.replace(old_text, search_query, replace_query, true)
             if count > 0 and new_text ~= old_text then
+                PreserveOriginalText(result.item.item, old_text, new_text)
                 reaper.GetSetMediaItemInfo_String(result.item.item, "P_NOTES", new_text, true)
                 UpdateSubtitleItemName(result.item.item, new_text)
                 reaper.UpdateItemInProject(result.item.item)
@@ -1426,6 +1683,7 @@ function ApplySearchReplacement(all)
     local new_text, count = ZP_CERCA.replace(old_text, search_query, replace_query, false)
     if count == 0 or new_text == old_text then return end
     reaper.Undo_BeginBlock()
+    PreserveOriginalText(result.item.item, old_text, new_text)
     reaper.GetSetMediaItemInfo_String(result.item.item, "P_NOTES", new_text, true)
     UpdateSubtitleItemName(result.item.item, new_text)
     reaper.UpdateItemInProject(result.item.item)
@@ -1466,6 +1724,7 @@ end
 function SearchSetCursor(pos)
     local value = SearchGetFieldValue() or ""
     SearchSetFieldCursor(math.max(1, math.min(pos or 1, #value + 1)))
+    search_sel_anchor = nil
     if search_active_field == "replace" then replace_sel_start, replace_sel_end = nil, nil
     else search_sel_start, search_sel_end = nil, nil end
 end
@@ -1477,7 +1736,11 @@ function SearchSetSelection(a, b)
     b = math.max(1, math.min(b or a, max_pos))
     SearchSetFieldCursor(b)
     local first, last = math.min(a,b), math.max(a,b)
-    if a == b then first,last = nil,nil end
+    if a == b then
+        first, last, search_sel_anchor = nil, nil, nil
+    else
+        search_sel_anchor = a
+    end
     if search_active_field == "replace" then replace_sel_start,replace_sel_end=first,last
     else search_sel_start,search_sel_end=first,last end
 end
@@ -1488,6 +1751,12 @@ function SearchSelectionRange()
     else a,b=search_sel_start,search_sel_end end
     if not a or a == b then return nil,nil end
     return math.min(a,b),math.max(a,b)
+end
+
+function SearchSelectedText()
+    local a, b = SearchSelectionRange()
+    if not a then return "" end
+    return (SearchGetFieldValue() or ""):sub(a, b - 1)
 end
 
 function SearchDeleteSelection()
@@ -1506,7 +1775,7 @@ function SearchInsertText(text)
     local value=SearchGetFieldValue() or ""
     local cursor=SearchGetFieldCursor() or (#value+1)
     SearchSetFieldValue(value:sub(1,cursor-1)..text..value:sub(cursor))
-    SearchSetFieldCursor(cursor+#text)
+    SearchSetCursor(cursor+#text)
     if search_active_field == "find" then ScheduleSearchResults() end
 end
 
@@ -1520,8 +1789,36 @@ function SearchBackspace()
     if cursor<=1 then return end
     local prev=Utf8PrevCursor(value,cursor)
     SearchSetFieldValue(value:sub(1,prev-1)..value:sub(cursor))
-    SearchSetFieldCursor(prev)
+    SearchSetCursor(prev)
     if search_active_field == "find" then ScheduleSearchResults() end
+end
+
+function SearchDeleteForward()
+    if SearchDeleteSelection() then
+        if search_active_field == "find" then ScheduleSearchResults() end
+        return
+    end
+    local value=SearchGetFieldValue() or ""
+    local cursor=SearchGetFieldCursor() or (#value+1)
+    if cursor>#value then return end
+    local nxt=Utf8NextCursor(value,cursor)
+    SearchSetFieldValue(value:sub(1,cursor-1)..value:sub(nxt))
+    SearchSetCursor(cursor)
+    if search_active_field == "find" then ScheduleSearchResults() end
+end
+
+function SearchCopy()
+    local sel = SearchSelectedText()
+    if sel == "" then return end
+    inline_clipboard = sel
+    if reaper.CF_SetClipboard then pcall(reaper.CF_SetClipboard, sel) end
+end
+
+function SearchCut()
+    local sel = SearchSelectedText()
+    if sel == "" then return end
+    SearchCopy()
+    if SearchDeleteSelection() and search_active_field == "find" then ScheduleSearchResults() end
 end
 
 function SearchPaste()
@@ -1533,12 +1830,44 @@ function SearchPaste()
     if clip and clip ~= "" then SearchInsertText((clip:gsub("[\r\n]+", " "))) end
 end
 
+function SearchCursorFromRelX(value, rel_x)
+    value = value or ""
+    if value == "" or rel_x <= 0 then return 1 end
+    local pos = 1
+    local prev_w = 0
+    while pos <= #value do
+        local next_pos = Utf8NextCursor(value, pos)
+        local next_w = gfx.measurestr(value:sub(1, next_pos - 1))
+        if rel_x < (prev_w + next_w) * 0.5 then return pos end
+        prev_w = next_w
+        pos = next_pos
+    end
+    return #value + 1
+end
+
+function SearchMoveCursor(target_pos, extend_sel)
+    local value = SearchGetFieldValue() or ""
+    target_pos = math.max(1, math.min(target_pos or 1, #value + 1))
+    if extend_sel then
+        local anchor = search_sel_anchor
+        if not anchor then
+            local a, b = SearchSelectionRange()
+            local cur = SearchGetFieldCursor() or (#value + 1)
+            anchor = a and (cur == a and b or a) or cur
+        end
+        SearchSetSelection(anchor, target_pos)
+    else
+        SearchSetCursor(target_pos)
+    end
+end
+
 function ProcessSearchPanelKey(char)
     if not search_panel_open or char <= 0 then return false end
-    if IsSearchShortcut(char) then return true end
+    if IsSearchShortcut(char) then search_active_field = "find"; return true end
     if char == 9 then
         if not search_replace_open then search_replace_open = true; replace_input_rect = nil; ScheduleSearchResults(); search_results_deadline = 0 end
         search_active_field = search_active_field == "find" and "replace" or "find"
+        search_sel_anchor = nil
         return true
     end
     if char == 30064 or char == 1685026670 then
@@ -1550,13 +1879,46 @@ function ProcessSearchPanelKey(char)
     end
     if char == 13 then ExecuteSubtitleSearch(1); return true end
     if char == 27 then search_panel_open = false; return true end
+    -- Dopo "Vai ->" il campo testo perde il fuoco: la barra spaziatrice comanda Play/Stop di REAPER.
+    if not search_active_field then
+        if char == 32 then return false end
+        return false
+    end
+    local mod_cmd = ((gfx.mouse_cap & 4) == 4) or ((gfx.mouse_cap & 32) == 32)
+    local mod_shift = (gfx.mouse_cap & 8) == 8
+    local mod_alt = (gfx.mouse_cap & 16) == 16
     if char == 8 then SearchBackspace(); return true end
-    if char == 1 then SearchSetSelection(1, #SearchGetFieldValue() + 1); return true end
-    if char == 22 then SearchPaste(); return true end
-    if char == 1818584692 then SearchSetCursor(Utf8PrevCursor(SearchGetFieldValue(), SearchGetFieldCursor())); return true end
-    if char == 1919379572 then SearchSetCursor(Utf8NextCursor(SearchGetFieldValue(), SearchGetFieldCursor())); return true end
-    if char == 1752132965 then SearchSetCursor(1); return true end
-    if char == 6647396 then SearchSetCursor(#SearchGetFieldValue() + 1); return true end
+    if char == 6579564 or char == 127 then SearchDeleteForward(); return true end
+    if char == 1 or (mod_cmd and (char == 65 or char == 97)) then SearchSetSelection(1, #SearchGetFieldValue() + 1); return true end
+    if char == 3 or (mod_cmd and (char == 67 or char == 99)) then SearchCopy(); return true end
+    if char == 24 or (mod_cmd and (char == 88 or char == 120)) then SearchCut(); return true end
+    if char == 22 or (mod_cmd and (char == 86 or char == 118)) then SearchPaste(); return true end
+    if char == 1818584692 then
+        local a, _ = SearchSelectionRange()
+        if a and not mod_shift then
+            SearchSetCursor(a)
+        else
+            local v = SearchGetFieldValue() or ""
+            local cur = SearchGetFieldCursor() or (#v + 1)
+            local dest = mod_alt and Utf8PrevWord(v, cur) or Utf8PrevCursor(v, cur)
+            SearchMoveCursor(dest, mod_shift)
+        end
+        return true
+    end
+    if char == 1919379572 then
+        local _, b = SearchSelectionRange()
+        if b and not mod_shift then
+            SearchSetCursor(b)
+        else
+            local v = SearchGetFieldValue() or ""
+            local cur = SearchGetFieldCursor() or (#v + 1)
+            local dest = mod_alt and Utf8NextWord(v, cur) or Utf8NextCursor(v, cur)
+            SearchMoveCursor(dest, mod_shift)
+        end
+        return true
+    end
+    if char == 1752132965 then SearchMoveCursor(1, mod_shift); return true end
+    if char == 6647396 then SearchMoveCursor(#SearchGetFieldValue() + 1, mod_shift); return true end
     if char >= 32 and char <= 1114111 then
         local ch = TextCharFromCode(char)
         if ch then SearchInsertText(ch) end
@@ -1671,21 +2033,54 @@ function DrawTextLine(line, x, y, is_active, item, word_counter, base_color_kind
         return NormalizeSearchText(word)
     end
 
-    local function word_is_highlighted(word)
+    local function build_item_hl_mask()
+        if not item or not item.highlights or #item.highlights == 0 then return nil end
+        if item._hl_mask_ready then return item._hl_mask end
+        local all_words = {}
+        for _, ln in ipairs(item.lines or {}) do
+            for w in ln:gmatch("%S+") do
+                all_words[#all_words + 1] = clean_word(w)
+            end
+        end
+        local mask = {}
+        for _, term in ipairs(item.highlights) do
+            local twords = {}
+            for tw in tostring(term or ""):gmatch("%S+") do
+                local cw = clean_word(tw)
+                if cw ~= "" then twords[#twords + 1] = cw end
+            end
+            local k = #twords
+            if k == 1 then
+                local t1 = twords[1]
+                for i = 1, #all_words do
+                    if all_words[i] == t1 then mask[i] = true end
+                end
+            elseif k >= 2 then
+                for i = 1, #all_words - k + 1 do
+                    local ok = true
+                    for j = 1, k do
+                        if all_words[i + j - 1] ~= twords[j] then ok = false; break end
+                    end
+                    if ok then
+                        for j = 1, k do mask[i + j - 1] = true end
+                    end
+                end
+            end
+        end
+        item._hl_mask = mask
+        item._hl_mask_ready = true
+        return mask
+    end
+    local item_hl_mask = build_item_hl_mask()
+
+    local function word_is_highlighted(word, word_idx)
         if item and search_hit_item == item.item and reaper.time_precise() <= search_hit_until then
             local live = trim(search_hit_query or "")
             if live ~= "" and not live:find("%s") then
                 if ZP_CERCA.word_matches(clean_word(word), live) then return true end
             end
         end
-        local highlights = item and item.highlights or nil
-        if not highlights or #highlights == 0 then return false end
-        local clean = clean_word(word)
-        if clean == "" then return false end
-        for _, term in ipairs(highlights) do
-            local h = NormalizeSearchText(term)
-            if h ~= "" and (clean == h or h:find(clean, 1, true) or clean:find(h, 1, true)) then return true end
-        end
+        if item_hl_mask and word_idx and item_hl_mask[word_idx] then return true end
         return false
     end
 
@@ -1702,7 +2097,7 @@ function DrawTextLine(line, x, y, is_active, item, word_counter, base_color_kind
         first = false
 
         local current = word_counter + 1
-        local highlighted = word_is_highlighted(word)
+        local highlighted = word_is_highlighted(word, current)
         local word_w, word_h = gfx.measurestr(word)
         if highlighted then
             gfx.set(1.0, 0.72, 0.10, is_active and 0.50 or 0.34)
@@ -1901,6 +2296,8 @@ function DrawNotesPanel(h, play_pos, reading_y)
                 else
                     reaper.SetEditCurPos(note.pos, true, false)   -- clic: timeline alla nota
                     reaper.UpdateArrange()
+                    smoothed_play_pos = note.pos
+                    timed_reposition_requested = true           -- porta il Gobbo sulla nota anche in scorrimento manuale
                     note_last_click_item, note_last_click_time = note.item, now
                     NotesUserScrollTime = 0   -- torna a seguire: la nota cliccata diventa la corrente
                 end
@@ -1990,6 +2387,38 @@ function Utf8NextCursor(text, cursor)
         local b = text:byte(pos)
         if b < 0x80 or b >= 0xC0 then break end
         pos = pos + 1
+    end
+    return pos
+end
+
+function Utf8PrevWord(text, cursor)
+    text = tostring(text or "")
+    local pos = math.max(1, math.min(cursor or (#text + 1), #text + 1))
+    while pos > 1 do
+        local prev = Utf8PrevCursor(text, pos)
+        if not text:sub(prev, pos - 1):match("^[%s%p]+$") then break end
+        pos = prev
+    end
+    while pos > 1 do
+        local prev = Utf8PrevCursor(text, pos)
+        if text:sub(prev, pos - 1):match("^[%s%p]+$") then break end
+        pos = prev
+    end
+    return pos
+end
+
+function Utf8NextWord(text, cursor)
+    text = tostring(text or "")
+    local pos = math.max(1, math.min(cursor or (#text + 1), #text + 1))
+    while pos <= #text do
+        local nxt = Utf8NextCursor(text, pos)
+        if text:sub(pos, nxt - 1):match("^[%s%p]+$") then break end
+        pos = nxt
+    end
+    while pos <= #text do
+        local nxt = Utf8NextCursor(text, pos)
+        if not text:sub(pos, nxt - 1):match("^[%s%p]+$") then break end
+        pos = nxt
     end
     return pos
 end
@@ -2263,6 +2692,108 @@ function InlineMoveVertical(direction)
     InlineSetCursor(best)
 end
 
+function DistributeTextAcrossItems(new_text, item_entries)
+    local n = #item_entries
+    if n == 0 then return {} end
+    if n == 1 then return { trim(new_text) } end
+    local clean = (new_text or ""):gsub("\r\n", "\n"):gsub("\r", "\n")
+
+    -- 1) Se l'autore ha mantenuto esattamente N paragrafi separati da a-capo, assegna 1-a-1
+    local paras = {}
+    for line in (clean .. "\n"):gmatch("([^\n]*)\n") do
+        local t = trim(line)
+        if t ~= "" then paras[#paras + 1] = t end
+    end
+    if #paras == n then
+        return paras
+    end
+
+    -- 2) Riscrittura libera: ridistribuisce le parole proporzionalmente alla durata (D_LENGTH) di ogni item
+    local words = {}
+    for w in clean:gmatch("%S+") do words[#words + 1] = w end
+    if #words == 0 then
+        local empty = {}
+        for i = 1, n do empty[i] = "" end
+        return empty
+    end
+
+    local total_w = 0
+    local weights = {}
+    for i, e in ipairs(item_entries) do
+        local wt = math.max(0.15, tonumber(e.len) or 1.0)
+        weights[i] = wt
+        total_w = total_w + wt
+    end
+
+    local chunks = {}
+    local pos = 1
+    local cum_w = 0
+    for i = 1, n do
+        cum_w = cum_w + weights[i]
+        local target_end
+        if i == n then
+            target_end = #words
+        else
+            local remaining_items = n - i
+            target_end = math.floor((cum_w / total_w) * #words + 0.5)
+            if #words >= n then
+                target_end = math.max(pos, math.min(#words - remaining_items, target_end))
+            else
+                target_end = math.max(pos - 1, math.min(#words, target_end))
+            end
+        end
+        if target_end >= pos then
+            chunks[i] = table.concat(words, " ", pos, target_end)
+            pos = target_end + 1
+        else
+            chunks[i] = ""
+        end
+    end
+    return chunks
+end
+
+function StartMultiItemInlineEdit(raw_items)
+    local entries = {}
+    for _, it in ipairs(raw_items or {}) do
+        if it and reaper.ValidatePtr2(0, it, "MediaItem*") and reaper.GetMediaItemNumTakes(it) == 0 then
+            local pos = reaper.GetMediaItemInfo_Value(it, "D_POSITION")
+            local len = reaper.GetMediaItemInfo_Value(it, "D_LENGTH")
+            local _, txt = reaper.GetSetMediaItemInfo_String(it, "P_NOTES", "", false)
+            entries[#entries + 1] = {
+                item = it,
+                pos = pos,
+                len = len,
+                text = trim((txt or ""):gsub("\r\n", "\n"):gsub("\r", "\n"):gsub("\n+", " ")),
+            }
+        end
+    end
+    if #entries < 2 then return false end
+    table.sort(entries, function(a, b) return a.pos < b.pos end)
+
+    local lines = {}
+    for _, e in ipairs(entries) do lines[#lines + 1] = e.text end
+    local joined = table.concat(lines, "\n")
+
+    local editor_w = math.min(920, math.max(500, gfx.w - 80))
+    local editor_h = math.max(260, math.min(460, gfx.h - 60))
+    inline_edit = {
+        item = entries[1].item,
+        mode = "multi_subtitle",
+        multi_items = entries,
+        original = joined,
+        text = joined,
+        cursor = #joined + 1,
+        x = math.max(12, (gfx.w - editor_w) * 0.5),
+        y = math.max(12, (gfx.h - editor_h) * 0.40),
+        w = editor_w,
+        h = editor_h,
+        font_size = math.max(18, math.min(master_font_size, 26)),
+        title = string.format(T("Modifica blocco (%d battute · mantiene gli item)"), #entries),
+        undo_stack = {},
+    }
+    return true
+end
+
 function StartInlineSubtitleEdit(item, x, y, w, h, click_x, click_y)
     if not item then return end
     local _, old_text = reaper.GetSetMediaItemInfo_String(item, "P_NOTES", "", false)
@@ -2332,6 +2863,9 @@ function SaveInlineSubtitleEdit()
             reaper.GetSetMediaItemInfo_String(item, "P_NOTES", new_text, true)
             reaper.GetSetMediaItemInfo_String(item, "P_EXT:ZP_TIMED_SCROLL", "1", true)
             reaper.GetSetMediaItemInfo_String(item, "P_EXT:ZP_TIMED_SCROLL_WPM", tostring(wpm), true)
+            if inline_edit.loaded_kind and inline_edit.loaded_kind ~= "" then
+                reaper.GetSetMediaItemInfo_String(item, "P_EXT:ZP_SOURCE_KIND", inline_edit.loaded_kind, true)
+            end
             ApplyInlineMetadata(item)
             UpdateSubtitleItemName(item, new_text)
             reaper.UpdateItemInProject(item)
@@ -2367,8 +2901,22 @@ function SaveInlineSubtitleEdit()
         reaper.GetSetMediaItemInfo_String(inline_edit.item, "P_NAME", "NOTA", true)
         reaper.UpdateItemInProject(inline_edit.item)
         reaper.Undo_EndBlock("ZP Studio Suite: modifica nota dal gobbo", -1)
+    elseif mode == "multi_subtitle" and inline_edit.multi_items and #inline_edit.multi_items >= 2 and new_text ~= inline_edit.original then
+        local chunks = DistributeTextAcrossItems(new_text, inline_edit.multi_items)
+        reaper.Undo_BeginBlock()
+        for i, e in ipairs(inline_edit.multi_items) do
+            if e.item and reaper.ValidatePtr2(0, e.item, "MediaItem*") then
+                local ch_txt = chunks[i] or ""
+                PreserveOriginalText(e.item, e.text, ch_txt)
+                reaper.GetSetMediaItemInfo_String(e.item, "P_NOTES", ch_txt, true)
+                UpdateSubtitleItemName(e.item, ch_txt)
+                reaper.UpdateItemInProject(e.item)
+            end
+        end
+        reaper.Undo_EndBlock(string.format("ZP Studio Suite: modifica blocco %d battute dal gobbo", #inline_edit.multi_items), -1)
     elseif mode == "subtitle" and inline_edit.item and trim(new_text) ~= "" and (new_text ~= inline_edit.original or InlineHighlightRaw() ~= inline_edit.original_highlights or (inline_edit.timed_existing and inline_edit.timed_wpm~=inline_edit.original_wpm)) then
         reaper.Undo_BeginBlock()
+        PreserveOriginalText(inline_edit.item, inline_edit.original, new_text)
         reaper.GetSetMediaItemInfo_String(inline_edit.item, "P_NOTES", new_text, true)
         ApplyInlineMetadata(inline_edit.item)
         UpdateSubtitleItemName(inline_edit.item, new_text)
@@ -2396,16 +2944,16 @@ function ProcessInlineSubtitleEditKey(char)
     elseif char == 8 then
         InlineBackspace()
         return true
-    elseif char == 1 then
+    elseif char == 1 or (((gfx.mouse_cap & 4) == 4 or (gfx.mouse_cap & 32) == 32) and (char == 65 or char == 97)) then
         InlineSetSelection(1, #(inline_edit.text or "") + 1)
         return true
-    elseif char == 3 then
+    elseif char == 3 or (((gfx.mouse_cap & 4) == 4 or (gfx.mouse_cap & 32) == 32) and (char == 67 or char == 99)) then
         InlineCopy()
         return true
-    elseif char == 22 then
+    elseif char == 22 or (((gfx.mouse_cap & 4) == 4 or (gfx.mouse_cap & 32) == 32) and (char == 86 or char == 118)) then
         InlinePaste()
         return true
-    elseif char == 24 then
+    elseif char == 24 or (((gfx.mouse_cap & 4) == 4 or (gfx.mouse_cap & 32) == 32) and (char == 88 or char == 120)) then
         InlineCut()
         return true
     elseif char == 26 or (((gfx.mouse_cap & 4) == 4 or (gfx.mouse_cap & 32) == 32) and (char == 90 or char == 122)) then
@@ -2414,28 +2962,79 @@ function ProcessInlineSubtitleEditKey(char)
     elseif char == 5 then
         InlineToggleHighlight()
         return true
-    elseif char == 6579564 then
+    elseif char == 6579564 or char == 127 then
         InlineDelete()
         return true
     elseif char == 1818584692 then
-        InlineSetCursor(Utf8PrevCursor(inline_edit.text, inline_edit.cursor))
+        local mod_shift = (gfx.mouse_cap & 8) == 8
+        local mod_alt = (gfx.mouse_cap & 16) == 16
+        local a, b = InlineSelectionRange()
+        if a and not mod_shift then
+            InlineSetCursor(a)
+        else
+            local dest = mod_alt and Utf8PrevWord(inline_edit.text, inline_edit.cursor) or Utf8PrevCursor(inline_edit.text, inline_edit.cursor)
+            if mod_shift then
+                local anchor = inline_edit.key_sel_anchor or (a and (inline_edit.cursor == a and b or a) or inline_edit.cursor)
+                inline_edit.key_sel_anchor = anchor
+                InlineSetSelection(anchor, dest)
+            else
+                inline_edit.key_sel_anchor = nil
+                InlineSetCursor(dest)
+            end
+        end
         inline_edit.desired_x = nil
         return true
     elseif char == 1919379572 then
-        InlineSetCursor(Utf8NextCursor(inline_edit.text, inline_edit.cursor))
+        local mod_shift = (gfx.mouse_cap & 8) == 8
+        local mod_alt = (gfx.mouse_cap & 16) == 16
+        local a, b = InlineSelectionRange()
+        if b and not mod_shift then
+            InlineSetCursor(b)
+        else
+            local dest = mod_alt and Utf8NextWord(inline_edit.text, inline_edit.cursor) or Utf8NextCursor(inline_edit.text, inline_edit.cursor)
+            if mod_shift then
+                local anchor = inline_edit.key_sel_anchor or (a and (inline_edit.cursor == a and b or a) or inline_edit.cursor)
+                inline_edit.key_sel_anchor = anchor
+                InlineSetSelection(anchor, dest)
+            else
+                inline_edit.key_sel_anchor = nil
+                InlineSetCursor(dest)
+            end
+        end
         inline_edit.desired_x = nil
         return true
     elseif char == 30064 then
+        inline_edit.key_sel_anchor = nil
         InlineMoveVertical(-1)
         return true
     elseif char == 1685026670 then
+        inline_edit.key_sel_anchor = nil
         InlineMoveVertical(1)
         return true
     elseif char == 1752132965 then
-        InlineSetCursor(1)
+        local mod_shift = (gfx.mouse_cap & 8) == 8
+        if mod_shift then
+            local a, b = InlineSelectionRange()
+            local anchor = inline_edit.key_sel_anchor or (a and (inline_edit.cursor == a and b or a) or inline_edit.cursor)
+            inline_edit.key_sel_anchor = anchor
+            InlineSetSelection(anchor, 1)
+        else
+            inline_edit.key_sel_anchor = nil
+            InlineSetCursor(1)
+        end
         return true
     elseif char == 6647396 then
-        InlineSetCursor(#(inline_edit.text or "") + 1)
+        local mod_shift = (gfx.mouse_cap & 8) == 8
+        local end_pos = #(inline_edit.text or "") + 1
+        if mod_shift then
+            local a, b = InlineSelectionRange()
+            local anchor = inline_edit.key_sel_anchor or (a and (inline_edit.cursor == a and b or a) or inline_edit.cursor)
+            inline_edit.key_sel_anchor = anchor
+            InlineSetSelection(anchor, end_pos)
+        else
+            inline_edit.key_sel_anchor = nil
+            InlineSetCursor(end_pos)
+        end
         return true
     elseif char >= 32 and char <= 1114111 then
         local ch = TextCharFromCode(char)
@@ -2525,11 +3124,53 @@ function InlinePaste()
     elseif inline_clipboard and inline_clipboard~='' then InlineInsertText(ZP_TESTO.normalize(inline_clipboard))
     else reaper.ShowMessageBox(T('Impossibile leggere gli appunti.')..'\n'..T(err),'ZP Studio Suite',0) end
 end
+local function GetGobboSourceFilter()
+    local v = reaper.GetExtState("ZP_STUDIO_SUITE", "gobbo_source_filter")
+    if v == "srt_only" or v == "json_only" then return v end
+    return "auto"
+end
+
+local function SetGobboSourceFilter(v)
+    if v ~= "srt_only" and v ~= "json_only" then v = "auto" end
+    reaper.SetExtState("ZP_STUDIO_SUITE", "gobbo_source_filter", v, true)
+    UpdateItems()
+end
+
 function InlineLoadFile()
-    local ok,path=reaper.GetUserFileNameForRead('','ZP - '..T('Carica file… (.docx, .odt, .rtf, .txt, .xlsx)'), '')
+    local ok,path=reaper.GetUserFileNameForRead('','ZP - '..T('Carica file… (.docx, .odt, .rtf, .txt, .xlsx, .srt, .json)'), '')
     if not ok then return end
     local text,terms
-    if path:lower():match('%.xlsx$') then
+    local loaded_kind = ""
+    local lp = path:lower()
+    local src_filter = GetGobboSourceFilter()
+    if lp:match('%.json$') then
+        if src_filter == "srt_only" then
+            reaper.ShowMessageBox(T('I file JSON sono esclusi dall\'impostazione attuale (Solo SRT).\nCambiala dal menu del flusso testi → Sorgente file (SRT / JSON).'), T('Importazione copione'), 0)
+            return
+        end
+        local fh = io.open(path, 'rb')
+        if not fh then reaper.ShowMessageBox(T('Impossibile aprire il file JSON.'), T('Importazione copione'), 0); return end
+        local raw = fh:read('*a'); fh:close()
+        local ok_m, mont = pcall(dofile, SCRIPT_DIR .. 'ZP_Montaggio.lua')
+        if not (ok_m and mont and mont.json_decode and mont.text_from_transcript) then
+            reaper.ShowMessageBox(T('Impossibile caricare ZP_Montaggio.lua.'), T('Importazione copione'), 0)
+            return
+        end
+        local ok_j, doc = pcall(mont.json_decode, raw)
+        if not (ok_j and doc) then
+            reaper.ShowMessageBox(T('File JSON non valido.'), T('Importazione copione'), 0)
+            return
+        end
+        text, terms = mont.text_from_transcript(doc), {}
+        loaded_kind = "json"
+    elseif lp:match('%.srt$') then
+        if src_filter == "json_only" then
+            reaper.ShowMessageBox(T('I file SRT sono esclusi dall\'impostazione attuale (Solo JSON).\nCambiala dal menu del flusso testi → Sorgente file (SRT / JSON).'), T('Importazione copione'), 0)
+            return
+        end
+        text,terms=ZP_TESTO.read_file(path,reaper.GetOS())
+        loaded_kind = "srt"
+    elseif lp:match('%.xlsx$') then
         -- Copione Excel con i tempi: una battuta per riga, PERSONAGGIO: testo.
         local xlsx=dofile(SCRIPT_DIR..'ZP_Xlsx_Copione.lua')
         local cues,info=xlsx.read(function(name) return ZP_TESTO.zip_member(path,name,reaper.GetOS()) end,{choose=xlsx.menu})
@@ -2552,6 +3193,10 @@ function InlineLoadFile()
     InitInlineCopione()
     InlineInsertText(text)
     inline_edit.imported_highlights=terms
+    inline_edit.loaded_kind = loaded_kind
+    if inline_edit and inline_edit.item then
+        reaper.GetSetMediaItemInfo_String(inline_edit.item, "P_EXT:ZP_SOURCE_KIND", loaded_kind, true)
+    end
 end
 function InlineTransform(fn,selection_only)
     local a,b=InlineSelectionRange()
@@ -2573,6 +3218,197 @@ function InlineToggleHighlight()
     for i=#terms,1,-1 do if ZP_TESTO.lower(terms[i])==ZP_TESTO.lower(term) then table.remove(terms,i); found=true end end
     if not found then terms[#terms+1]=term end
 end
+local function JsonEscapeString(s)
+    return tostring(s or "")
+        :gsub("\\", "\\\\")
+        :gsub('"', '\\"')
+        :gsub("\r", "\\r")
+        :gsub("\n", "\\n")
+        :gsub("\t", "\\t")
+end
+
+local function JsonUnescapeString(s)
+    if not s then return nil end
+    local out = s:gsub('\\(["\\/bfnrt])', function(c)
+        if c == "n" then return "\n"
+        elseif c == "r" then return "\r"
+        elseif c == "t" then return "\t"
+        elseif c == '"' then return '"'
+        elseif c == "\\" then return "\\"
+        elseif c == "/" then return "/"
+        end
+        return c
+    end)
+    -- Decodifica eventuali escape unicode \uXXXX (es. vocali accentate)
+    out = out:gsub("\\u(%x%x%x%x)", function(hex)
+        local cp = tonumber(hex, 16)
+        if cp and utf8 and utf8.char then
+            local ok, ch = pcall(utf8.char, cp)
+            if ok and ch then return ch end
+        end
+        return ""
+    end)
+    return out
+end
+
+local function QueryOpenAICompatModel(base_url, tmp_mod)
+    os.execute('curl -sS --max-time 2 "' .. base_url .. '/v1/models" -o "' .. tmp_mod .. '" 2>/dev/null')
+    local fm = io.open(tmp_mod, "rb")
+    local mod_raw = fm and fm:read("*a") or ""
+    if fm then fm:close() end
+    local id = mod_raw:match('"id"%s*:%s*"([^"]+)"')
+    -- Esclude eventuali modelli di solo embedding
+    if id and id:lower():find("embed") then
+        for cand in mod_raw:gmatch('"id"%s*:%s*"([^"]+)"') do
+            if not cand:lower():find("embed") then id = cand; break end
+        end
+        if id:lower():find("embed") then id = nil end
+    end
+    return id
+end
+
+local function InlineTranslateWithLMStudio(target_lang)
+    if not inline_edit then return end
+    local a, b = InlineSelectionRange()
+    local src_text
+    if a and b and b > a then
+        src_text = inline_edit.text:sub(a, b - 1)
+    else
+        a, b = 1, #(inline_edit.text or "") + 1
+        src_text = inline_edit.text or ""
+    end
+    if trim(src_text) == "" then return end
+
+    local tmp_req = os.tmpname()
+    local tmp_res = os.tmpname()
+    local tmp_mod = os.tmpname()
+
+    local endpoint = nil
+    local model_id = nil
+
+    -- 1) Prova LM Studio gia' attivo (100% locale)
+    model_id = QueryOpenAICompatModel("http://127.0.0.1:1234", tmp_mod)
+    if model_id then
+        endpoint = "http://127.0.0.1:1234"
+    else
+        -- Prova ad avviare il server locale di LM Studio se lms CLI e' presente
+        local home = os.getenv("HOME") or ""
+        local lms_bin = home .. "/.lmstudio/bin/lms"
+        local fl = io.open(lms_bin, "r")
+        if fl then
+            fl:close()
+            os.execute('"' .. lms_bin .. '" server start >/dev/null 2>&1')
+            model_id = QueryOpenAICompatModel("http://127.0.0.1:1234", tmp_mod)
+            if model_id then endpoint = "http://127.0.0.1:1234" end
+        end
+    end
+
+    -- 2) Fallback locale su Ollama (localhost:11434, 100% offline)
+    if not model_id then
+        model_id = QueryOpenAICompatModel("http://127.0.0.1:11434", tmp_mod)
+        if model_id then
+            endpoint = "http://127.0.0.1:11434"
+        else
+            -- Prova ad avviare Ollama in background se installato e se ha almeno un modello
+            os.execute('ollama list >"' .. tmp_mod .. '" 2>/dev/null')
+            local fo = io.open(tmp_mod, "rb")
+            local ol_raw = fo and fo:read("*a") or ""
+            if fo then fo:close() end
+            local first_ol = nil
+            local line_idx = 0
+            for ln in (ol_raw .. "\n"):gmatch("([^\n]*)\n") do
+                line_idx = line_idx + 1
+                if line_idx > 1 then
+                    local nm = ln:match("^(%S+)")
+                    if nm and nm ~= "" and not nm:lower():find("embed") then first_ol = nm; break end
+                end
+            end
+            if first_ol then
+                os.execute('(ollama serve >/dev/null 2>&1 &); sleep 1')
+                model_id = QueryOpenAICompatModel("http://127.0.0.1:11434", tmp_mod) or first_ol
+                endpoint = "http://127.0.0.1:11434"
+            end
+        end
+    end
+    os.remove(tmp_mod)
+
+    -- 3) Nessun modello locale pronto: resta 100% offline e propone Note native REAPER (Translate macOS)
+    if not endpoint or not model_id then
+        os.remove(tmp_req); os.remove(tmp_res)
+        local target_item = inline_edit.item
+        local ans = reaper.ShowMessageBox(
+            T("Nessun modello chat locale trovato su LM Studio o Ollama (nessun dato inviato in cloud).\n\nPer avere la traduzione locale sempre pronta: carica un modello in LM Studio oppure esegui nel Terminale 'ollama pull gemma3:4b'.\n\nVuoi aprire subito questa battuta nelle Note native REAPER per usare il traduttore offline di macOS?"),
+            T("Traduzione offline locale"), 4
+        )
+        if ans == 6 and target_item and (not reaper.ValidatePtr2 or reaper.ValidatePtr2(0, target_item, "MediaItem*")) then
+            SaveInlineSubtitleEdit()
+            reaper.Main_OnCommand(40289, 0)
+            reaper.SetMediaItemSelected(target_item, true)
+            reaper.UpdateArrange()
+            reaper.Main_OnCommand(40850, 0) -- Item: Show notes for items...
+        end
+        return
+    end
+
+    local lang_prompt = (target_lang == "en")
+        and "Translate the following voiceover script naturally into English. Return ONLY the translated text, with no quotes, notes, or explanations."
+        or  "Traduci il seguente copione di voiceover in italiano naturale e scorrevole per la lettura al microfono. Restituisci SOLO la traduzione, senza virgolette, note o spiegazioni."
+
+    local payload = string.format(
+        '{"model":"%s","temperature":0.2,"messages":[{"role":"system","content":"%s"},{"role":"user","content":"%s"}]}',
+        JsonEscapeString(model_id),
+        JsonEscapeString(lang_prompt),
+        JsonEscapeString(src_text)
+    )
+
+    local f = io.open(tmp_req, "wb")
+    if not f then os.remove(tmp_req); os.remove(tmp_res); return end
+    f:write(payload)
+    f:close()
+
+    os.execute('curl -sS --max-time 25 -H "Content-Type: application/json" --data-binary @"' .. tmp_req .. '" "' .. endpoint .. '/v1/chat/completions" -o "' .. tmp_res .. '" 2>/dev/null')
+
+    local fr = io.open(tmp_res, "rb")
+    local res_raw = fr and fr:read("*a") or ""
+    if fr then fr:close() end
+    os.remove(tmp_req); os.remove(tmp_res)
+
+    local content = nil
+    do
+        -- Estrae la stringa JSON del campo "content" rispettando gli escape \"
+        local p = res_raw:find('"content"%s*:%s*"')
+        if p then
+            local q = res_raw:find('"', p + 9)
+            if q then
+                local i = q + 1
+                local buf = {}
+                while i <= #res_raw do
+                    local ch = res_raw:sub(i, i)
+                    if ch == "\\" and i < #res_raw then
+                        buf[#buf + 1] = res_raw:sub(i, i + 1)
+                        i = i + 2
+                    elseif ch == '"' then
+                        break
+                    else
+                        buf[#buf + 1] = ch
+                        i = i + 1
+                    end
+                end
+                content = table.concat(buf)
+            end
+        end
+    end
+    local translated = trim(JsonUnescapeString(content) or "")
+    if translated == "" then
+        reaper.ShowMessageBox(T("Il modello locale non ha restituito una traduzione valida. Verifica che un modello chat sia attivo in LM Studio o Ollama."), T("Traduzione offline locale"), 0)
+        return
+    end
+
+    InlineSetSelection(a, b)
+    InlineInsertText(translated)
+    InlineSetSelection(a, a + #translated)
+end
+
 function DrawInlineSubtitleEditor()
     if not inline_edit then return end
     InitInlineCopione()
@@ -2594,25 +3430,40 @@ function DrawInlineSubtitleEditor()
     elseif action=='faster' then inline_edit.timed_wpm=math.min(240,(inline_edit.timed_wpm or 120)+10)
     elseif action=='tools' then
         gfx.x,gfx.y=gfx.mouse_x,gfx.mouse_y
-        local choice=gfx.showmenu(table.concat({T('Separa frasi per respiro'),T('Selezione: minuscolo'),T('Selezione: MAIUSCOLO'),T('Selezione: iniziale maiuscola'),T('Annulla modifica (Ctrl+Z)'),(inline_edit.import_highlights and '!' or '')..T('Importa grassetto/evidenziato')},'|'))
-        if choice==1 then InlineTransform(ZP_TESTO.breathe)
-        elseif choice==2 then InlineTransform(ZP_TESTO.lower,true)
-        elseif choice==3 then InlineTransform(ZP_TESTO.upper,true)
-        elseif choice==4 then InlineTransform(ZP_TESTO.sentence_case,true)
-        elseif choice==5 then InlineRestoreUndo()
-        elseif choice==6 then inline_edit.import_highlights=not inline_edit.import_highlights end
+        local choice=gfx.showmenu(table.concat({
+            T('Traduci selezione in Italiano (LM Studio)'),
+            T('Traduci selezione in Inglese (LM Studio)'),
+            '',
+            T('Separa frasi per respiro'),
+            T('Selezione: minuscolo'),
+            T('Selezione: MAIUSCOLO'),
+            T('Selezione: iniziale maiuscola'),
+            T('Annulla modifica (Ctrl+Z)'),
+            (inline_edit.import_highlights and '!' or '')..T('Importa grassetto/evidenziato')
+        },'|'))
+        if choice==1 then InlineTranslateWithLMStudio('it')
+        elseif choice==2 then InlineTranslateWithLMStudio('en')
+        elseif choice==3 then InlineTransform(ZP_TESTO.breathe)
+        elseif choice==4 then InlineTransform(ZP_TESTO.lower,true)
+        elseif choice==5 then InlineTransform(ZP_TESTO.upper,true)
+        elseif choice==6 then InlineTransform(ZP_TESTO.sentence_case,true)
+        elseif choice==7 then InlineRestoreUndo()
+        elseif choice==8 then inline_edit.import_highlights=not inline_edit.import_highlights end
     elseif action=='save' then SaveInlineSubtitleEdit()
     elseif action=='cancel' then inline_edit=nil end
 end
 
 local gobbo_word_selection=nil
 local gobbo_word_right_down=false
+local gobbo_word_drag=nil
 function GobboPickWord(item,x,y,w,h,px,py)
     if not item or px<x or px>x+w or py<y or py>y+h then return nil end
     local plan=item.word_plan or item.reading_plan
     if not plan then return nil end
+    gfx.setfont(1, default_font, master_font_size)
+    local line_h = math.floor(master_font_size * 1.55)
     local offset
-    local row=math.max(1,math.min(#plan.rows,math.floor((py-y)/(master_font_size*1.55))+1))
+    local row=math.max(1,math.min(#plan.rows,math.floor((py-y)/math.max(1,line_h))+1))
     local info=plan.rows[row]
     if info and info.first then offset=ZP_TESTO.cursor_in_words(item.notes,info.first,info.last,px-x,gfx.measurestr) end
     if not offset then return nil end
@@ -2620,6 +3471,54 @@ function GobboPickWord(item,x,y,w,h,px,py)
     if not event then return nil end
     local _,guid=reaper.GetSetMediaItemInfo_String(item.item,'GUID','',false)
     return {item=item.item,guid=guid,text=item.notes,first=event.first,last=event.last,x=x,y=y,w=w,h=h}
+end
+local function GobboCleanHighlightTerm(raw_word)
+    local w = trim(tostring(raw_word or ''):gsub('[\r\n]+', ' '))
+    w = w:gsub('^[%p%s«»“”‘’\'"]+', ''):gsub('[%p%s«»“”‘’\'"]+$', '')
+    return trim(w)
+end
+local function GobboWordIsHighlightedOnItem(media_item, raw_word)
+    if not media_item or (reaper.ValidatePtr2 and not reaper.ValidatePtr2(0, media_item, 'MediaItem*')) then return false end
+    local term = GobboCleanHighlightTerm(raw_word)
+    if term == '' then return false end
+    local _, raw = reaper.GetSetMediaItemInfo_String(media_item, 'P_EXT:RythmoBand_HIGHLIGHT', '', false)
+    local terms = ParseHighlightTerms(raw or '')
+    local needle = ZP_TESTO.lower(term)
+    for _, t in ipairs(terms) do
+        if ZP_TESTO.lower(t) == needle then return true end
+    end
+    return false
+end
+function GobboToggleHighlightWord(media_item, raw_word)
+    if not media_item or (reaper.ValidatePtr2 and not reaper.ValidatePtr2(0, media_item, 'MediaItem*')) then return false end
+    local term = GobboCleanHighlightTerm(raw_word)
+    if term == '' then return false end
+    local _, raw = reaper.GetSetMediaItemInfo_String(media_item, 'P_EXT:RythmoBand_HIGHLIGHT', '', false)
+    local terms = ParseHighlightTerms(raw or '')
+    local needle = ZP_TESTO.lower(term)
+    local found = false
+    for i = #terms, 1, -1 do
+        if ZP_TESTO.lower(terms[i]) == needle then
+            table.remove(terms, i)
+            found = true
+        end
+    end
+    if not found then terms[#terms + 1] = term end
+    reaper.Undo_BeginBlock()
+    reaper.GetSetMediaItemInfo_String(media_item, 'P_EXT:RythmoBand_HIGHLIGHT', SerializeHighlightTerms(terms), true)
+    reaper.UpdateItemInProject(media_item)
+    reaper.Undo_EndBlock(found and 'ZP Gobbo: togli evidenziazione parola' or 'ZP Gobbo: evidenzia parola', -1)
+    UpdateItems()
+    return true
+end
+function GobboClearItemHighlights(media_item)
+    if not media_item or (reaper.ValidatePtr2 and not reaper.ValidatePtr2(0, media_item, 'MediaItem*')) then return false end
+    reaper.Undo_BeginBlock()
+    reaper.GetSetMediaItemInfo_String(media_item, 'P_EXT:RythmoBand_HIGHLIGHT', '', true)
+    reaper.UpdateItemInProject(media_item)
+    reaper.Undo_EndBlock('ZP Gobbo: togli evidenziazioni battuta', -1)
+    UpdateItems()
+    return true
 end
 function GobboSelectWord(item,x,y,w,h,px,py)
     local selected=GobboPickWord(item,x,y,w,h,px,py)
@@ -2658,15 +3557,61 @@ function GobboSplitSelectedWord()
     UpdateItems()
 end
 function HandleSubtitleEditDoubleClick(item,x,y,w,h)
-    if inline_edit or search_panel_open then return false end
-    local down=(gfx.mouse_cap&1)~=0
-    if down and not mouse_was_down and gfx.mouse_x>=x and gfx.mouse_x<=x+w and gfx.mouse_y>=y and gfx.mouse_y<=y+h then
-        local now=reaper.time_precise()
-        if last_edit_click_item==item.item and now-last_edit_click_time<=0.35 then
-            last_edit_click_item=nil;last_edit_click_time=0
-            return GobboSelectWord(item,x,y,w,h,gfx.mouse_x,gfx.mouse_y)~=nil
+    if inline_edit or search_panel_open then gobbo_word_drag = nil; return false end
+    local down = (gfx.mouse_cap & 1) ~= 0
+    local shift_down = (gfx.mouse_cap & 8) ~= 0
+    local cmd_down = (gfx.mouse_cap & 4) ~= 0
+    local alt_down = (gfx.mouse_cap & 16) ~= 0
+    local inside = gfx.mouse_x>=x and gfx.mouse_x<=x+w and gfx.mouse_y>=y and gfx.mouse_y<=y+h
+
+    -- Clic fresco (non trascinamento in corso): doppio clic, inizio trascinamento o Alt+clic
+    if down and not mouse_was_down and inside and not shift_down and not cmd_down then
+        local picked = GobboPickWord(item,x,y,w,h,gfx.mouse_x,gfx.mouse_y)
+        local now = reaper.time_precise()
+        if last_edit_click_item == item.item and now - last_edit_click_time <= 0.35 then
+            last_edit_click_item = nil; last_edit_click_time = 0
+            gobbo_word_drag = nil
+            if picked then gobbo_word_selection = picked; return true end
+            return GobboSelectWord(item,x,y,w,h,gfx.mouse_x,gfx.mouse_y) ~= nil
         end
-        last_edit_click_item=item.item;last_edit_click_time=now
+        last_edit_click_item = item.item; last_edit_click_time = now
+        if picked then
+            gobbo_word_drag = { item = item.item, anchor = picked, alt = alt_down, moved = false }
+            if alt_down then
+                gobbo_word_selection = picked
+                return true
+            end
+        end
+        return false
+    end
+
+    -- Trascinamento attivo stile documento Word (1 o piu' parole consecutive)
+    if gobbo_word_drag and gobbo_word_drag.item == item.item then
+        if down then
+            local cur = GobboPickWord(item,x,y,w,h,gfx.mouse_x,gfx.mouse_y)
+            if cur then
+                local a = gobbo_word_drag.anchor
+                if cur.first ~= a.first or cur.last ~= a.last then
+                    gobbo_word_drag.moved = true
+                    gobbo_word_selection = {
+                        item = item.item, guid = a.guid, text = a.text,
+                        first = math.min(a.first, cur.first),
+                        last  = math.max(a.last, cur.last),
+                        x = x, y = y, w = w, h = h
+                    }
+                end
+            end
+            return true
+        else
+            local drag = gobbo_word_drag
+            gobbo_word_drag = nil
+            if drag.alt and gobbo_word_selection and gobbo_word_selection.item == item.item then
+                local sel = gobbo_word_selection
+                GobboToggleHighlightWord(sel.item, sel.text:sub(sel.first, sel.last))
+                return true
+            end
+            return drag.moved
+        end
     end
     return false
 end
@@ -2693,32 +3638,192 @@ function GobboMergeBattute(list)
     gobbo_word_selection=nil
     UpdateItems()
 end
+local studio_last_clicked_item = nil
+local gobbo_multi_sel = {} -- mappa [MediaItem*] = true per selezione blocco nativa del Gobbo
+
+local function GobboMultiSelList()
+    local list = {}
+    for _, ci in ipairs(cached_items or {}) do
+        if ci.item and gobbo_multi_sel[ci.item] and (not reaper.ValidatePtr2 or reaper.ValidatePtr2(0, ci.item, "MediaItem*")) then
+            list[#list + 1] = ci.item
+        end
+    end
+    return list
+end
+
+local function GobboClearMultiSel()
+    gobbo_multi_sel = {}
+    studio_last_clicked_item = nil
+end
+
+local function OpenBlockInNativeNotes(raw_items)
+    local entries = {}
+    for _, it in ipairs(raw_items or {}) do
+        if it and (not reaper.ValidatePtr2 or reaper.ValidatePtr2(0, it, "MediaItem*")) and reaper.GetMediaItemNumTakes(it) == 0 then
+            local pos = reaper.GetMediaItemInfo_Value(it, "D_POSITION")
+            local len = reaper.GetMediaItemInfo_Value(it, "D_LENGTH")
+            local _, txt = reaper.GetSetMediaItemInfo_String(it, "P_NOTES", "", false)
+            entries[#entries + 1] = {
+                item = it,
+                pos = pos,
+                len = len,
+                text = trim((txt or ""):gsub("\r\n", "\n"):gsub("\r", "\n"):gsub("\n+", " ")),
+            }
+        end
+    end
+    if #entries == 0 then return end
+    table.sort(entries, function(a, b) return a.pos < b.pos end)
+
+    local target_it = entries[1].item
+    if #entries == 1 then
+        -- Salva l'originale prima di aprire le Note native (cosi' resta traccia anche se modificato li')
+        local _, cur_orig = reaper.GetSetMediaItemInfo_String(target_it, "P_EXT:ZP_GOBBO_ORIG", "", false)
+        if trim(cur_orig or "") == "" and entries[1].text ~= "" then
+            reaper.GetSetMediaItemInfo_String(target_it, "P_EXT:ZP_GOBBO_ORIG", entries[1].text, true)
+        end
+    else
+        local track = reaper.GetMediaItem_Track(entries[1].item)
+        if not track then return end
+        local first_pos = entries[1].pos
+        local last_end = entries[1].pos + entries[1].len
+        local texts = {}
+        for _, e in ipairs(entries) do
+            if e.pos + e.len > last_end then last_end = e.pos + e.len end
+            if e.text ~= "" then texts[#texts + 1] = e.text end
+        end
+        local joined = table.concat(texts, " ")
+
+        reaper.Undo_BeginBlock()
+        -- Passa la traccia testi a Fixed Item Lanes (2) cosi' i vecchi item in mute e il nuovo item restano ben visibili su lane separate
+        if math.floor(reaper.GetMediaTrackInfo_Value(track, "I_FREEMODE") + 0.5) ~= 2 then
+            reaper.SetMediaTrackInfo_Value(track, "I_FREEMODE", 2)
+        end
+        local max_old_lane = 0
+        for _, e in ipairs(entries) do
+            local ln = math.max(0, math.floor(reaper.GetMediaItemInfo_Value(e.item, "I_FIXEDLANE") + 0.5))
+            if ln > max_old_lane then max_old_lane = ln end
+            reaper.SetMediaItemInfo_Value(e.item, "B_MUTE", 1)
+            reaper.UpdateItemInProject(e.item)
+        end
+        local target_lane = max_old_lane + 1
+        local cur_lanes = math.floor(reaper.GetMediaTrackInfo_Value(track, "I_NUMFIXEDLANES") + 0.5)
+        if cur_lanes < target_lane + 1 then
+            reaper.SetMediaTrackInfo_Value(track, "I_NUMFIXEDLANES", target_lane + 1)
+        end
+        local new_it = reaper.AddMediaItemToTrack(track)
+        reaper.SetMediaItemInfo_Value(new_it, "D_POSITION", first_pos)
+        reaper.SetMediaItemInfo_Value(new_it, "D_LENGTH", math.max(0.2, last_end - first_pos))
+        reaper.SetMediaItemInfo_Value(new_it, "I_FIXEDLANE", target_lane)
+        reaper.SetMediaItemInfo_Value(new_it, "I_CUSTOMCOLOR", NativeColor(COLOR_SUBS))
+        reaper.GetSetMediaItemInfo_String(new_it, "P_NOTES", joined, true)
+        reaper.GetSetMediaItemInfo_String(new_it, "P_EXT:ZP_GOBBO_ORIG", joined, true)
+        UpdateSubtitleItemName(new_it, joined)
+        reaper.UpdateItemInProject(new_it)
+        reaper.Undo_EndBlock(string.format("ZP Studio Suite: crea frase unica da %d battute (originali in mute)", #entries), -1)
+        target_it = new_it
+        UpdateItems()
+    end
+
+    GobboClearMultiSel()
+    reaper.SelectAllMediaItems(0, false)
+    reaper.SetMediaItemSelected(target_it, true)
+    reaper.UpdateArrange()
+    reaper.Main_OnCommand(40850, 0) -- Item: Show notes for items...
+end
+
 function HandleGobboWordAnchorMenu(item,x,y,w,h)
     if inline_edit or search_panel_open or (gfx.mouse_cap&2)==0 or gobbo_word_right_down then return end
     if gfx.mouse_x<x or gfx.mouse_x>x+w or gfx.mouse_y<y or gfx.mouse_y>y+h then return end
     gobbo_word_right_down=true
-    -- Dopo il doppio clic il punto rimane quello scelto, anche se il testo continua a scorrere.
-    local s=gobbo_word_selection
+    -- Dopo il doppio clic o trascinamento la selezione rimane quella scelta, anche se il testo scorre.
+    local s = gobbo_word_selection
     if not s or s.item~=item.item or not GobboWordSelectionValid() then
-        s=GobboSelectWord(item,x,y,w,h,gfx.mouse_x,gfx.mouse_y)
+        s = GobboSelectWord(item,x,y,w,h,gfx.mouse_x,gfx.mouse_y)
     end
     if not s then return end
+    local picked_word = GobboCleanHighlightTerm(s.text:sub(s.first, s.last))
+    local short_lbl = #picked_word > 32 and (picked_word:sub(1, 30) .. '…') or picked_word
+    local word_is_hl = picked_word ~= '' and GobboWordIsHighlightedOnItem(s.item, picked_word) or false
+    local has_any_hl = #(item.highlights or {}) > 0
     local target=reaper.GetCursorPosition()
     local _,sync_key=reaper.GetSetMediaItemInfo_String(item.item,'P_EXT:ZP_SYNC_KEY','',false)
     local can_split=item.timed_scroll and sync_key=='' and reaper.GetMediaItemNumTakes(item.item)==0
     gfx.x,gfx.y=gfx.mouse_x,gfx.mouse_y
-    local menu=T('Edita testo…')..'|'..(item.timed_scroll and '' or '#')..T('Aggiungi promemoria su questa parola…')..'|'..(can_split and '' or '#')..T('Dividi prima di questa parola')
     local merge_selected,merge_next=GobboMergeCandidates(item.item)
-    menu=menu..'||'..(merge_next and '' or '#')..T('Unisci con la battuta successiva')..'|'..(#merge_selected>=2 and '' or '#')..T('Unisci le battute selezionate in timeline')
-    if #(item.anchors or {})>0 then menu=menu..'|'..T('Scollega i marker di questo testo') end
-    local choice=gfx.showmenu(menu)
-    if choice==1 then GobboEditSelectedWord()
-    elseif choice==2 and item.timed_scroll then
+    local block_selected = GobboMultiSelList()
+    if #block_selected < 2 then block_selected = merge_selected end
+    local parts, slot_actions = {}, {}
+    local slot = 0
+    local function add_m(label, act)
+        parts[#parts + 1] = label
+        if label ~= "" and label:sub(1, 1) ~= ">" then
+            slot = slot + 1
+            if act then slot_actions[slot] = act end
+        end
+    end
+
+    if #block_selected >= 2 then
+        add_m(string.format(T('Edita blocco (%d battute · mantiene gli item)…'), #block_selected), 'edit_multi')
+        add_m(string.format(T('Apri frase intera nelle Note native (muta i %d originali)…'), #block_selected), 'native_notes_block')
+    else
+        add_m(T('Edita testo…'), 'edit_one')
+        add_m(T('Apri nelle Note native REAPER (Translate macOS)…'), 'native_notes')
+    end
+    if picked_word ~= '' then
+        add_m(string.format(word_is_hl and T('Togli evidenziazione "%s" (E / Alt+trascina)') or T('Evidenzia "%s" (E / Alt+trascina)'), short_lbl), 'toggle_hl')
+    end
+    if has_any_hl then
+        add_m(T('Togli tutte le evidenziazioni della battuta'), 'clear_hl')
+    end
+    if item.edited then
+        add_m(T('Torna al copione (ripristina originale)'), 'restore_orig')
+    end
+    local edited_cnt = CountEditedItems()
+    if edited_cnt > 0 then
+        add_m((show_edited_originals and '!' or '') .. T('Mostra testo originale sotto le modifiche'), 'toggle_orig')
+        add_m(string.format(T('Copia elenco modifiche al copione (%d)…'), edited_cnt), 'export_edits')
+    end
+    add_m(T('Aggiungi nota qui…'), 'add_note')
+    add_m((item.timed_scroll and '' or '#')..T('Aggiungi promemoria su questa parola…'), item.timed_scroll and 'add_anchor' or nil)
+    add_m((can_split and '' or '#')..T('Dividi prima di questa parola'), can_split and 'split' or nil)
+    add_m('', nil)
+    add_m((merge_next and '' or '#')..T('Unisci con la battuta successiva'), merge_next and 'merge_next' or nil)
+    add_m((#merge_selected>=2 and '' or '#')..T('Unisci le battute selezionate in timeline'), #merge_selected>=2 and 'merge_sel' or nil)
+    if #(item.anchors or {})>0 then
+        add_m(T('Scollega i marker di questo testo'), 'unlink_anchors')
+    end
+
+    local choice=gfx.showmenu(table.concat(parts, '|'))
+    local act = (choice and choice > 0) and slot_actions[choice] or nil
+    if act=='toggle_hl' then
+        GobboToggleHighlightWord(s.item, picked_word)
+    elseif act=='clear_hl' then
+        GobboClearItemHighlights(s.item)
+    elseif act=='edit_one' then GobboEditSelectedWord()
+    elseif act=='edit_multi' then
+        StartMultiItemInlineEdit(block_selected)
+        GobboClearMultiSel()
+    elseif act=='native_notes' then
+        OpenBlockInNativeNotes({ item.item })
+    elseif act=='native_notes_block' then
+        OpenBlockInNativeNotes(block_selected)
+    elseif act=='restore_orig' then
+        RestoreOriginalText(item.item)
+    elseif act=='toggle_orig' then
+        show_edited_originals = not show_edited_originals
+        reaper.SetExtState(settings_section, "show_edited_originals", show_edited_originals and "1" or "0", true)
+        RecalculateDocumentLayout()
+    elseif act=='export_edits' then
+        ExportEditedScriptReport()
+    elseif act=='add_note' then
+        if item.pos then reaper.SetEditCurPos(item.pos, false, false) end
+        InsertNoteAtCurrentPosition()
+    elseif act=='add_anchor' then
         if GobboWordSelectionValid() then AddGobboWordAnchor(item,s.first,target) end
-    elseif choice==3 and can_split then GobboSplitSelectedWord()
-    elseif choice==4 and merge_next then GobboMergeBattute({item.item,merge_next})
-    elseif choice==5 and #merge_selected>=2 then GobboMergeBattute(merge_selected)
-    elseif choice==6 and #(item.anchors or {})>0 then
+    elseif act=='split' then GobboSplitSelectedWord()
+    elseif act=='merge_next' then GobboMergeBattute({item.item,merge_next})
+    elseif act=='merge_sel' then GobboMergeBattute(merge_selected)
+    elseif act=='unlink_anchors' then
         reaper.Undo_BeginBlock()
         reaper.GetSetMediaItemInfo_String(item.item,'P_EXT:ZP_GOBBO_ANCHORS','',true)
         reaper.UpdateItemInProject(item.item)
@@ -2729,31 +3834,82 @@ end
 function DrawGobboWordSelection(item,x,y,line_h)
     local s=gobbo_word_selection
     if not s or s.item~=item.item or s.text~=item.notes then return end
-    local event=ZP_TESTO.word_event(item.word_plan or item.reading_plan,s.first)
-    if not event then return end
-    local row=math.floor(event.row)
-    local py=y+row*line_h
-    local words={};for word in (item.lines[row+1] or ''):gmatch('%S+') do words[#words+1]=word end
-    local col=math.floor((event.row-row)*#words+0.5)
-    local prefix=col>0 and table.concat(words,' ',1,col)..' ' or ''
-    local px=x+gfx.measurestr(prefix)
-    local width=gfx.measurestr(item.notes:sub(event.first,event.last))
-    if py>=0 and py<gfx.h then
-        gfx.set(0.25,0.65,1,0.28);gfx.rect(px-2,py-2,width+4,line_h,1)
-        gfx.set(0.35,0.75,1,1);gfx.rect(px-2,py-2,2,line_h,1)
+    local plan=item.word_plan or item.reading_plan
+    if not plan then return end
+    gfx.setfont(1, default_font, master_font_size)
+    -- Disegna la selezione blu su 1 o piu' parole consecutive (anche su piu' righe, stile Word)
+    local space_w = gfx.measurestr(' ')
+    local scan_pos = 1
+    for r_idx, line in ipairs(item.lines or {}) do
+        local py = y + (r_idx - 1) * line_h
+        local cx = x
+        local first_in_row = true
+        local row_sel_x1, row_sel_x2 = nil, nil
+        for word in line:gmatch('%S+') do
+            if not first_in_row then cx = cx + space_w end
+            first_in_row = false
+            local ww = gfx.measurestr(word)
+            local wf, wl = item.notes:find(word, scan_pos, true)
+            if wf then
+                scan_pos = wl + 1
+                if wl >= s.first and wf <= s.last then
+                    if not row_sel_x1 then row_sel_x1 = cx end
+                    row_sel_x2 = cx + ww
+                end
+            end
+            cx = cx + ww
+        end
+        if row_sel_x1 and py >= -line_h and py < gfx.h then
+            local sw = math.max(4, row_sel_x2 - row_sel_x1)
+            gfx.set(0.25, 0.65, 1, 0.30); gfx.rect(row_sel_x1 - 3, py - 2, sw + 6, line_h, 1)
+            gfx.set(0.35, 0.75, 1, 0.95); gfx.rect(row_sel_x1 - 3, py - 2, sw + 6, line_h, 0)
+            gfx.rect(row_sel_x1 - 3, py - 2, 3, line_h, 1)
+        end
     end
 end
 
 function HandleStudioItemClick(item, x, y, w, h)
-    if not item or not studio_edit_mode or inline_edit or search_panel_open then return end
+    if not item or inline_edit or search_panel_open then return end
+    if (gfx.mouse_cap & 16) ~= 0 then return end -- Alt+clic riservato all'evidenziatore parola
     local mx, my = gfx.mouse_x, gfx.mouse_y
     local hover = mx >= x and mx <= x + w and my >= y and my <= y + h
     local mouse_down = (gfx.mouse_cap & 1) == 1
     if hover and mouse_down and not mouse_was_down then
-        -- Il clic seleziona; la navigazione esplicita resta a ricerca, rotella e scrollbar.
-        reaper.Main_OnCommand(40289, 0) -- Unselect all items
-        reaper.SetMediaItemSelected(item, true)
-        reaper.UpdateArrange()
+        local shift_down = (gfx.mouse_cap & 8) == 8
+        local cmd_down = (gfx.mouse_cap & 4) == 4
+        if shift_down and studio_last_clicked_item and (not reaper.ValidatePtr2 or reaper.ValidatePtr2(0, studio_last_clicked_item, "MediaItem*")) then
+            -- Shift + clic nel Gobbo: seleziona tutte le battute comprese tra l'ancora e questa
+            local p1 = reaper.GetMediaItemInfo_Value(studio_last_clicked_item, "D_POSITION")
+            local p2 = reaper.GetMediaItemInfo_Value(item, "D_POSITION")
+            local lo, hi = math.min(p1, p2) - 0.001, math.max(p1, p2) + 0.001
+            gobbo_multi_sel = {}
+            for _, ci in ipairs(cached_items or {}) do
+                if ci.item and (not reaper.ValidatePtr2 or reaper.ValidatePtr2(0, ci.item, "MediaItem*")) and ci.pos >= lo and ci.pos <= hi then
+                    gobbo_multi_sel[ci.item] = true
+                end
+            end
+        elseif cmd_down then
+            -- Cmd/Ctrl + clic: aggiunge o toglie la singola battuta dal blocco
+            if studio_last_clicked_item and next(gobbo_multi_sel) == nil then
+                gobbo_multi_sel[studio_last_clicked_item] = true
+            end
+            if gobbo_multi_sel[item] then
+                gobbo_multi_sel[item] = nil
+            else
+                gobbo_multi_sel[item] = true
+            end
+            studio_last_clicked_item = item
+        else
+            -- Clic semplice: pulisce SEMPRE la selezione multipla e imposta solo l'ancora
+            gobbo_multi_sel = {}
+            studio_last_clicked_item = item
+            if studio_edit_mode then
+                reaper.SelectAllMediaItems(0, false)
+                reaper.SetMediaItemSelected(item, true)
+                reaper.UpdateArrange()
+                MarkInternalProjectStateChange()
+            end
+        end
     end
 end
 
@@ -2819,14 +3975,34 @@ end
 
 function DrawCharacterTags(item,x,y,end_y,is_active)
     local note=(item.person_notes or {})[1]
-    if not note or y<0 or y>gfx.h-24 then return end
+    local r, g, b, label
+    if note then
+        r, g, b = note.r, note.g, note.b
+        label = trim(note.role or note.text or '')
+    elseif (selected_text_track_guid == READ_ALL or selected_text_track_guid == READ_MULTI) and item.show_flow_badge then
+        local palette = {
+            { 0.34, 0.72, 0.96 },
+            { 0.40, 0.84, 0.56 },
+            { 0.94, 0.68, 0.30 },
+            { 0.82, 0.52, 0.92 },
+            { 0.94, 0.46, 0.52 },
+            { 0.36, 0.82, 0.82 },
+            { 0.86, 0.80, 0.36 },
+            { 0.64, 0.68, 0.94 },
+        }
+        local col = palette[((item.flow or 1) - 1) % #palette + 1]
+        r, g, b = col[1], col[2], col[3]
+        label = TextFlowDisplayName(item.track_name)
+    else
+        return
+    end
+    if y<0 or y>gfx.h-24 then return end
     local bw=speaker_shoulder_w-8
-    gfx.set(note.r,note.g,note.b,is_active and 0.30 or 0.15)
+    gfx.set(r,g,b,is_active and 0.30 or 0.15)
     ZP_UI.fill_round(x-speaker_shoulder_w,y,bw,24,4)
-    gfx.set(note.r,note.g,note.b,is_active and 1 or 0.55)
+    gfx.set(r,g,b,is_active and 1 or 0.55)
     gfx.rect(x-speaker_shoulder_w,y,3,24,1)
     gfx.setfont(3,'Arial',12,'b')
-    local label=trim(note.role or note.text or '')
     if gfx.measurestr(label)>bw-14 then
         while #label>0 and gfx.measurestr(label..'…')>bw-14 do label=label:sub(1,Utf8PrevCursor(label,#label+1)-1) end
         label=label..'…'
@@ -2868,6 +4044,15 @@ function RecalculateDocumentLayout()
     local last_region_name = nil
     cached_headers = {}
     
+    local cache_key = string.format("%d|%d|%s|%d", available_w, master_font_size, tostring(default_font), show_edited_originals and 1 or 0)
+    if wrap_layout_cache.key ~= cache_key then
+        wrap_layout_cache.key = cache_key
+        wrap_layout_cache.entries = {}
+        wrap_layout_cache.orig = {}
+    end
+    local wc_entries = wrap_layout_cache.entries
+    local wc_orig = wrap_layout_cache.orig
+
     for _, item in ipairs(cached_items) do
         local region = FindRegionForPosition(item.pos)
         local region_name = region and region.name or nil
@@ -2878,15 +4063,42 @@ function RecalculateDocumentLayout()
             last_region_name = region_name
         end
 
-        item.lines = WrapText(item.notes or "", available_w)
-        item.reading_plan=item.timed_scroll and ZP_TESTO.reading_plan(item.notes,item.lines,item.pause_weight,item.len,item.timed_wpm,item.timing) or nil
-        if item.reading_plan then item.reading_plan.reminders=ZP_TESTO.reminder_markers(item.reading_plan,item.anchors,item.anchor_markers or {}) end
-        item.word_plan=item.reading_plan or ZP_TESTO.reading_plan(item.notes,item.lines)
-        item.total_words = CountWords(item.lines)
+        local ntxt = item.notes or ""
+        local ce = wc_entries[ntxt]
+        if not ce then
+            local lines = WrapText(ntxt, available_w)
+            ce = {
+                lines = lines,
+                word_plan = ZP_TESTO.reading_plan(ntxt, lines),
+                total_words = CountWords(lines),
+            }
+            wc_entries[ntxt] = ce
+        end
+        item.lines = ce.lines
+        item.reading_plan = item.timed_scroll and ZP_TESTO.reading_plan(item.notes, item.lines, item.pause_weight, item.len, item.timed_wpm, item.timing) or nil
+        if item.reading_plan then item.reading_plan.reminders = ZP_TESTO.reminder_markers(item.reading_plan, item.anchors, item.anchor_markers or {}) end
+        item.word_plan = item.reading_plan or ce.word_plan
+        item.total_words = ce.total_words
         
         -- Start Y del blocco di testo nel documento virtuale
         item.doc_start_y = current_y
-        item.pixel_height = #item.lines * line_h
+        item.text_height = #item.lines * line_h
+        item.orig_lines = nil
+        item.orig_height = 0
+        if show_edited_originals and item.edited and item.orig_text and item.orig_text ~= "" then
+            local orig_fs = math.max(12, math.floor(master_font_size * 0.52))
+            local orig_lh = math.floor(orig_fs * 1.35)
+            local oc = wc_orig[item.orig_text]
+            if not oc then
+                gfx.setfont(1, default_font, orig_fs)
+                oc = WrapText("Orig: " .. item.orig_text:gsub("\n+", " "), available_w)
+                wc_orig[item.orig_text] = oc
+                gfx.setfont(1, default_font, master_font_size)
+            end
+            item.orig_lines = oc
+            item.orig_height = (#item.orig_lines * orig_lh) + 4
+        end
+        item.pixel_height = item.text_height + item.orig_height
         
         -- Aggiorna cursore per l'item successivo
         current_y = current_y + item.pixel_height + spacing_between_items
@@ -2909,6 +4121,7 @@ function NoteTouchesTextItem(note, item)
 end
 
 function CollectCharacterNotesForRange(pos, len)
+    if not cached_character_notes or #cached_character_notes == 0 then return {} end
     local matches = {}
     for _, note in ipairs(cached_character_notes) do
         if NoteTouchesTextItem(note, {pos=pos, len=len}) then
@@ -3134,6 +4347,65 @@ function CollectNotes()
     return notes
 end
 
+function GobboFileExists(p)
+    local f = io.open(p, "rb")
+    if f then f:close(); return true end
+    return false
+end
+
+function IsTrackOrParentMuted(tr)
+    local cur = tr
+    while cur do
+        if reaper.GetMediaTrackInfo_Value(cur, "B_MUTE") >= 0.5 then return true end
+        cur = reaper.GetParentTrack and reaper.GetParentTrack(cur) or nil
+    end
+    return false
+end
+
+function IsTextTrackVoiceMuted(tr, voice_by_guid)
+    local _, vguid = reaper.GetSetMediaTrackInfo_String(tr, "P_EXT:ZP_VOICE", "", false)
+    if not vguid or vguid == "" then return false end
+    local base_guid = vguid:match("^([^|]+)") or vguid
+    local vtr = voice_by_guid and voice_by_guid[base_guid] or nil
+    if not vtr then return false end
+    return IsTrackOrParentMuted(vtr)
+end
+
+function ItemSourceKind(item, sidecar_cache)
+    local _, k = reaper.GetSetMediaItemInfo_String(item, "P_EXT:ZP_SOURCE_KIND", "", false)
+    if k == "srt" or k == "json" then return k end
+    local _, sp = reaper.GetSetMediaItemInfo_String(item, "P_EXT:RythmoBand_SRT_PATH", "", false)
+    if not sp or sp == "" then
+        local _, sf = reaper.GetSetMediaItemInfo_String(item, "P_EXT:RythmoBand_SRT_FILE", "", false)
+        sp = sf or ""
+    end
+    if sp ~= "" then
+        return sp:lower():match("%.json$") and "json" or "srt"
+    end
+    local _, srckey = reaper.GetSetMediaItemInfo_String(item, "P_EXT:ZP_SYNC_SRCKEY", "", false)
+    local audio_path = srckey and srckey:match("^([^|]*)") or ""
+    if audio_path ~= "" then
+        local cached = sidecar_cache and sidecar_cache[audio_path]
+        if cached == nil then
+            local base = audio_path:gsub("%.[^./\\]+$", "")
+            local has_srt = GobboFileExists(base .. ".srt")
+            local has_json = GobboFileExists(base .. ".zpwords.json")
+            if has_json and not has_srt then cached = "json"
+            elseif has_srt and not has_json then cached = "srt"
+            else cached = "" end
+            if sidecar_cache then sidecar_cache[audio_path] = cached end
+        end
+        return cached
+    end
+    return ""
+end
+
+function ItemMatchesSourceFilter(kind, filter)
+    if filter == "srt_only" then return kind ~= "json" end
+    if filter == "json_only" then return kind ~= "srt" end
+    return true
+end
+
 -- =============================================
 function UpdateItems()
     local gobbo_markers=ZP_TESTO.timeline_markers(reaper)
@@ -3145,20 +4417,43 @@ function UpdateItems()
     cached_character_notes = CollectCharacterNotes()
     BuildCharacterLanes()
     cached_items = {}
+    local voice_by_guid = {}
+    for ti = 0, reaper.CountTracks(0) - 1 do
+        local tr = reaper.GetTrack(0, ti)
+        voice_by_guid[reaper.GetTrackGUID(tr)] = tr
+    end
+    local cur_proj = reaper.EnumProjects(-1)
+    local now_cache = reaper.time_precise()
+    if sidecar_kind_cache.project ~= cur_proj or now_cache >= sidecar_kind_cache.expires then
+        sidecar_kind_cache.project = cur_proj
+        sidecar_kind_cache.expires = now_cache + 15.0
+        sidecar_kind_cache.map = {}
+    end
+    local sidecar_cache = sidecar_kind_cache.map
+    local cur_src_filter = GetGobboSourceFilter()
     local flow_tracks = {}
     if selected_text_track_guid == READ_ALL then
-        for _, entry in ipairs(CollectTextFlowTracks()) do flow_tracks[#flow_tracks + 1] = entry.track end
-    elseif track then
+        for _, entry in ipairs(CollectTextFlowTracks()) do
+            if not IsTrackOrParentMuted(entry.track) and not IsTextTrackVoiceMuted(entry.track, voice_by_guid) then
+                flow_tracks[#flow_tracks + 1] = entry.track
+            end
+        end
+    elseif selected_text_track_guid == READ_MULTI then
+        for _, entry in ipairs(MultiFlowEntries()) do
+            if not IsTrackOrParentMuted(entry.track) then
+                flow_tracks[#flow_tracks + 1] = entry.track
+            end
+        end
+    elseif track and not IsTrackOrParentMuted(track) then
         flow_tracks[1] = track
     end
     for flow_index, track in ipairs(flow_tracks) do
         for i=0, reaper.CountTrackMediaItems(track)-1 do
             local item = reaper.GetTrackMediaItem(track, i)
+            if reaper.GetMediaItemInfo_Value(item, "B_MUTE") < 0.5
+                and ItemMatchesSourceFilter(ItemSourceKind(item, sidecar_cache), cur_src_filter) then
             local pos   = reaper.GetMediaItemInfo_Value(item, "D_POSITION")
             local len   = reaper.GetMediaItemInfo_Value(item, "D_LENGTH")
-            local person_notes = CollectCharacterNotesForRange(pos, len)
-            local has_note = #person_notes > 0
-
             local color = GetDisplayedItemColor(item, COLOR_SUBS)
             local _, notes = reaper.GetSetMediaItemInfo_String(item, "P_NOTES", "", false)
             notes=(notes or ''):gsub('\r\n','\n'):gsub('\r','\n')
@@ -3171,10 +4466,16 @@ function UpdateItems()
             local _, pause_weight = reaper.GetSetMediaItemInfo_String(item, "P_EXT:ZP_TIMED_SCROLL_PAUSE_WEIGHT", "", false)
             local _, timed_wpm = reaper.GetSetMediaItemInfo_String(item, "P_EXT:ZP_TIMED_SCROLL_WPM", "", false)
             local _, anchor_raw = reaper.GetSetMediaItemInfo_String(item, "P_EXT:ZP_GOBBO_ANCHORS", "", false)
+            local _, orig_raw = reaper.GetSetMediaItemInfo_String(item, "P_EXT:ZP_GOBBO_ORIG", "", false)
+            orig_raw = (orig_raw or ''):gsub('\r\n', '\n'):gsub('\r', '\n')
+            local is_edited = (orig_raw ~= "" and trim(orig_raw) ~= trim(notes))
+            local person_notes = CollectCharacterNotesForRange(pos, len)
+            local has_note = #person_notes > 0
             
             local r, g, b = ColorToRGB(color, COLOR_SUBS)
             
-            table.insert(cached_items, {item=item, pos=pos, len=len, notes=notes, highlights=ParseHighlightTerms(highlight_raw), timed_scroll=timed_scroll == "1", pause_weight=tonumber(pause_weight) or 4, timed_wpm=tonumber(timed_wpm) or 120, timing=timing, anchors=ZP_TESTO.parse_anchors(anchor_raw), anchor_markers=gobbo_markers, has_note=has_note, person_notes=person_notes, r=r, g=g, b=b, flow=flow_index, track_name=GetTrackName(track), source_file=SyncSourceFileName(item)})
+            table.insert(cached_items, {item=item, pos=pos, len=len, notes=notes, orig_text=orig_raw, edited=is_edited, highlights=ParseHighlightTerms(highlight_raw), timed_scroll=timed_scroll == "1", pause_weight=tonumber(pause_weight) or 4, timed_wpm=tonumber(timed_wpm) or 120, timing=timing, anchors=ZP_TESTO.parse_anchors(anchor_raw), anchor_markers=gobbo_markers, has_note=has_note, person_notes=person_notes, r=r, g=g, b=b, flow=flow_index, track_name=GetTrackName(track), source_file=SyncSourceFileName(item)})
+            end
         end
     end
     -- Ordine cronologico rigidissimo! È un copione. A parita' di tempo, l'ordine delle tracce.
@@ -3182,6 +4483,32 @@ function UpdateItems()
         if a.pos ~= b.pos then return a.pos < b.pos end
         return a.flow < b.flow
     end)
+    -- Difesa contro ripetizioni consecutive "… testo" dello stesso flusso (tagli multipli).
+    local deduped, last_by_flow = {}, {}
+    for _, it in ipairs(cached_items) do
+        local raw = tostring(it.notes or "")
+        local is_carry = false
+        local base_text = raw
+        if raw:sub(1, 4) == "\226\128\166 " or raw:sub(1, 4) == "... " then
+            is_carry = true
+            base_text = raw:sub(5)
+        end
+        local prev = last_by_flow[it.flow]
+        if is_carry and prev and prev._base_text == base_text and it.pos <= (prev.pos + prev.len) + 4.0 then
+            prev.len = math.max(prev.len, (it.pos + it.len) - prev.pos)
+        else
+            it._base_text = base_text
+            deduped[#deduped + 1] = it
+            last_by_flow[it.flow] = it
+        end
+    end
+    local prev_flow = nil
+    for _, it in ipairs(deduped) do
+        it._base_text = nil
+        it.show_flow_badge = (it.flow ~= prev_flow)
+        prev_flow = it.flow
+    end
+    cached_items = deduped
     
     RecalculateDocumentLayout()
     if search_panel_open then search_results_dirty=true; search_results_deadline=reaper.time_precise()+0.15 end
@@ -3241,9 +4568,9 @@ function GobboAccessibleStatus()
         show_timecode and T("Timecode visibile.") or T("Timecode nascosto."),
         theme_mode == "dark" and T("Tema scuro.") or (theme_mode == "light" and T("Tema chiaro.") or T("Tema medio.")),
         full_contrast and T("Contrasto pieno.") or T("Contrasto sfumato."),
-        string.format(T("Flusso testi %s."), CurrentTextFlowLabel()),
+        string.format(T("Flusso testi %s."), CurrentTextFlowLabel(true)),
         word_follow and T("Parola per parola attiva.") or T("Parola per parola spenta."),
-        fixed_block_mode and T("Scorrimento continuo spento: testo a scatti, una battuta alla volta.") or T("Scorrimento continuo attivo."),
+        fixed_block_mode and T("Scorrimento continuo spento: scorrimento manuale.") or T("Scorrimento continuo attivo."),
         countdown_alert and T("Conto alla rovescia attivo.") or T("Conto alla rovescia spento."),
         beep.on and T("Bip attivo.") or T("Bip spento."),
         notes_panel_open and T("Pannello note aperto.") or T("Pannello note chiuso."),
@@ -3302,10 +4629,10 @@ function OpenGobboAccessibleMenu()
         GobboAccessibleSpeak(show_timecode and T("Timecode visibile.") or T("Timecode nascosto."))
     elseif choice == 3 then
         CycleTextFlow(-1)
-        GobboAccessibleSpeak(string.format(T("Flusso testi %s."), CurrentTextFlowLabel()))
+        GobboAccessibleSpeak(string.format(T("Flusso testi %s."), CurrentTextFlowLabel(true)))
     elseif choice == 4 then
         CycleTextFlow(1)
-        GobboAccessibleSpeak(string.format(T("Flusso testi %s."), CurrentTextFlowLabel()))
+        GobboAccessibleSpeak(string.format(T("Flusso testi %s."), CurrentTextFlowLabel(true)))
     elseif choice == 5 then
         word_follow = not word_follow
         SaveSettings()
@@ -3313,7 +4640,7 @@ function OpenGobboAccessibleMenu()
     elseif choice == 6 then
         fixed_block_mode = not fixed_block_mode
         SaveSettings()
-        GobboAccessibleSpeak(fixed_block_mode and T("Scorrimento continuo spento: testo a scatti, una battuta alla volta.") or T("Scorrimento continuo attivo."))
+        GobboAccessibleSpeak(fixed_block_mode and T("Scorrimento continuo spento: scorrimento manuale.") or T("Scorrimento continuo attivo."))
     elseif choice == 7 then
         countdown_alert = not countdown_alert
         SaveSettings()
@@ -3391,67 +4718,124 @@ end
 function DrawSearchPanel(w, h)
     if not search_panel_open then SearchPanelBottom = nil; return end
     RefreshSearchResults(false)
-    local panel_w = math.min(680, math.max(80, w - 16))
-    local x = math.max(4, math.min(w - panel_w - 4, math.floor((w - panel_w) / 2)))
-    local header_h = search_replace_open and 86 or 56
-    local max_panel_h = math.max(0, math.min(560, h - 8, math.max(header_h + 24, math.floor(h * 0.6))))
-    local y = math.max(0, math.min(36, h - max_panel_h - 4))
+    local spw_now = panels_hidden and 0 or (sidebar_collapsed and 44 or side_panel_w)
+    local notes_now = (not panels_hidden and notes_panel_open) and NOTES_PANEL_W or 0
+    local x = notes_now
+    local panel_w = math.max(260, w - spw_now - notes_now)
+    local header_h = search_replace_open and 88 or 58
+    local max_panel_h = math.max(header_h + 12, math.min(460, math.floor(h * 0.48)))
+    local y = 0
     local row_h = search_replace_open and 74 or 52
-    local list_h = math.max(0, max_panel_h - header_h - 20)
-    local visible_rows = math.min(8, math.floor(list_h / row_h))
+    local list_h = math.max(0, max_panel_h - header_h - 14)
+    local visible_rows = math.min(6, math.floor(list_h / row_h))
     local overflow_h = search_results_total > #search_results and 24 or 0
-    local empty_h = search_results_total == 0 and 28 or 0
-    local panel_h = math.min(max_panel_h, header_h + math.min(visible_rows, #search_results) * row_h + overflow_h + empty_h + 12)
-    y = math.max(0, math.min(y, h - panel_h - 4))
+    local empty_h = search_results_total == 0 and 26 or 0
+    local panel_h = math.min(max_panel_h, header_h + math.min(visible_rows, #search_results) * row_h + overflow_h + empty_h + 10)
     local pad = 10
 
-    SearchPanelBottom = y + panel_h -- la finestra Modifica battuta si mette subito sotto
-    gfx.set(0.08, 0.075, 0.065, 0.97); gfx.rect(x, y, panel_w, panel_h, 1)
+    SearchPanelBottom = y + panel_h -- tutto il testo del gobbo e la modifica stanno subito sotto
+    gfx.set(0.08, 0.075, 0.065, 1.0); gfx.rect(x, y, panel_w, panel_h, 1)
     gfx.set(0.72, 0.50, 0.12, 0.95); gfx.rect(x, y, panel_w, 2, 1)
-    gfx.set(0.38, 0.34, 0.26, 0.8); gfx.rect(x, y, panel_w, panel_h, 0)
+    gfx.set(0.42, 0.36, 0.26, 0.90); gfx.rect(x, y + panel_h - 1, panel_w, 1, 1)
 
     gfx.setfont(3, "Arial", 13, 'b'); gfx.set(0.93, 0.90, 0.83, 1)
     gfx.x, gfx.y = x + pad, y + 7; gfx.drawstr(T("Cerca"))
-    if DrawButton(x + panel_w - 112, y + 4, 102, 22, search_replace_open and T("Nascondi") or T("Sostituisci…"), 0.34, 0.25, 0.12) then
+    if DrawButton(x + panel_w - 36, y + 4, 26, 22, "×", 0.52, 0.18, 0.16) then
+        search_panel_open = false
+        SearchPanelBottom = nil
+        return
+    end
+    if DrawButton(x + panel_w - 144, y + 4, 102, 22, search_replace_open and T("Nascondi") or T("Sostituisci…"), 0.34, 0.25, 0.12) then
         search_replace_open = not search_replace_open
         search_active_field = search_replace_open and "replace" or "find"
         ScheduleSearchResults(); search_results_deadline = 0
     end
 
     local function draw_field(field, label, value, cursor, sel_a, sel_b, rect, row_y, label_w, input_width)
+        value = value or ""
+        cursor = math.max(1, math.min(cursor or (#value + 1), #value + 1))
         gfx.setfont(3, "Arial", 13, 'b'); gfx.set(0.93, 0.90, 0.83, 1)
         gfx.x, gfx.y = x + pad, row_y + 5; gfx.drawstr(label)
         local input_x, input_y = x + label_w, row_y
+        local inner_w = math.max(16, input_width - 14)
         rect.x, rect.y, rect.w, rect.h = input_x, input_y, input_width, 24
         gfx.set(0.12, 0.11, 0.10, 1); gfx.rect(input_x, input_y, input_width, 24, 1)
         gfx.set(search_active_field == field and 0.82 or 0.42, search_active_field == field and 0.58 or 0.40, 0.13, 1)
         gfx.rect(input_x, input_y, input_width, 24, 0)
         gfx.setfont(3, "Arial", 15)
-        gfx.set(value == "" and 0.58 or 0.95, value == "" and 0.55 or 0.92, value == "" and 0.50 or 0.84, 1)
-        gfx.x, gfx.y = input_x + 7, input_y + 4
-        if sel_a and value ~= "" then
-            local before_w = gfx.measurestr(value:sub(1, sel_a - 1))
-            local sel_w = gfx.measurestr(value:sub(sel_a, sel_b - 1))
-            gfx.set(0.18, 0.44, 0.95, 0.55); gfx.rect(input_x + 7 + before_w, input_y + 3, math.max(2,sel_w), 18, 1)
-            gfx.set(0.95,0.92,0.84,1); gfx.x,gfx.y=input_x+7,input_y+4
+
+        -- Scroll orizzontale morbido per tenere sempre visibile il cursore dentro la casella
+        local sc = search_field_scroll[field] or 0
+        local caret_px = gfx.measurestr(value:sub(1, cursor - 1))
+        local full_w = gfx.measurestr(value)
+        if full_w <= inner_w then
+            sc = 0
+        else
+            if caret_px - sc > inner_w - 4 then sc = caret_px - inner_w + 4 end
+            if caret_px - sc < 0 then sc = caret_px end
+            sc = math.max(0, math.min(sc, math.max(0, full_w - inner_w + 8)))
         end
-        gfx.drawstr(value ~= "" and value or (field == "find" and T("Cerca parola/frase...") or T("Testo sostitutivo...")))
-        if search_active_field == field and math.floor(reaper.time_precise()*2)%2==0 then
-            local caret_w=gfx.measurestr(value:sub(1,cursor-1)); gfx.set(0.95,0.70,0.18,1); gfx.rect(input_x+8+caret_w,input_y+5,2,15,1)
-        end
-        local down=(gfx.mouse_cap & 1)==1
-        if gfx.mouse_x>=input_x and gfx.mouse_x<=input_x+input_width and gfx.mouse_y>=input_y and gfx.mouse_y<=input_y+24 and down and not mouse_was_down then
-            search_active_field=field
-            local rel_x=math.max(0,gfx.mouse_x-input_x-7); local best=1
-            local pos=1
-            while pos<=#value do
-                local next_pos=Utf8NextCursor(value,pos)
-                if rel_x<gfx.measurestr(value:sub(1,pos-1)) then break end
-                best=next_pos; pos=next_pos
+        search_field_scroll[field] = sc
+
+        local draw_x0 = input_x + 7 - sc
+        local clip_r = input_x + input_width - 5
+        local clip_b = input_y + 23
+        if sel_a and sel_b and sel_a ~= sel_b and value ~= "" then
+            local a, b = math.min(sel_a, sel_b), math.max(sel_a, sel_b)
+            local before_w = gfx.measurestr(value:sub(1, a - 1))
+            local sel_w = gfx.measurestr(value:sub(a, b - 1))
+            local sx1 = math.max(input_x + 4, draw_x0 + before_w)
+            local sx2 = math.min(clip_r, draw_x0 + before_w + math.max(2, sel_w))
+            if sx2 > sx1 then
+                gfx.set(0.18, 0.44, 0.95, 0.60); gfx.rect(sx1, input_y + 3, sx2 - sx1, 18, 1)
             end
-            local now=reaper.time_precise()
-            if now-search_last_click_time<0.35 then SearchSetSelection(1,#value+1) else SearchSetCursor(best) end
-            search_last_click_time=now
+        end
+        gfx.set(value == "" and 0.58 or 0.95, value == "" and 0.55 or 0.92, value == "" and 0.50 or 0.84, 1)
+        if value == "" then
+            gfx.x, gfx.y = input_x + 7, input_y + 4
+            gfx.drawstr(field == "find" and T("Cerca parola/frase...") or T("Testo sostitutivo..."), 0, clip_r, clip_b)
+        else
+            local vis_start = 1
+            if sc > 0 then
+                while vis_start <= #value do
+                    local nw = gfx.measurestr(value:sub(1, vis_start - 1))
+                    if nw >= sc then break end
+                    vis_start = Utf8NextCursor(value, vis_start)
+                end
+            end
+            local start_off = gfx.measurestr(value:sub(1, vis_start - 1)) - sc
+            gfx.x, gfx.y = input_x + 7 + math.max(0, start_off), input_y + 4
+            gfx.drawstr(value:sub(vis_start), 0, clip_r, clip_b)
+        end
+        if search_active_field == field and math.floor(reaper.time_precise()*2)%2==0 then
+            local cx = input_x + 7 + (caret_px - sc)
+            if cx >= input_x + 5 and cx <= clip_r then
+                gfx.set(0.95,0.70,0.18,1); gfx.rect(cx, input_y + 5, 2, 15, 1)
+            end
+        end
+        local down = (gfx.mouse_cap & 1) == 1
+        local over_f = gfx.mouse_x >= input_x and gfx.mouse_x <= input_x + input_width and gfx.mouse_y >= input_y and gfx.mouse_y <= input_y + 24
+        if over_f and down and not mouse_was_down then
+            search_active_field = field
+            local rel_x = (gfx.mouse_x - (input_x + 7)) + sc
+            local pos = SearchCursorFromRelX(value, rel_x)
+            local now = reaper.time_precise()
+            if search_last_click_field == field and (now - search_last_click_time) < 0.35 then
+                SearchSetSelection(1, #value + 1)
+                search_dragging_field = nil
+            else
+                SearchSetCursor(pos)
+                search_dragging_field = field
+                search_drag_anchor = pos
+            end
+            search_last_click_time = now
+            search_last_click_field = field
+        elseif down and search_dragging_field == field then
+            local rel_x = (gfx.mouse_x - (input_x + 7)) + sc
+            local pos = SearchCursorFromRelX(value, rel_x)
+            SearchSetSelection(search_drag_anchor, pos)
+        elseif not down and search_dragging_field == field then
+            search_dragging_field = nil
         end
     end
 
@@ -3479,7 +4863,7 @@ function DrawSearchPanel(w, h)
 
     local list_y=y+header_h; local list_x=x+pad; local list_w=panel_w-pad*2-12
     local rows_visible=math.min(visible_rows,#search_results)
-    if search_results_current>0 then KeepSearchResultVisible(search_results_current,math.max(1,rows_visible)) end
+    search_list_scroll=math.max(0,math.min(search_list_scroll,math.max(0,#search_results-math.max(1,rows_visible))))
     local start_i=search_list_scroll+1
     search_list_rect={x=x,y=list_y,w=panel_w,h=rows_visible*row_h}
     if search_results_total==0 then
@@ -3489,8 +4873,13 @@ function DrawSearchPanel(w, h)
             local i=start_i+row-1; local result=search_results[i]
             if result then
                 local ry=list_y+(row-1)*row_h
-                if i==search_results_current then gfx.set(0.19,0.25,0.34,0.95) else gfx.set(0.12,0.12,0.13,0.9) end
-                gfx.rect(list_x,ry,list_w,row_h-2,1)
+                if i==search_results_current then
+                    gfx.set(0.22,0.30,0.44,0.98); gfx.rect(list_x,ry,list_w,row_h-2,1)
+                    gfx.set(0.98,0.74,0.20,1); gfx.rect(list_x,ry,3,row_h-2,1)
+                    gfx.set(0.92,0.72,0.26,0.80); gfx.rect(list_x,ry,list_w,row_h-2,0)
+                else
+                    gfx.set(0.12,0.12,0.13,0.9); gfx.rect(list_x,ry,list_w,row_h-2,1)
+                end
                 local jump_w = 54
                 local jump_x, jump_y = list_x + list_w - jump_w - 4, ry + 3
                 gfx.set(0.26, 0.22, 0.14, 0.95); gfx.rect(jump_x, jump_y, jump_w, 19, 1)
@@ -3500,7 +4889,7 @@ function DrawSearchPanel(w, h)
                 local label=FormatVideoTimecode(SearchResultPosition(result))
                 -- il file audio da cui viene la battuta (per il montaggio); se non c'e', la traccia in "Tutti"
                 if result.item.source_file then label=label.." · "..result.item.source_file
-                elseif selected_text_track_guid==READ_ALL then label=label.." · "..tostring(result.item.track_name or "") end
+                elseif selected_text_track_guid==READ_ALL or selected_text_track_guid==READ_MULTI then label=label.." · "..tostring(result.item.track_name or "") end
                 gfx.setfont(3,"Arial",14,'b'); gfx.set(0.98, 0.82, 0.45, 1); gfx.x=list_x+6; gfx.y=ry+4; gfx.drawstr(label,0,jump_x-4,ry+21)
                 local snippet=result.snippet or ""; local sa=result.snip_a or 1; local sb=result.snip_b or sa
                 local left=snippet:sub(1,sa-1); local hit=snippet:sub(sa,sb); local right=snippet:sub(sb+1)
@@ -3637,24 +5026,70 @@ function SidebarSection(x, y, title, key)
     return y + 26, open
 end
 
--- Tendina del flusso testi: scegli al volo una traccia testo o "Tutti".
+-- Tendina del flusso testi: scegli al volo una traccia testo, "Tutti" oppure combina piu' flussi (anche con Shift+clic).
 function ShowTextFlowMenu(mx, my)
     local tracks = CollectTextFlowTracks()
     if #tracks == 0 then return end
-    local entries = {}
-    if #tracks >= 2 then entries[#entries + 1] = { guid = READ_ALL, name = T("Tutti") } end
+    local parts, actions = {}, {}
+    local slot = 0
+    local function add_item(label, act)
+        parts[#parts + 1] = label
+        if label ~= "" and label:sub(1, 1) ~= ">" then
+            slot = slot + 1
+            if act then actions[slot] = act end
+        end
+    end
+    local function safe_lbl(s)
+        local l = tostring(s or ""):gsub("|", "/")
+        if l:sub(1, 1) == "#" or l:sub(1, 1) == "!" or l:sub(1, 1) == ">" or l:sub(1, 1) == "<" then l = " " .. l end
+        return l
+    end
+
+    if #tracks >= 2 then
+        add_item(((selected_text_track_guid == READ_ALL) and "!" or "") .. T("Tutti"), { kind = "select", guid = READ_ALL })
+        add_item(">" .. T("Combina più flussi…"), nil)
+        for i, entry in ipairs(tracks) do
+            local is_on = (selected_text_track_guid == READ_MULTI and multi_flow_guids[entry.guid])
+                or (selected_text_track_guid == entry.guid)
+            local lbl = (is_on and "!" or "") .. safe_lbl(TextFlowDisplayName(entry.name))
+            add_item(lbl, { kind = "toggle", guid = entry.guid })
+        end
+        add_item("", nil)
+        add_item("<" .. T("Azzera selezione multipla"), { kind = "clear_multi" })
+        add_item("", nil)
+    end
     for _, entry in ipairs(tracks) do
-        entries[#entries + 1] = { guid = entry.guid, name = TextFlowDisplayName(entry.name) }
+        local is_on = (entry.guid == selected_text_track_guid)
+            or (selected_text_track_guid == READ_MULTI and multi_flow_guids[entry.guid])
+        add_item((is_on and "!" or "") .. safe_lbl(TextFlowDisplayName(entry.name)), { kind = "select_or_shift", guid = entry.guid })
     end
-    local parts = {}
-    for i, entry in ipairs(entries) do
-        local label = tostring(entry.name or ""):gsub("|", "/")
-        if label:sub(1, 1) == "#" or label:sub(1, 1) == "!" or label:sub(1, 1) == ">" or label:sub(1, 1) == "<" then label = " " .. label end
-        parts[i] = ((entry.guid == selected_text_track_guid) and "!" or "") .. label
-    end
+    local cur_filter = GetGobboSourceFilter()
+    add_item("", nil)
+    add_item(">" .. T("Sorgente file (SRT / JSON)"), nil)
+    add_item(((cur_filter == "auto" and "!" or "") .. T("Auto (SRT + JSON)")), { kind = "src_filter", val = "auto" })
+    add_item(((cur_filter == "srt_only" and "!" or "") .. T("Solo SRT (escludi JSON)")), { kind = "src_filter", val = "srt_only" })
+    add_item("<" .. ((cur_filter == "json_only" and "!" or "") .. T("Solo JSON (escludi SRT)")), { kind = "src_filter", val = "json_only" })
+
     gfx.x, gfx.y = mx, my
     local choice = gfx.showmenu(table.concat(parts, "|"))
-    if choice and choice > 0 and entries[choice] then SelectTextFlow(entries[choice].guid) end
+    local act = (choice and choice > 0) and actions[choice] or nil
+    if not act then return end
+    if act.kind == "select" then
+        SelectTextFlow(act.guid)
+    elseif act.kind == "toggle" then
+        ToggleMultiFlowGuid(act.guid)
+    elseif act.kind == "clear_multi" then
+        multi_flow_guids = {}
+        SelectTextFlow(READ_ALL)
+    elseif act.kind == "src_filter" then
+        SetGobboSourceFilter(act.val)
+    elseif act.kind == "select_or_shift" then
+        if (gfx.mouse_cap & 8) ~= 0 then
+            ToggleMultiFlowGuid(act.guid)
+        else
+            SelectTextFlow(act.guid)
+        end
+    end
 end
 
 function DrawSidePanel(w, h, tc_position)
@@ -3713,46 +5148,42 @@ function DrawSidePanelBody(w, h, tc_position)
             if DrawButton(x+pad,y,full_w,26,T('Carica file…'),0.2,0.4,0.5) then
                 AddTimedGobboTextItem(); InlineLoadFile()
             end
-            y=y+32
-            SidebarLabel(x + pad, y + 3, tostring(timed_scroll_wpm) .. " " .. T("parole/min"))
-            y = y + 19
-            if DrawButton(x + pad + full_w - 112, y, 34, 24, "−", 0.45, 0.20, 0.20) then
-                SetTimedScrollSpeed(-10, tc_position); SaveSettings()
-            end
-            if DrawButton(x + pad + full_w - 36, y, 34, 24, "+", 0.20, 0.45, 0.20) then
-                SetTimedScrollSpeed(10, tc_position); SaveSettings()
-            end
-            y = y + 30
-            if DrawButton(x + pad, y, full_w, 25, T("Riposiziona sul player"), 0.22, 0.30, 0.42) then
-                timed_reposition_requested = true
-            end
-            y = y + 31
-            if SidebarCheck(x + pad, y, full_w, T("Modifica (Studio/Edit)"), studio_edit_mode) then
-                studio_edit_mode = not studio_edit_mode
-                if studio_edit_mode then
-                    reaper.OnStopButton()
-                    fixed_block_mode = false
-                end
-                SaveSettings()
-            end
-            y = y + 26
-            if studio_edit_mode then
-                if SidebarCheck(x + pad + 18, y, full_w - 18, T("Muove la timeline"), studio_edit_sync) then
-                    studio_edit_sync = not studio_edit_sync
-                    SaveSettings()
-                end
-                y = y + 26
-            end
+            y = y + 32
 
             -- TESTO
             y = SidebarSection(x, y, T("TESTO"))
             SidebarLabel(x + pad, y + 5, T("Flusso"))
             local flow_label = CurrentTextFlowLabel()
-            if #flow_label > 14 then flow_label = flow_label:sub(1, 13) .. "." end
+            gfx.setfont(3, "Arial", 15)
+            flow_label = FitTextToWidth(flow_label, full_w - 58 - 34)
             if DrawButton(x + pad + 58, y, full_w - 58, 26, flow_label .. "  ▾", 0.22, 0.30, 0.42) then
                 ShowTextFlowMenu(x + pad + 58, y + 26)
             end
             y = y + 34
+            -- Piu' flussi insieme: sotto il pulsante l'elenco di quelli che stai leggendo.
+            if selected_text_track_guid == READ_ALL or selected_text_track_guid == READ_MULTI then
+                gfx.setfont(3, "Arial", 15)
+                local list = FitTextToWidth(T("Leggi:") .. " " .. table.concat(ActiveTextFlowNames(), " + "), full_w)
+                SidebarLabel(x + pad, y - 4, list)
+                y = y + 18
+            end
+            do
+                local cur_filter = GetGobboSourceFilter()
+                local src_x = x + pad + 58
+                local src_w = full_w - 58
+                local bw = math.floor((src_w - 8) / 3)
+                SidebarLabel(x + pad, y + 5, T("Sorgente"))
+                if DrawButton(src_x, y, bw, 24, T("Tutti"), 0.22, 0.38, 0.52, cur_filter == "auto") then
+                    SetGobboSourceFilter("auto")
+                end
+                if DrawButton(src_x + bw + 4, y, bw, 24, "SRT", 0.22, 0.38, 0.52, cur_filter == "srt_only") then
+                    SetGobboSourceFilter("srt_only")
+                end
+                if DrawButton(src_x + (bw + 4) * 2, y, src_w - (bw + 4) * 2, 24, "JSON", 0.22, 0.38, 0.52, cur_filter == "json_only") then
+                    SetGobboSourceFilter("json_only")
+                end
+                y = y + 32
+            end
             SidebarLabel(x + pad, y + 6, T("Corpo"))
             if DrawButton(x + pad + 58, y, 36, 26, "−", 0.45, 0.20, 0.20) then
                 master_font_size = math.max(10, master_font_size - 1)
@@ -3773,74 +5204,122 @@ function DrawSidePanelBody(w, h, tc_position)
                 RecalculateDocumentLayout()
             end
             y = y + 34
-            SidebarLabel(x + pad, y, T("Punto di lettura"))
-            y = y + 18
-            local seg_w = math.floor((full_w - 8) / 3)
-            if DrawButton(x + pad, y, seg_w, 26, T("Alto"), 0.22, 0.30, 0.42, math.abs(reading_point - 0.18) < 0.01) then
-                reading_point = 0.18
-                SaveSettings()
-            end
-            if DrawButton(x + pad + seg_w + 4, y, seg_w, 26, T("Terzo"), 0.22, 0.30, 0.42, math.abs(reading_point - 0.34) < 0.01) then
-                reading_point = 0.34
-                SaveSettings()
-            end
-            if DrawButton(x + pad + (seg_w + 4) * 2, y, seg_w, 26, T("Centro"), 0.22, 0.30, 0.42, math.abs(reading_point - 0.50) < 0.01) then
-                reading_point = 0.50
-                SaveSettings()
-            end
-            y = y + 34
 
-            -- LETTURA
-            y = SidebarSection(x, y, T("LETTURA"))
-            if SidebarCheck(x+pad,y,full_w,T('Fascia di lettura'),focus_zone) then focus_zone=not focus_zone; SaveSettings() end
-            y=y+26
-            if SidebarCheck(x + pad, y, full_w, T("Scorrimento continuo"), not fixed_block_mode) then
-                fixed_block_mode = not fixed_block_mode
-                SaveSettings()
-            end
-            y = y + 26
-            if SidebarCheck(x + pad, y, full_w, T("Parola per parola"), word_follow) then
-                word_follow = not word_follow
-                SaveSettings()
-            end
-            y = y + 26
-            if SidebarCheck(x + pad, y, full_w, T("Conto alla rovescia"), countdown_alert) then
-                countdown_alert = not countdown_alert
-                SaveSettings()
-            end
-            y = y + 26
-            if SidebarCheck(x + pad, y, full_w, T("Avviso TC in arrivo"), tc_alert_mode == "box") then
-                tc_alert_mode = tc_alert_mode == "box" and "off" or "box"
-                SaveSettings()
-            end
-            y = y + 26
-            if SidebarCheck(x + pad, y, full_w, T("Bip prima della battuta"), beep.on) then
-                SetBeepEnabled(not beep.on)
-            end
-            y = y + 26
-            if beep.on then
-                SidebarLabel(x + pad, y + 6, T("Volume bip"))
-                if DrawButton(x + pad + 86, y, 36, 26, "−", 0.45, 0.20, 0.20) then SetBeepVolume(beep.db - 3) end
-                gfx.setfont(3, "Arial", 17, 'b')
-                SetThemeColor("active", 0.95)
-                local beep_value = string.format("%d dB", beep.db)
-                local beep_w = gfx.measurestr(beep_value)
-                if y >= (sidebar_clip_top or 0) - 4 then
-                    gfx.x, gfx.y = x + pad + 86 + 36 + ((full_w - 86 - 72) - beep_w) / 2, y + 5
-                    gfx.drawstr(beep_value)
+            local seg_w = math.floor((full_w - 8) / 3)
+            local open
+
+            -- MOVIMENTO GOBBO (richiudibile)
+            y, open = SidebarSection(x, y, T("MOVIMENTO GOBBO"), "movimento")
+            if open then
+                if SidebarCheck(x + pad, y, full_w, T("Modifica (Studio/Edit)"), studio_edit_mode) then
+                    studio_edit_mode = not studio_edit_mode
+                    if studio_edit_mode then
+                        reaper.OnStopButton()
+                        fixed_block_mode = false
+                    end
+                    SaveSettings()
                 end
-                if DrawButton(x + pad + full_w - 36, y, 36, 26, "+", 0.20, 0.45, 0.20) then SetBeepVolume(beep.db + 3) end
+                y = y + 26
+                if studio_edit_mode then
+                    if SidebarCheck(x + pad + 18, y, full_w - 18, T("Muove la timeline"), studio_edit_sync) then
+                        studio_edit_sync = not studio_edit_sync
+                        SaveSettings()
+                    end
+                    y = y + 26
+                end
+                if SidebarCheck(x + pad, y, full_w, T("Scorrimento continuo"), not fixed_block_mode) then
+                    fixed_block_mode = not fixed_block_mode
+                    if not fixed_block_mode then
+                        manual_hold_active = false
+                        manual_scroll_target_y = nil
+                    end
+                    SaveSettings()
+                end
+                y = y + 28
+                if fixed_block_mode then
+                    if DrawButton(x + pad, y, full_w, 26, T("Vai alla timeline"), 0.20, 0.34, 0.50) then
+                        timed_reposition_requested = true
+                    end
+                    y = y + 32
+                end
+                SidebarLabel(x + pad, y, T("Punto di lettura"))
+                y = y + 18
+                if DrawButton(x + pad, y, seg_w, 26, T("Alto"), 0.22, 0.30, 0.42, math.abs(reading_point - 0.18) < 0.01) then
+                    reading_point = 0.18
+                    SaveSettings()
+                end
+                if DrawButton(x + pad + seg_w + 4, y, seg_w, 26, T("Terzo"), 0.22, 0.30, 0.42, math.abs(reading_point - 0.34) < 0.01) then
+                    reading_point = 0.34
+                    SaveSettings()
+                end
+                if DrawButton(x + pad + (seg_w + 4) * 2, y, seg_w, 26, T("Centro"), 0.22, 0.30, 0.42, math.abs(reading_point - 0.50) < 0.01) then
+                    reading_point = 0.50
+                    SaveSettings()
+                end
+                y = y + 34
+                SidebarLabel(x + pad, y + 3, tostring(timed_scroll_wpm) .. " " .. T("parole/min"))
+                y = y + 19
+                if DrawButton(x + pad + full_w - 112, y, 34, 24, "−", 0.45, 0.20, 0.20) then
+                    SetTimedScrollSpeed(-10, tc_position); SaveSettings()
+                end
+                if DrawButton(x + pad + full_w - 36, y, 34, 24, "+", 0.20, 0.45, 0.20) then
+                    SetTimedScrollSpeed(10, tc_position); SaveSettings()
+                end
+                y = y + 30
+                if DrawButton(x + pad, y, full_w, 25, T("Riposiziona sul player"), 0.22, 0.30, 0.42) then
+                    timed_reposition_requested = true
+                end
                 y = y + 32
             end
-            if SidebarCheck(x + pad, y, full_w, T("Mostra timecode"), show_timecode) then
-                show_timecode = not show_timecode
-                SaveSettings()
-            end
-            y = y + 30
 
-            -- ASPETTO (richiudibile)
-            local open
-            y, open = SidebarSection(x, y, T("ASPETTO"), "aspetto")
+            -- ASPETTO DEL GOBBO (richiudibile)
+            y, open = SidebarSection(x, y, T("ASPETTO DEL GOBBO"), "aspetto_gobbo")
+            if open then
+                if SidebarCheck(x+pad,y,full_w,T('Fascia di lettura'),focus_zone) then focus_zone=not focus_zone; SaveSettings() end
+                y = y + 26
+                if SidebarCheck(x + pad, y, full_w, T("Parola per parola"), word_follow) then
+                    word_follow = not word_follow
+                    SaveSettings()
+                end
+                y = y + 26
+                if SidebarCheck(x + pad, y, full_w, T("Mostra timecode"), show_timecode) then
+                    show_timecode = not show_timecode
+                    SaveSettings()
+                end
+                y = y + 26
+                if SidebarCheck(x + pad, y, full_w, T("Conto alla rovescia"), countdown_alert) then
+                    countdown_alert = not countdown_alert
+                    SaveSettings()
+                end
+                y = y + 26
+                if SidebarCheck(x + pad, y, full_w, T("Avviso TC in arrivo"), tc_alert_mode == "box") then
+                    tc_alert_mode = tc_alert_mode == "box" and "off" or "box"
+                    SaveSettings()
+                end
+                y = y + 26
+                if SidebarCheck(x + pad, y, full_w, T("Bip prima della battuta"), beep.on) then
+                    SetBeepEnabled(not beep.on)
+                end
+                y = y + 26
+                if beep.on then
+                    SidebarLabel(x + pad, y + 6, T("Volume bip"))
+                    if DrawButton(x + pad + 86, y, 36, 26, "−", 0.45, 0.20, 0.20) then SetBeepVolume(beep.db - 3) end
+                    gfx.setfont(3, "Arial", 17, 'b')
+                    SetThemeColor("active", 0.95)
+                    local beep_value = string.format("%d dB", beep.db)
+                    local beep_w = gfx.measurestr(beep_value)
+                    if y >= (sidebar_clip_top or 0) - 4 then
+                        gfx.x, gfx.y = x + pad + 86 + 36 + ((full_w - 86 - 72) - beep_w) / 2, y + 5
+                        gfx.drawstr(beep_value)
+                    end
+                    if DrawButton(x + pad + full_w - 36, y, 36, 26, "+", 0.20, 0.45, 0.20) then SetBeepVolume(beep.db + 3) end
+                    y = y + 32
+                end
+                y = y + 4
+            end
+
+            -- COLORI (richiudibile)
+            y, open = SidebarSection(x, y, T("COLORI"), "colori")
             if open then
                 SidebarLabel(x + pad, y, T("Tema"))
                 y = y + 18
@@ -4019,11 +5498,24 @@ function DrawSidePanelBody(w, h, tc_position)
             return last.pos + last.len, last.item
         end
         
-        function JumpTimelineFromDocumentScroll(visible_h)
+        function JumpTimelineFromDocumentScroll(visible_h, select_item)
             if not studio_edit_mode or not studio_edit_sync then return end
             local reading_y = gfx.h * reading_point
             local pos, item = ProjectPositionFromDocumentScroll(document_scroll_y, reading_y)
             if not pos then return end
+            local now = reaper.time_precise()
+            local do_select = (select_item ~= false)
+            if not do_select then
+                if (now - scroll_sync_last_time) < 0.09
+                    or (scroll_sync_last_pos and math.abs(pos - scroll_sync_last_pos) < 0.08) then
+                    return
+                end
+                reaper.SetEditCurPos(pos, true, false)
+                search_virtual_pos = pos
+                scroll_sync_last_time = now
+                scroll_sync_last_pos = pos
+                return
+            end
             if item then
                 reaper.Main_OnCommand(40289, 0) -- Unselect all items
                 reaper.SetMediaItemSelected(item, true)
@@ -4032,16 +5524,19 @@ function DrawSidePanelBody(w, h, tc_position)
             end
             reaper.SetEditCurPos(pos, true, false)
             search_virtual_pos = pos
+            scroll_sync_last_time = now
+            scroll_sync_last_pos = pos
             if item then
                 search_hit_item = item
-                search_hit_until = reaper.time_precise() + 1.5
+                search_hit_until = now + 1.5
             end
             reaper.UpdateArrange()
+            MarkInternalProjectStateChange()
         end
         
 function DrawEditScrollbar(notes_w, read_w, visible_h)
     if inline_edit then return end
-    if not studio_edit_mode then return end
+    if not studio_edit_mode and not fixed_block_mode then return end
     local scroll_y, max_scroll = ClampDocumentScroll(document_scroll_y, visible_h)
     document_scroll_y = scroll_y
     if max_scroll <= 0 then return end
@@ -4103,12 +5598,20 @@ function DrawGUI()
         if char == 9 then
             panels_hidden = not panels_hidden
             RecalculateDocumentLayout()
-        elseif char == 27 and timed_manual_override then timed_reposition_requested=true
+        elseif char == 27 then
+            if timed_manual_override then timed_reposition_requested = true end
+            GobboClearMultiSel()
+            gobbo_word_selection = nil
+            reaper.SelectAllMediaItems(0, false)
+            reaper.UpdateArrange()
         elseif char == 43 or char == 61 then SetTimedScrollSpeed(10)
         elseif char == 45 then SetTimedScrollSpeed(-10)
         elseif char == 32 then reaper.Main_OnCommand(40044, 0) -- Transport: Play/stop
         elseif IsSearchShortcut(char) then PromptSubtitleSearch()
         elseif char == 78 or char == 110 then InsertNoteAtCurrentPosition()
+        elseif (char == 69 or char == 101 or char == 72 or char == 104) and gobbo_word_selection and GobboWordSelectionValid() then
+            local s = gobbo_word_selection
+            GobboToggleHighlightWord(s.item, s.text:sub(s.first, s.last))
         elseif char == 30064 then master_font_size = math.min(60, master_font_size + 1); changed = true
         elseif char == 1685026670 then master_font_size = math.max(10, master_font_size - 1); changed = true end
         
@@ -4151,6 +5654,11 @@ function DrawGUI()
     FollowTick()
     local proj_state = reaper.GetProjectStateChangeCount(0)
     local project = reaper.EnumProjects(-1)
+    if project ~= frame_cache.project and frame_cache.project ~= nil then
+        -- Cambio di scheda progetto: i flussi spuntati sono del progetto di prima, si rileggono
+        if selected_text_track_guid == READ_MULTI then selected_text_track_guid = READ_ALL end
+        LoadMultiFlowGuids()
+    end
     if proj_state ~= frame_cache.track_state or project ~= frame_cache.project
         or selected_text_track_guid ~= frame_cache.track_sel
         or (frame_cache.track and not IsValidTrack(frame_cache.track)) then
@@ -4160,13 +5668,30 @@ function DrawGUI()
         frame_cache.track_sel = selected_text_track_guid
     end
     local track = frame_cache.track
-    local track_guid = selected_text_track_guid == READ_ALL and READ_ALL or (track and reaper.GetTrackGUID(track) or "")
+    local track_guid = (selected_text_track_guid == READ_ALL or selected_text_track_guid == READ_MULTI)
+        and selected_text_track_guid or (track and reaper.GetTrackGUID(track) or "")
 
-    if proj_state ~= last_proj_state or track_guid ~= last_track_guid then
+    -- Debounce su proj_state (0.18 s): mentre trascini un item in REAPER il Gobbo non riscansiona
+    -- 30 volte al secondo tutte le tracce, lasciando il trascinamento completamente fluido!
+    if track_guid ~= last_track_guid or last_proj_state == -1 then
         last_proj_state = proj_state
         last_track_guid = track_guid
+        pending_items_update_at = nil
         UpdateItems()
         UpdateWindowTitle()
+    elseif proj_state ~= last_proj_state then
+        last_proj_state = proj_state
+        pending_items_update_at = reaper.time_precise() + 0.18
+    elseif pending_items_update_at and reaper.time_precise() >= pending_items_update_at then
+        local scrolling_now = edit_scroll_dragging
+            or (manual_scroll_target_y and math.abs(document_scroll_y - manual_scroll_target_y) >= 0.4)
+        if scrolling_now then
+            pending_items_update_at = reaper.time_precise() + 0.12
+        else
+            pending_items_update_at = nil
+            UpdateItems()
+            UpdateWindowTitle()
+        end
     end
 
     local is_playing = (reaper.GetPlayState() & 1) == 1
@@ -4199,7 +5724,8 @@ function DrawGUI()
     local notes_w = (not panels_hidden and notes_panel_open) and NOTES_PANEL_W or 0
     local read_w = math.max(320, w - spw - notes_w)
     local text_x = notes_w + document_margin_x + speaker_shoulder_w
-    local reading_y = h * reading_point
+    local search_dock_h = (search_panel_open and not inline_edit and SearchPanelBottom) and SearchPanelBottom or 0
+    local reading_y = search_dock_h + math.max(60, h - search_dock_h) * reading_point
     local tc_alert_item = FindUpcomingCue(smoothed_play_pos)
     UpdateCountdownBeep(tc_alert_item, smoothed_play_pos)
 
@@ -4208,6 +5734,26 @@ function DrawGUI()
     SetThemeColor("bg", 1)
     gfx.rect(notes_w, 0, read_w, teleprompter_bottom, 1)
     DrawNotesPanel(teleprompter_bottom, smoothed_play_pos, reading_y)
+    -- Segnale discreto ma ben leggibile quando il pannello Note e' chiuso ma ci sono note nel progetto
+    if not panels_hidden and not notes_panel_open and #cached_notes > 0 then
+        local badge_lbl = #cached_notes == 1 and ("✎ 1 " .. T("nota")) or ("✎ " .. tostring(#cached_notes) .. " " .. T("note"))
+        gfx.setfont(3, "Arial", 12, 'b')
+        local bw = gfx.measurestr(badge_lbl) + 16
+        local bx, by, bh = 8, search_dock_h + 8, 22
+        local hov_n = gfx.mouse_x >= bx and gfx.mouse_x <= bx + bw and gfx.mouse_y >= by and gfx.mouse_y <= by + bh
+        gfx.set(hov_n and 0.42 or 0.26, hov_n and 0.30 or 0.20, hov_n and 0.12 or 0.09, 0.90)
+        gfx.rect(bx, by, bw, bh, 1)
+        gfx.set(0.86, 0.64, 0.22, hov_n and 0.98 or 0.72)
+        gfx.rect(bx, by, bw, bh, 0)
+        gfx.set(0.96, 0.84, 0.52, 0.96)
+        gfx.x, gfx.y = bx + 8, by + 4
+        gfx.drawstr(badge_lbl)
+        if hov_n and (gfx.mouse_cap & 1) == 0 and mouse_was_down and not inline_edit then
+            notes_panel_open = true
+            SaveSettings()
+            RecalculateDocumentLayout()
+        end
+    end
     if focus_zone then
         gfx.set(0.4,0.6,0.75,0.055); ZP_UI.fill_round(notes_w+4,reading_y-master_font_size,read_w-8,master_font_size*2,8)
     end
@@ -4300,44 +5846,122 @@ function DrawGUI()
     if timed_reposition_requested then
         timed_reposition_requested = false
         timed_manual_override = false
-        document_scroll_y = target_scroll_y
+        manual_hold_active = false
+        manual_scroll_target_y = nil
+        document_scroll_y = ClampDocumentScroll(target_scroll_y, teleprompter_bottom)
     end
     if active_timed_scroll_item and wheel~=0 and over_document and (gfx.mouse_cap&16)~=0 then
         SetTimedScrollSpeed(wheel>0 and 10 or -10,smoothed_play_pos); wheel=0
     end
+    -- Scorrimento manuale proporzionale e fluido (trackpad + rotella): inerzia morbida e nessuno snap di ritorno sull'item
+    local wheel_notch_px = math.max(36, master_font_size * 1.45)
+    local function ApplyManualWheel(w_val)
+        local delta = -(w_val / 120.0) * wheel_notch_px
+        if math.abs(delta) < 1.5 then delta = w_val > 0 and -12 or 12 end
+        local base_y = manual_scroll_target_y or document_scroll_y
+        manual_scroll_target_y = ClampDocumentScroll(base_y + delta, teleprompter_bottom)
+        manual_hold_active = true
+        manual_hold_play_pos = smoothed_play_pos
+    end
+
     if active_timed_scroll_item and wheel ~= 0 and over_document then
-        local step = math.max(42, master_font_size * 2.2)
-        document_scroll_y = document_scroll_y + (wheel > 0 and -step or step)
+        ApplyManualWheel(wheel)
         timed_manual_override = true
         wheel = 0
     end
     if active_timed_scroll_item and (edit_scroll_dragging or edit_scroll_was_dragging) then
         timed_manual_override = true
+        manual_scroll_target_y = document_scroll_y
+        manual_hold_active = true
+        manual_hold_play_pos = smoothed_play_pos
     end
+    if edit_scroll_dragging or edit_scroll_was_dragging then
+        manual_scroll_target_y = document_scroll_y
+        manual_hold_active = true
+        manual_hold_play_pos = smoothed_play_pos
+    end
+
+    -- Se la timeline/player si sposta esplicitamente (play in corso o clic in timeline), rilascia la presa manuale
+    if manual_hold_active and not (active_timed_scroll_item and timed_manual_override) then
+        local moved_timeline = manual_hold_play_pos and math.abs(smoothed_play_pos - manual_hold_play_pos) > 0.08
+        if moved_timeline and not edit_scroll_dragging and not edit_scroll_was_dragging then
+            manual_hold_active = false
+            manual_scroll_target_y = nil
+            scroll_sync_pending_settle = false
+            scroll_sync_last_pos = nil
+            EditWheelUntil = 0
+        end
+    end
+
     if active_timed_scroll_item and timed_manual_override then
-        -- La rotella e la barra restano libere; il player riprende a seguire il testo
+        -- La rotella e la barra restano libere e fluide; il player riprende a seguire il testo
         -- soltanto quando si preme "Riposiziona sul player".
+        if manual_scroll_target_y then
+            document_scroll_y = lerp(document_scroll_y, manual_scroll_target_y, 0.24)
+            if math.abs(document_scroll_y - manual_scroll_target_y) < 0.4 then
+                document_scroll_y = manual_scroll_target_y
+            end
+        end
         document_scroll_y = ClampDocumentScroll(document_scroll_y, teleprompter_bottom)
-    elseif studio_edit_mode and wheel ~= 0 and over_document then
-        EditWheelUntil = reaper.time_precise() + 0.6
+    elseif wheel ~= 0 and over_document then
+        ApplyManualWheel(wheel)
+        if studio_edit_mode then
+            EditWheelUntil = reaper.time_precise() + 0.6
+        end
+        wheel = 0
     end
-    if not (active_timed_scroll_item and timed_manual_override) and studio_edit_mode and (not studio_edit_sync or edit_scroll_dragging or edit_scroll_was_dragging
-        or reaper.time_precise() < (EditWheelUntil or 0)) then
-        if wheel ~= 0 and over_document then
-            local step = math.max(42, master_font_size * 2.2)
-            document_scroll_y = document_scroll_y + (wheel > 0 and -step or step)
-            if studio_edit_sync then JumpTimelineFromDocumentScroll(teleprompter_bottom) end
+
+    local manual_free_scroll = fixed_block_mode
+        or (active_timed_scroll_item and timed_manual_override)
+        or manual_hold_active
+        or (studio_edit_mode and (not studio_edit_sync or edit_scroll_dragging or edit_scroll_was_dragging
+            or reaper.time_precise() < (EditWheelUntil or 0)))
+
+    if not (active_timed_scroll_item and timed_manual_override) and manual_free_scroll then
+        if manual_scroll_target_y and not edit_scroll_dragging then
+            local scroll_gap = math.abs(document_scroll_y - manual_scroll_target_y)
+            local moving = scroll_gap >= 0.4
+            if moving then
+                local wheel_lerp = scroll_gap > teleprompter_bottom and 0.34 or 0.24
+                document_scroll_y = lerp(document_scroll_y, manual_scroll_target_y, wheel_lerp)
+                if math.abs(document_scroll_y - manual_scroll_target_y) < 0.4 then
+                    document_scroll_y = manual_scroll_target_y
+                end
+                if studio_edit_mode and studio_edit_sync and not fixed_block_mode then
+                    if document_scroll_y == manual_scroll_target_y then
+                        JumpTimelineFromDocumentScroll(teleprompter_bottom, true)
+                        scroll_sync_pending_settle = false
+                    else
+                        JumpTimelineFromDocumentScroll(teleprompter_bottom, false)
+                        scroll_sync_pending_settle = true
+                    end
+                    manual_hold_play_pos = GetCurrentProjectPosition()
+                end
+            elseif scroll_sync_pending_settle and studio_edit_mode and studio_edit_sync and not fixed_block_mode then
+                if reaper.time_precise() >= (EditWheelUntil or 0) - 0.45 then
+                    JumpTimelineFromDocumentScroll(teleprompter_bottom, true)
+                    manual_hold_play_pos = GetCurrentProjectPosition()
+                    scroll_sync_pending_settle = false
+                end
+            end
         end
         document_scroll_y = ClampDocumentScroll(document_scroll_y, teleprompter_bottom)
     elseif not (active_timed_scroll_item and timed_manual_override) then
-        -- Smooth follow camera. In modalita' Fisso il cambio blocco e' diretto:
-        -- niente scorrimento interno mentre la battuta e' valida.
-        if fixed_block_mode then
-            document_scroll_y = target_scroll_y
-        else
+        -- Scorrimento continuo attivo: segue fluidamente la timeline in play, rapido da fermo
+        if is_playing then
             document_scroll_y = lerp(document_scroll_y, target_scroll_y, scroll_follow)
+        else
+            local dist = math.abs(target_scroll_y - document_scroll_y)
+            if dist > teleprompter_bottom * 1.25 then
+                document_scroll_y = target_scroll_y
+            elseif dist > 0.5 then
+                document_scroll_y = lerp(document_scroll_y, target_scroll_y, math.max(scroll_follow, 0.35))
+            else
+                document_scroll_y = target_scroll_y
+            end
         end
         document_scroll_y = ClampDocumentScroll(document_scroll_y, teleprompter_bottom)
+        manual_scroll_target_y = nil
     end
     
     -- Disegna finalmente l'intero copione
@@ -4360,17 +5984,32 @@ function DrawGUI()
     for _, item in ipairs(cached_items) do
             -- Calcoliamo la coordinata Y reale sullo schermo per questo blocco.
             -- In Scorri OFF solo l'item centrale resta statico sul punto di
-            -- lettura; il resto del copione rimane visibile sopra e sotto.
+            -- lettura quando il gobbo insegue la timeline; con scroll libero
+            -- (Muove la timeline OFF / rotella / scrollbar) scorre con il documento
+            -- senza mai sovrapporsi alle altre battute.
             local start_py = item.doc_start_y - document_scroll_y
             local end_py = item.doc_end_y - document_scroll_y
-            if fixed_block_mode and item == static_display_item then
+            if fixed_block_mode and not manual_free_scroll and item == static_display_item then
                 local text_h = math.max(line_h, (item.pixel_height or line_h))
                 start_py = math.max(12, math.min(reading_y, teleprompter_bottom - text_h - 18))
                 end_py = start_py + text_h
             end
             
-            -- Culling (non disegna se è fuori dallo schermo, sia sopra che sotto)
-            if end_py > 0 and start_py < teleprompter_bottom then
+            -- Culling (non disegna se è fuori dallo schermo o sopra il pannello ricerca agganciato)
+            if end_py > search_dock_h and start_py < teleprompter_bottom then
+                -- Tacca discreta ambra a lato della battuta se ha una nota e il pannello Note e' chiuso
+                if not notes_panel_open and #cached_notes > 0 then
+                    local has_cue_note = false
+                    for _, nt in ipairs(cached_notes) do
+                        if nt.pos >= item.pos - 0.5 and nt.pos <= item.pos + item.len + 0.5 then
+                            has_cue_note = true; break
+                        end
+                    end
+                    if has_cue_note then
+                        gfx.set(0.90, 0.66, 0.22, 0.85)
+                        gfx.rect(text_x - 12, start_py + 4, 3, math.max(12, math.min(24, end_py - start_py - 4)), 1)
+                    end
+                end
             
             -- In Sfumato accendiamo anche le battute vicine al punto di lettura:
             -- serve prepararsi prima dell'attacco e non perdere subito la riga appena passata.
@@ -4412,6 +6051,13 @@ function DrawGUI()
                 gfx.rect(text_x - 10, start_py - 6, math.max(260, read_w - speaker_shoulder_w - document_margin_x * 2 + 20), hit_h, 1)
                 gfx.set(1.0, 0.70, 0.18, 0.95)
                 gfx.rect(text_x - 10, start_py - 6, 4, hit_h, 1)
+            elseif not inline_edit and gobbo_multi_sel[item.item] then
+                -- Evidenziazione chiara del blocco selezionato nel Gobbo (Shift+clic / Cmd+clic)
+                local sel_h = math.max(line_h, (item.pixel_height or line_h) + 6)
+                gfx.set(0.24, 0.56, 0.92, 0.18)
+                gfx.rect(text_x - 10, start_py - 3, math.max(260, read_w - speaker_shoulder_w - document_margin_x * 2 + 16), sel_h, 1)
+                gfx.set(0.36, 0.72, 1.0, 0.92)
+                gfx.rect(text_x - 10, start_py - 3, 3, sel_h, 1)
             end
             
             local base_color_kind = "dim"
@@ -4431,6 +6077,30 @@ function DrawGUI()
             for i, line in ipairs(item.lines) do
                 -- Testo da copione: allineato a sinistra, come un documento.
                 word_counter = DrawTextLine(line, text_x, start_py + ((i-1) * line_h), is_active, item, word_counter, base_color_kind, base_alpha)
+            end
+            -- Segnale discreto stile P0 per battute modificate rispetto al copione originale
+            if item.edited then
+                local bar_h = math.max(16, (item.text_height or line_h) - 4)
+                gfx.set(0.44, 0.66, 0.86, 0.90)
+                gfx.rect(text_x - 8, start_py + 2, 3, bar_h, 1)
+                if show_edited_originals and item.orig_lines and #item.orig_lines > 0 then
+                    local orig_fs = math.max(12, math.floor(master_font_size * 0.52))
+                    local orig_lh = math.floor(orig_fs * 1.35)
+                    gfx.setfont(1, default_font, orig_fs)
+                    -- Testo originale attenuato: piu' scuro su fondo chiaro/medio, piu' chiaro su fondo scuro.
+                    if theme_mode ~= "dark" then
+                        gfx.set(0.42, 0.40, 0.37, 0.90)
+                    else
+                        gfx.set(0.56, 0.54, 0.50, 0.90)
+                    end
+                    local oy = start_py + (item.text_height or (#item.lines * line_h)) + 2
+                    for oi, oline in ipairs(item.orig_lines) do
+                        gfx.x = text_x
+                        gfx.y = oy + (oi - 1) * orig_lh
+                        gfx.drawstr(oline)
+                    end
+                    gfx.setfont(1, default_font, master_font_size)
+                end
             end
             DrawCharacterUnderline(item, text_x, end_py - 4, math.max(160, read_w - speaker_shoulder_w - document_margin_x * 2), is_active or is_sfumato_ready)
             local edit_w = math.max(240, notes_w + read_w - text_x - document_margin_x)
@@ -4457,6 +6127,27 @@ function DrawGUI()
     gfx.rect(guide_x, reading_y - 18, 4, 36, 1)
     gfx.rect(guide_x - 5, reading_y - 1, 14, 2, 1)
     DrawEditScrollbar(notes_w, read_w, teleprompter_bottom)
+
+    -- Pulsante rapido flottante "Vai alla timeline" quando lo scorrimento e' manuale (visibile anche a sidebar chiusa)
+    if fixed_block_mode and not inline_edit and not search_panel_open then
+        local tlbl = T("Vai alla timeline")
+        gfx.setfont(3, "Arial", 12, 'b')
+        local tbw = gfx.measurestr(tlbl) + 20
+        local tbh = 24
+        local tbx = notes_w + read_w - tbw - 20
+        local tby = 10
+        local hov_t = gfx.mouse_x >= tbx and gfx.mouse_x <= tbx + tbw and gfx.mouse_y >= tby and gfx.mouse_y <= tby + tbh
+        gfx.set(hov_t and 0.24 or 0.14, hov_t and 0.44 or 0.26, hov_t and 0.66 or 0.40, 0.94)
+        gfx.rect(tbx, tby, tbw, tbh, 1)
+        gfx.set(0.42, 0.72, 0.98, hov_t and 1.0 or 0.78)
+        gfx.rect(tbx, tby, tbw, tbh, 0)
+        gfx.set(0.95, 0.98, 1.0, 1)
+        gfx.x, gfx.y = tbx + 10, tby + 5
+        gfx.drawstr(tlbl)
+        if hov_t and (gfx.mouse_cap & 1) == 0 and mouse_was_down then
+            timed_reposition_requested = true
+        end
+    end
 
     if show_settings_timer > 0 then
         local hud_alpha = math.min(1, show_settings_timer / 20)

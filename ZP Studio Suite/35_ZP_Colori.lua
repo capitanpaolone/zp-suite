@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- ZP Studio Suite for REAPER
 -- 35 ZP Colori: finestrella "clicca e colora" (la stessa logica della toolbar ZP Colori, in
@@ -161,5 +162,7 @@ end
 if reaper.set_action_options then reaper.set_action_options(1 | 4); reaper.atexit(function() reaper.set_action_options(8) end) end
 C.refresh_buttons()
 local d, px, py, pw, ph = (reaper.GetExtState(SECTION, "finestra") .. ","):match("([^,]*),([^,]*),([^,]*),([^,]*),([^,]*)")
-gfx.init(T("ZP Colori"), tonumber(pw) or 300, tonumber(ph) or 480, tonumber(d) or 0, tonumber(px) or 260, tonumber(py) or 160)
+-- misura salvata = pixel veri: riaprire senza l'ingrandimento di apertura del modulo di zoom
+local init_fn = tonumber(pw) and gfx.init_saved or gfx.init
+init_fn(T("ZP Colori"), tonumber(pw) or 300, tonumber(ph) or 480, tonumber(d) or 0, tonumber(px) or 260, tonumber(py) or 160)
 loop()

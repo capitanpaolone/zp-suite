@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- ZP Studio Suite for REAPER
 -- Agenti AI per le funzioni facoltative (Traduci nel 29, Spiega con l'AI nel 34): la Suite usa

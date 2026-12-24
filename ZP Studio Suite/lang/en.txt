@@ -88,6 +88,9 @@ A ogni apertura	At startup
 AL RIAVVIO	ON RESTART
 ANTICIPO VOCE	VOICE LEAD
 ASPETTO	APPEARANCE
+ASPETTO DEL GOBBO	PROMPTER APPEARANCE
+COLORI	COLORS
+MOVIMENTO GOBBO	PROMPTER MOVEMENT
 ATTENZIONE: questo set non ha i tasti di OSARA, che adesso usi.\n\n	WARNING: this set lacks OSARA keys currently in use.\n\n
 Abbina da...	Link from...
 Abbina: nessuna modifica.	Link: no changes.
@@ -168,7 +171,7 @@ Chiude il take, lascia cinque secondi di stacco e riparte a registrare.	Closes t
 Chiudi	Close
 Chiudo REAPER per applicare la nuova lingua...	Closing REAPER to apply the new language...
 Chiudo REAPER per attivare 	Closing REAPER to activate 
-Cinepresa: apre e chiude la finestra video di REAPER. Azzurro = aperta.	Camera: toggles REAPER video window. Cyan = open.
+Video: apre e chiude la finestra video di REAPER. Azzurro = aperta.	Video: toggles REAPER video window. Cyan = open.
 Cinese	Chinese
 Clic	Click
 Clic nella casella e scrivi il nome: mentre scrivi i tasti vanno li' (anche la barra spaziatrice). Invio, o il pulsante marker, mette il marker nel punto in cui sei con quel nome; Esc lascia perdere. Casella vuota: il marker e' di servizio e numerato (SOLO_MARK_001...). Un marker col nome tuo e' un marker normale: se vuoi che resti di servizio, comincialo con #.	Click box and type name: keystrokes go there while typing (including spacebar). Enter or marker button places marker at cursor with that name; Esc cancels. Empty box: numbered service marker (SOLO_MARK_001...). A custom-named marker is a regular marker: prefix with # if you want it as a service marker.
@@ -481,6 +484,8 @@ Precedente / inizio / successivo si muovono tra le regioni.	Previous / start / n
 Predefinito del motore	Engine default
 Preferenze	Preferences
 Progetto salvato	Project saved
+Progetto cambiato: analisi interrotta. Seleziona gli item e ANALIZZA di nuovo.	Project changed: analysis stopped. Select the items and ANALYZE again.
+Progetto cambiato: copione e analisi letti dal progetto attivo.	Project changed: script and analysis read from the active project.
 Pronto	Ready
 Pronto (servizio 8770 attivo, MacWhisper disponibile).	Ready (service 8770 active, MacWhisper available).
 Proteggi	Protect
@@ -552,6 +557,12 @@ SCALA / VELOCITA	SCALE / SPEED
 SCALA: %d px/s | CORPO: %d | ANTICIPO VOCE: %.1fs	SCALE: %d px/s | SIZE: %d | VOICE LEAD: %.1fs
 SOLO Web aperto. Da iPad o telefono: %s	SOLO Web opened. From iPad or phone: %s
 SRT accanto al file (automatico)	SRT next to file (automatic)
+SRT / JSON accanto al file (automatico)	SRT / JSON next to file (automatic)
+Riabbina da SRT / JSON (sostituisci marker)	Re-link from SRT / JSON (replace markers)
+SRT / JSON esterno o tradotto...	External or translated SRT / JSON...
+SRT o JSON esterno per gli item selezionati	External SRT or JSON for selected items
+SRT+JSON	SRT+JSON
+JSON si	JSON yes
 SRT esterno o tradotto per gli item selezionati	External or translated SRT for selected items
 SRT esterno o tradotto...	External or translated SRT...
 SRT no	SRT no
@@ -1050,3 +1061,557 @@ Ripristina nel montato	Restore to edit
 barrato rosso: si toglie (anche manuale)	red strikethrough: removed (auto & manual)
 evidenziato blu: selezione testo	blue highlight: text selection
 CLICK / arancio: rifacimento / non letta	CLICK / orange: retake / skipped line
+%d rinominati in .srt.bak-<data>	%d renamed to .srt.bak-<date>
+Codice della lingua (es. nl, ar, hi, yue):	Language code (e.g. nl, ar, hi, yue):
+File da ritrascrivere	Files to re-transcribe
+Imposta	Apply
+Modello e lingua	Model and language
+Nome del set (es. Video, Doppiaggio):	Set name (e.g. Video, Dubbing):
+Nuovo nome:	New name:
+Rinomina	Rename
+Ritrascrizione + Abbina + Gobbo	Re-transcribe + Link + Prompter
+Ritrascrivi	Re-transcribe
+Ritrascrivo da capo i file selezionati. I testi del gobbo corretti a mano restano in mute.	Re-transcribing selected files from scratch. Manually edited prompter cues stay muted.
+SRT esistenti	Existing SRTs
+Sovrascrive il set salvato con i tasti attuali	Overwrites the saved set with current shortcuts
+Take marker da rimuovere	Take markers to remove
+Traduci	Translate
+Traduco %d SRT in %s con %s. Gli originali non vengono toccati.	Translating %d SRTs into %s with %s. Originals remain untouched.
+Aggiungi nota qui…	Add note here…
+nota	note
+note	notes
+Modifica blocco (%d battute · mantiene gli item)	Edit block (%d lines · keeps items)
+LM Studio non risponde su localhost:1234 (oppure nessun modello e' caricato).\n\nAvvia il Server locale in LM Studio, oppure usa 'Apri nelle Note native REAPER' dal menu contestuale della battuta per il traduttore integrato di macOS.	LM Studio is not responding on localhost:1234 (or no model is loaded).\n\nStart the Local Server in LM Studio, or use 'Open in native REAPER Notes' from the line context menu for macOS built-in Translate.
+Traduzione locale (LM Studio)	Local translation (LM Studio)
+LM Studio non ha restituito una traduzione valida. Verifica che un modello chat sia caricato.	LM Studio did not return a valid translation. Check that a chat model is loaded.
+Traduci selezione in Italiano (LM Studio)	Translate selection to Italian (LM Studio)
+Traduci selezione in Inglese (LM Studio)	Translate selection to English (LM Studio)
+Edita blocco (%d battute · mantiene gli item)…	Edit block (%d lines · keeps items)…
+Edita blocco (seleziona 2+ battute con Shift+clic)…	Edit block (Shift+click 2+ lines)…
+Apri nelle Note native REAPER (Translate macOS)…	Open in native REAPER Notes (macOS Translate)…
+Copiate negli appunti %d modifiche al copione (con timecode, testo originale e testo modificato).	Copied %d script edits to clipboard (with timecode, original text, and modified text).
+Modifiche al copione	Script edits
+Torna al copione (ripristina originale)	Revert to original script
+Mostra testo originale sotto le modifiche	Show original text under edits
+Copia elenco modifiche al copione (%d)…	Copy list of script edits (%d)…
+Nessun modello chat locale trovato su LM Studio o Ollama (nessun dato inviato in cloud).\n\nPer avere la traduzione locale sempre pronta: carica un modello in LM Studio oppure esegui nel Terminale 'ollama pull gemma3:4b'.\n\nVuoi aprire subito questa battuta nelle Note native REAPER per usare il traduttore offline di macOS?	No local chat model found in LM Studio or Ollama (no data sent to cloud).\n\nFor instant local translation: load a model in LM Studio or run 'ollama pull gemma3:4b' in Terminal.\n\nOpen this line in native REAPER Notes now to use macOS built-in offline Translate?
+Traduzione offline locale	Offline local translation
+Il modello locale non ha restituito una traduzione valida. Verifica che un modello chat sia attivo in LM Studio o Ollama.	The local model did not return a valid translation. Check that a chat model is active in LM Studio or Ollama.
+Apri frase intera nelle Note native (muta i %d originali)…	Open full sentence in native Notes (mutes %d originals)…
+Togli evidenziazione "%s" (E / Alt+trascina)	Remove highlight "%s" (E / Alt+drag)
+Evidenzia "%s" (E / Alt+trascina)	Highlight "%s" (E / Alt+drag)
+Togli tutte le evidenziazioni della battuta	Clear all highlights in this cue
+Scorrimento continuo spento: scorrimento manuale.	Continuous scrolling off: manual scroll.
+Vai alla timeline	Go to timeline
+Imposta Media	Set Media folder
+Impostato: sottocartella progetto, copia media e sottocartella Media. Apri Impostazioni progetto e premi Salva come predefinite per tutti i nuovi progetti.	Configured: project subdirectory, copy media, and Media subfolder. Open Project Settings and click Save as default project settings for all new projects.
+Impostata la sottocartella Media sul progetto aperto. Installa SWS o apri Impostazioni progetto e premi Salva come predefinite.	Media subfolder set on the open project. Install SWS or open Project Settings and click Save as default project settings.
+Impostazioni progetto	Project Settings
+Cartella progetto e Media	Project folder & Media
+Pronto: sottocartella progetto, copia media importati e sottocartella «%s» attivi (per tutti i nuovi progetti: Salva come predefinite in Impostazioni progetto).	Ready: project subdirectory, copy imported media, and «%s» subfolder active (for all new projects: click Save as default project settings in Project Settings).
+Consigliato per la ZP Suite: crea una cartella per ogni progetto e salva i file audio nella sottocartella Media (trascrizioni, cache e consolidamento restano ordinati).	Recommended for ZP Suite: create a folder per project and store audio files in a Media subfolder (keeps transcripts, caches, and consolidation tidy).
+flussi	flows
+Combina più flussi…	Combine multiple flows…
+Azzera selezione multipla	Clear multi-flow selection
+Leggi:	Reading:
+ZP Strumenti	ZP Tools
+Non installato: aggiungilo con ReaPack.	Not installed: add it with ReaPack.
+APERTO	OPEN
+Chiudi dopo l'avvio	Close after launch
+Clic: chiude lo strumento	Click: closes the tool
+Clic: apre lo strumento	Click: opens the tool
+Montaggio Parlato	Montaggio Parlato
+Chain Builder	Chain Builder
+Probe Guard	Probe Guard
+Set Comandi	Command Sets
+Monitor Tally	Monitor Tally
+Montaggio del parlato guidato dalla trascrizione.	Transcript-guided editing of spoken audio.
+Crea, verifica e ripara bus e catene ZP del progetto.	Creates, checks, and repairs the project's ZP buses and chains.
+Tiene le Probe in fondo ai bus: finestra aperta = attivo.	Keeps the Probes last on their buses: window open = active.
+Set di scorciatoie da tastiera da scegliere con un clic.	Keyboard shortcut sets you switch with one click.
+Spia dell'ascolto simulato in Monitor FX, con A/B.	Tally for simulated listening in Monitor FX, with A/B.
+Seleziona solo item audio con un take attivo.	Select audio items with an active take.
+Sorgente non disponibile o non audio. Controlla i take selezionati.	Audio source unavailable or invalid. Check the selected takes.
+Ferma la riproduzione o la registrazione e riprova.	Stop playback or recording and try again.
+Rimuovi prima le aree Razor Edit e usa la selezione temporale.	Clear Razor Edit areas first and use a time selection.
+La selezione contiene un item bloccato.	The selection includes a locked item.
+Deseleziona gli item in mute e disattiva il solo degli item prima di unire.	Deselect muted items and turn off item solo before gluing.
+La selezione contiene una lane nascosta. Riattiva le lane prima di unire.	The selection includes a hidden lane. Enable lanes before gluing.
+Una sorgente audio è offline o non è un file locale.	An audio source is offline or is not a local file.
+Impossibile copiare uno degli item.	Could not copy one of the items.
+Seleziona gli item audio da unire, anche su lane diverse.	Select the audio items to mix. They can be on different lanes.
+Nessun item selezionato interseca la selezione temporale.	No selected item overlaps the time selection.
+Attiva almeno una delle lane selezionate sulla traccia di destinazione.	Enable playback for at least one selected lane on the destination track.
+Nella destinazione c’è un altro item non selezionato. Controlla l’intervallo e la selezione.	Another item on the destination is not selected. Check the range and selection.
+Impossibile creare la copia.	Could not create a copy.
+Copia dell’item non riuscita.	Could not copy the item.
+Taglio finale della copia non riuscito.	Could not split the copy at the end.
+Impossibile rifilare la copia.	Could not trim the copy.
+Taglio iniziale della copia non riuscito.	Could not split the copy at the start.
+Impossibile creare la traccia temporanea.	Could not create the temporary track.
+Selezione delle copie incompleta.	Some copies are missing from the selection.
+Impossibile delimitare il silenzio.	Could not create silent padding.
+Impossibile creare il take di servizio.	Could not create the temporary take.
+Impossibile leggere la sorgente per il silenzio.	Could not read the source for silent padding.
+Selezione esterna alla traccia temporanea.	The selection extends beyond the temporary track.
+Glue annullato o risultato non univoco.	Glue was cancelled or did not return a single item.
+Durata o file del risultato non valido.	Invalid output file or duration.
+Un item originale è cambiato durante il Glue.	An original item changed during Glue.
+Glue non eseguito.	Glue did not run.
+Trasferimento sulla traccia di destinazione non riuscito.	Could not move the item to the destination track.
+Taglio finale non riuscito.	Could not split at the end.
+Taglio iniziale non riuscito.	Could not split at the start.
+Sostituzione dell’item non riuscita.	Could not replace the item.
+La traccia o la lane di arrivo non è disponibile.	The destination track or lane is unavailable.
+Ripristinato lo stato precedente.	Previous state restored.
+Verifica il progetto prima di salvare.	Check the project before saving.
+Controlla la selezione e riprova.	Check the selection and try again.
+Seleziona gli item audio e, se serve, un intervallo sulla timeline.	Select the audio items and an optional time range on the timeline.
+Su più tracce puoi scegliere la destinazione selezionando una sola traccia.	To choose the destination, select just one of the source tracks.
+Sostituire le parti selezionate con un solo item? Il mix passerà per gli effetti e il fader della destinazione.	Replace the selected portions with one item? The mix will play through the destination track’s effects and fader.
+Per cambiare destinazione, annulla e seleziona una sola traccia di origine.	To change the destination, cancel and select just one of the source tracks.
+La somma include anche gli item selezionati nelle lane non in ascolto.	Warning! Selected items on lanes that are not playing will also be mixed.
+Il progetto o la selezione sono cambiati. Rilancia Glue.	The project or selection changed. Run Glue again.
+Destinazione	Destination
+Intervallo	Range
+Durata	Duration
+Unisci	Glue
+Guida	Help
+Somma gli item selezionati in un solo item.	Mix selected items into a single item.
+Clic: unisci gli item	Click to glue items
+Operazione interrotta	Action stopped
+%d item · tracce %d	Items %d · Tracks %d
+Schede XML per progetto o per regione.	XML files by project or region.
+
+# Project Manager and Render & Copy — interface, messages and help
+\n\nNon aggiungo alla Render Queue per evitare una coda troppo ampia o sbagliata. Installa/attiva JS_ReaScript oppure usa 'Render' e controlla manualmente.	\n\nCannot add to Render Queue safely with this selection. Install/enable JS_ReaScript, or use 'Render' and check manually.
+\n\nNon elimino ne' sovrascrivo file dal Gestore Progetto. Se continui, REAPER puo' chiederti come gestire i nomi gia' esistenti.\n\nAggiungere comunque il job alla Render Queue?	\n\nThe Project Manager keeps existing files. If you continue, REAPER may ask how to handle existing names.\n\nAdd the job to the Render Queue anyway?
+\n\nNon le modifico automaticamente. REAPER o il sistema operativo potrebbero rifiutare o adattare i nomi finali.\n\nProcedere comunque 	\n\nNames will remain as they are. REAPER or the operating system may reject or adapt the final names.\n\nContinue anyway, 
+\n\nNon sovrascrivo nulla automaticamente. Controlla la finestra Render to File prima di premere Render.\n\nProcedere?	\n\nFiles will remain as they are until you render. Check Render to File before pressing Render.\n\nContinue?
+\n\nPosso aprire Render to File su TUTTE le regioni del progetto, ma controlla bene prima di premere Render.\n\nProcedere comunque?	\n\nRender to File can open with ALL project regions, but check carefully before pressing Render.\n\nContinue anyway?
+\n\nReinstalla ZP Studio Suite.	\n\nReinstall ZP Studio Suite.
+\n\nRender interrotto.	\n\nRender stopped.
+\n\nVuoi scegliere ora la cartella di consegna?	\n\nChoose the delivery folder now?
+\nIndice aggiornato: 	\nIndex updated: 
+\nNota indice: 	\nIndex note: 
+\nStats HTML normalizzato: 	\nHTML stats normalized: 
+   (c'è già in consegna)	   (already in delivery folder)
+  [nascosta · esclusa dal render]	  [hidden · excluded from render]
+  … e altri %d	  … and %d more
+ %d escluse (Lane 3+ o nascoste), in grigio.	 %d excluded (Lane 3+ or hidden), shown in grey.
+ (cartella del progetto)	 (project folder)
+ - cartella di consegna	 - delivery folder
+ Numero + nome attivo.	 Number + name enabled.
+ Regioni export gia' presenti: %d.	 Existing export regions: %d.
+ Renderizzabili: %d/%d.	 Renderable: %d/%d.
+ Selezionate %d righe (%d renderizzabili).	 %d rows selected (%d renderable).
+ in 	 to 
+ kbps.	 kbps.
+ resterebbero solo in Mixdown.\n\n	 would stay in Mixdown only.\n\n
+ · Aiuto	 · Help
+%d %s sono ancora in bozza e non sono applicati alle regioni.\n\nSì: applica i nomi alle rispettive regioni e chiude.\nNo: scarta i nomi in bozza e chiude.\nAnnulla: torna al Gestore.	%d %s are still drafts and have not been applied to regions.\n\nYes: apply names to their regions and close.\nNo: discard draft names and close.\nCancel: return to the Project Manager.
+%d file hanno già in consegna un file con lo stesso nome.	%d files already have files with the same names in the delivery folder.
+%d item da %s, %d regioni, %d nomi effettivi. Tutto allineato.	%d items from %s, %d regions, %d actual names. All aligned.
+%d item, %d regioni, %d nomi. Le regioni senza nome useranno il numero regione.	%d items, %d regions, %d names. Unnamed regions will use the region number.
+%d regioni esistenti nella time selection, %d nomi. Senza nome = numero regione.	%d existing regions in time selection, %d names. Unnamed = region number.
+%d regioni selezionate	%d regions selected
+%s  [Lane %d · esclusa dal render]	%s  [Lane %d · excluded from render]
+(No = interrompi: in consegna non resta nessun file a meta)	(No = stop: no partial file will remain in the delivery folder)
+(marker senza nome)	(unnamed marker)
+(nome marker)	(marker name)
+(nome regione)	(region name)
+).\n\nL'ho riportata davanti se possibile: chiudila prima di aprire un nuovo Render to File. Questo evita la doppia finestra che puo' bloccare REAPER.	).\n\nBrought it to the front where possible: close it before opening another Render to File window. This prevents a duplicate window that may freeze REAPER.
+, le versioni già in consegna restano	, keeping existing delivery versions
+, sostituendo quelli con lo stesso nome	, replacing files with the same name
+. La finestra serve per le impostazioni.	. The window is available for settings.
+... altre %d	... %d more
+... altri %d nomi	... %d more names
+1 file ha già in consegna un file con lo stesso nome.	1 file already has a file with the same name in the delivery folder.
+1. Scegli la cartella di consegna e premi «Salva stato» per salvarla nel progetto insieme alle impostazioni di render. «Apri render» apre la finestra di render di REAPER.\n\n2. Con la finestra aperta e «Copia automatica: ON», lo strumento controlla Mixdown e le sue sottocartelle. Se la cartella di render è separata, controlla anche quella al primo livello. Per impostazione predefinita copia i file audio creati o aggiornati da quando hai acceso il servizio, quando data e dimensione si sono stabilizzate; con i pulsanti «Tipi file» puoi includere anche Video e Documenti. In consegna conserva le sottocartelle di Mixdown.\n\n3. Se renderizzi dal Gestore Progetto o dalla Render Queue, lascia aperto Render & Copy con «Copia automatica: ON»: il pulsante «Copia ON» del Gestore diventa verde. Se il progetto ha una cartella di consegna e Render & Copy è chiuso, il Gestore propone di aprirlo e continuare, continuare senza copia oppure annullare. Se Render & Copy è aperto con la copia spenta, puoi continuare senza copia oppure annullare e accenderla. La scelta di continuare senza copia sospende l’avviso per quel progetto finché il Gestore resta aperto; l’avviso torna attivo dopo che il Gestore rileva la copia accesa. Per la coda, quando REAPER passa al progetto temporaneo, la consegna è quella del progetto che ha messo in coda quel render.\n\n4. «Sincronizza ora» confronta le cartelle sorvegliate con la consegna, anche con la copia automatica su OFF. Dopo la conferma, copia i file mancanti, più recenti o di dimensione diversa.\n\n5. Stesso nome in consegna: quando in consegna c’è già un file con lo stesso nome puoi sostituirlo oppure tenere tutte le versioni. Con «Tieni le versioni» il file che c’è resta e il nuovo viene copiato come «nome (vers 2)», «nome (vers 3)» e così via. Il pulsante «Stesso nome in consegna» vale per la copia automatica; «Sincronizza ora» te lo chiede ogni volta.\n\nLa lingua dell’interfaccia e di questo aiuto segue la scelta Italiano/English della Suite. La guida del Gestore Progetto è disponibile in italiano e inglese.\n\n«Mostra in consegna» mostra l’ultima copia di questo progetto nel gestore file, oppure apre la sua cartella di consegna.\n\nCon più progetti aperti in tab, cartelle, stato e messaggi sono quelli del progetto in primo piano. Una copia già avviata per un altro progetto prosegue e lo stato lo dice.\n\nCopia a render finito: la copia automatica parte quando nessun file di Mixdown cambia da 30 secondi, cioè dopo l’ultimo file del render, non file per file mentre il render lavora. Con «SHA-256: ON», a copia finita ogni file copiato viene confrontato con l’originale (impronta SHA-256) e l’esito compare nello Stato; con OFF resta il controllo della dimensione.\n\nGuardia anti-file audio silenzioso: prima di copiare un file audio in consegna, ne viene verificato il picco reale (<= -65 dBFS, lettura nativa sui WAV e via FFmpeg su MP3/FLAC/OGG/AIFF/M4A). Se un render risulta vuoto o silenzioso, la copia viene bloccata, la durata viene confrontata con la regione corrispondente e compare un avviso per scegliere se saltare il file (consigliato) o copiarlo comunque.\n\nSu Windows, per la copia automatica e «Sincronizza ora» serve l’estensione js_ReaScriptAPI. Su Linux, per aprire il gestore file serve xdg-open.	1. Choose the delivery folder and press «Save state» to save it in the project together with the render settings. «Open render» opens REAPER's render window.\n\n2. With the window open and «Automatic copying: ON», the tool watches Mixdown and its subfolders. If the render folder is separate, it also watches that folder at the top level. By default it copies audio files created or updated since the service was enabled, once their timestamp and size have stabilized; using the «File types» buttons you can also include Video and Documents. Mixdown subfolders are preserved in the delivery folder.\n\n3. When rendering from the Project Manager or Render Queue, keep Render & Copy open with «Automatic copying: ON»: the Manager's «Copy ON» button turns green. If the project has a delivery folder and Render & Copy is closed, the Manager offers to open it and continue, continue without copying, or cancel. If Render & Copy is open with copying off, you can continue without copying or cancel and enable it. Choosing to continue without copying suppresses the warning for that project while the Manager remains open; it is enabled again after the Manager detects copying on. During queued renders, when REAPER switches to a temporary project, the delivery folder belongs to the project that queued the render.\n\n4. «Sync now» compares watched folders with the delivery folder, even with automatic copying OFF. After confirmation, it copies files that are missing, newer or different in size.\n\n5. Same name in delivery: when a file with the same name already exists, you can replace it or keep all versions. «Keep versions» preserves the existing file and copies the new one as «name (vers 2)», «name (vers 3)», and so on. The «Same name in delivery» button applies to automatic copying; «Sync now» asks each time.\n\nThe interface and this help follow the Suite's Italiano/English selection. The Project Manager guide is available in Italian and English.\n\n«Show in delivery folder» reveals this project's latest copy in the file manager, or opens its delivery folder.\n\nWith multiple project tabs open, folders, status and messages refer to the project in the foreground. A copy already started for another project continues, and the status indicates this.\n\nCopying after the render: automatic copy starts when no Mixdown file has changed for 30 seconds, that is after the last file of the render, not file by file while the render is still running. With «SHA-256: ON», once copying is done each copied file is compared with the original (SHA-256 fingerprint) and the result appears in Status; with OFF only the size check remains.\n\nSilent-audio guard: before copying an audio file to the delivery folder, its true peak is checked (<= -65 dBFS, native WAV reading and FFmpeg for MP3/FLAC/OGG/AIFF/M4A). If a render turns out empty or silent, copying is blocked, its duration is compared with the matching region, and a prompt asks whether to skip the file (recommended) or copy it anyway.\n\nOn Windows, automatic copying and «Sync now» require js_ReaScriptAPI. On Linux, opening the file manager requires xdg-open.
+ATTENZIONE: manca la cartella di consegna, i nuovi file non vengono copiati	WARNING: no delivery folder; new files are not being copied
+Aggiunge alla Render Queue un job per ciascuna sezione selezionata.	Adds one Render Queue job per selected section.
+Aggiunge il numero della regione al nome durante la creazione.	Adds the region number to its name during creation.
+Aggiunti %d job alla Render Queue, uno per cartella marker, con %d regioni totali.	Added %d Render Queue jobs, one per marker folder, with %d regions in total.
+Aggiunto un job alla Render Queue: %s, %d regioni selezionate. Zero regioni alterate.	Added one Render Queue job: %s, %d regions selected. No regions altered.
+Alcune regioni contengono caratteri potenzialmente problematici per i nomi file.\n\n	Some regions contain characters that may cause problems in file names.\n\n
+Annulla = non fare niente	Cancel = cancel the operation
+Annulla = non fare niente (accendi la copia in Render & Copy e riprova)	Cancel = cancel the operation (enable copying in Render & Copy and try again)
+Anteprima regioni	Region preview
+Aperta la cartella di consegna (nessuna copia recente da mostrare).	Delivery folder opened (no recent copy to show).
+Applica ai marker di regione i nomi in bozza, aggiorna il progetto e conserva le impostazioni.	Applies draft names to region markers, updates the project and keeps settings.
+Applica l'opzione “	Applies the “
+Apre la Render Queue di REAPER.	Opens REAPER's Render Queue.
+Apre la guida del Gestore Progetto.	Opens the Project Manager guide.
+Apre le impostazioni di formato, qualità, frequenza e canali del mixdown.	Opens mixdown format, quality, sample rate and channel settings.
+Apri render	Open render
+Attenzione: %d regioni grigie, nascoste o in Lane 3 e successive; restano in anteprima ma non entrano in Render o Queue.	Warning: %d grey, hidden or Lane 3+ regions remain in the preview but are excluded from Render and Queue.
+Attiva la rimozione delle vecchie regioni export create da questo script.	Enables removal of old export regions created by this script.
+Attiva la riproduzione automatica quando selezioni una regione.	Enables automatic playback when selecting a region.
+Attiva o disattiva il registro Mixdown History.	Enables or disables the Mixdown History log.
+Attiva o disattiva l'aggiornamento del Mixdown Index CSV.	Enables or disables Mixdown Index CSV updates.
+Attiva o disattiva la creazione di un marker all'inizio di ogni regione.	Enables or disables a marker at the start of each region.
+Attuale: 	Current: 
+Azione 1=seleziona 2=crea 3=nomi+crea,Sezione 0=tutte,Modo 1=item 2=tracce 3=folder 4=tutte,Gap nuovo file s,Padding inizio s,Padding fine s,Cancella vecchie 0/1,Includi video 0/1,Salta item muti 0/1	Action 1=select 2=create 3=names+create,Section 0=all,Mode 1=items 2=tracks 3=folder 4=all,New file gap s,Start padding s,End padding s,Delete old 0/1,Include video 0/1,Skip muted items 0/1
+CARTELLA DEL RENDER	RENDER FOLDER
+CARTELLA DI CONSEGNA	DELIVERY FOLDER
+Canali	Channels
+Cartella del render	Render folder
+Cartella del render aggiornata. Salva il progetto per conservarla.	Render folder updated. Save the project to keep it.
+Cartella di consegna	Delivery folder
+Cartella di consegna aggiornata. Salva il progetto per conservarla.	Delivery folder updated. Save the project to keep it.
+Cartella di consegna non raggiungibile: 	Delivery folder unreachable: 
+Cartella:	Folder:
+Chiude la finestra o annulla le modifiche correnti.	Closes the window or cancels current changes.
+Chiude la guida rapida.	Closes the quick guide.
+Conferma il salvataggio appena completato.	Confirms the completed save.
+Consegna: 	Delivery: 
+Copia %d file	Copy %d files
+Copia %d%%  %s	Copying %d%%  %s
+Copia %d%%  %s  (progetto «%s»)	Copying %d%%  %s  (project «%s»)
+Copia OFF	Copy OFF
+Copia ON	Copy ON
+Copia automatica ATTIVA: i nuovi file di Mixdown verranno copiati nella consegna.	Automatic copying ON: new Mixdown files will be copied to the delivery folder.
+Copia automatica SPENTA: i render restano solo in locale	Automatic copying OFF: renders stay local only
+Copia automatica SPENTA: i render restano solo in locale.	Automatic copying OFF: renders stay local only.
+Copia automatica non disponibile: 	Automatic copying unavailable: 
+Copia automatica: 	Automatic copying: 
+Copia il file	Copy file
+Copiato: 	Copied: 
+Copiato: %s in %s come «%s» (la versione precedente resta)	Copied: %s to %s as «%s» (previous version kept)
+Crea Regioni	Create Regions
+Crea Selez.	Create Selected
+Crea le regioni a partire dagli item raccolti e dai nomi inseriti.	Creates regions from the collected items and entered names.
+Crea le regioni solo per le righe selezionate nell'anteprima.	Creates regions only for selected preview rows.
+Crea regioni export da item nominati	Create export regions from named items
+Crea regioni nominate per esportare file separati. Gli item non vengono modificati.	Creates named regions for exporting separate files. Items remain unchanged.
+ERRORE: 	ERROR: 
+ERRORE: copia incompleta: 	ERROR: incomplete copy: 
+ERRORE: impossibile completare 	ERROR: cannot complete 
+ERRORE: la cartella non e' scrivibile: 	ERROR: folder is not writable: 
+ERRORE: scrittura fallita: 	ERROR: write failed: 
+ERRORE: versione precedente da recuperare in 	ERROR: previous version can be recovered from 
+Esporta il mixdown in mono.	Exports the mixdown in mono.
+Esporta il mixdown in stereo.	Exports the mixdown in stereo.
+Ferma la riproduzione della regione.	Stops region playback.
+File renderizzati trovati, ma non riesco a scrivere il CSV: 	Rendered files found, but cannot write CSV: 
+File video esclusi: solo audio.	Video files excluded: audio only.
+File video inclusi.	Video files included.
+Finestra di render aperta: copia automatica attiva.	Render window opened: automatic copying on.
+Finestra di render aperta: copia automatica spenta.	Render window opened: automatic copying off.
+Formato	Format
+Formato: 	Format: 
+Gap nuovo file (s)	New file gap (s)
+Gestore Progetto	Project Manager
+Gestore Progetto OSARA	Project Manager OSARA
+Ho trovato una finestra render visibile o ripristinabile (	Found a visible or restorable render window (
+Il progetto non risulta salvato. Controlla e riprova.	The project does not appear to be saved. Check and try again.
+Impossibile leggere 	Cannot read 
+Impossibile scrivere 	Cannot write 
+Impossibile scrivere Mixdown_History.csv	Cannot write Mixdown_History.csv
+Impossibile scrivere Mixdown_Index.csv	Cannot write Mixdown_Index.csv
+Imposta il bitrate MP3 a 	Sets MP3 bitrate to 
+Imposta la frequenza di campionamento a 44,1 kHz.	Sets the sample rate to 44.1 kHz.
+Imposta la frequenza di campionamento a 48 kHz.	Sets the sample rate to 48 kHz.
+Imposta la frequenza di campionamento a 96 kHz.	Sets the sample rate to 96 kHz.
+Imposta la profondità WAV a 16 bit.	Sets WAV bit depth to 16 bit.
+Imposta la profondità WAV a 24 bit.	Sets WAV bit depth to 24 bit.
+Imposta la profondità WAV a 32 bit.	Sets WAV bit depth to 32 bit.
+Impostata la time selection della sezione. Non ho trovato regioni o item selezionabili.	Section time selection set. No selectable regions or items found.
+Impostazioni Mixdown	Mixdown Settings
+Impostazioni di render e consegna del progetto	Project render and delivery settings
+Impostazioni salvate nel progetto: 	Settings saved in project: 
+In Mixdown c'è 1 file nuovo o diverso rispetto alla consegna:	Mixdown has 1 new or different file compared with the delivery folder:
+In Mixdown ci sono %d file nuovi o diversi rispetto alla consegna:	Mixdown has %d new or different files compared with the delivery folder:
+In attesa di nuovi file in Mixdown	Waiting for new files in Mixdown
+In coda: %d file	Queued: %d files
+In coda: %d file (%d di un altro progetto)	Queued: %d files (%d from another project)
+In coda: %d file di un altro progetto	Queued: %d files from another project
+Include o esclude gli item sulle tracce mute.	Includes or excludes items on muted tracks.
+Include o esclude i file video dalla raccolta.	Includes or excludes video files from collection.
+Incolla da %02d	Paste from %02d
+Incolla i nomi dagli appunti a partire dalla riga 	Pastes names from the clipboard starting at row 
+Incolla i nomi dagli appunti, a partire dalla riga scelta.	Pastes names from the clipboard, starting at the chosen row.
+Incolla lista	Paste list
+Incolla lista nomi	Paste name list
+Item muti esclusi.	Muted items excluded.
+Item muti inclusi.	Muted items included.
+JS_ReaScript non disponibile: non posso selezionare con certezza solo le regioni export.	JS_ReaScript is unavailable: cannot reliably select only the export regions.
+La cartella Mixdown contiene gia' file:\n	The Mixdown folder already contains files:\n
+La cartella di destinazione contiene gia' file:\n	The destination folder already contains files:\n
+La sezione scelta non contiene regioni o gruppi da creare.	The chosen section has no regions or groups to create.
+Lista dei nomi azzerata.	Name list cleared.
+Log Mixdown History attivo.	Mixdown History logging enabled.
+Log Mixdown History disattivato.	Mixdown History logging disabled.
+Manca la cartella di consegna	Missing delivery folder
+Mixdown Index attivo: aggiorno anche Mixdown Index CSV.	Mixdown Index enabled: also updating Mixdown Index CSV.
+Mixdown Index disattivato: aggiorno solo Mixdown Report CSV.	Mixdown Index disabled: updating Mixdown Report CSV only.
+Mostra in consegna	Show in delivery folder
+Mostrato nel 	Shown in 
+N. + nome	No. + name
+Nessun gruppo trovato.	No groups found.
+Nessun item/regione trovato. Seleziona item, tracce o una time selection con regioni.	No items/regions found. Select items, tracks or a time selection containing regions.
+Nessun marker/sezione trovato.	No markers/sections found.
+Nessuna cartella selezionata	No folder selected
+Nessuna regione export selezionata nel Region/Marker Manager.	No export regions selected in Region/Marker Manager.
+Nessuna regione o gruppo trovato.	No regions or groups found.
+Nessuna regione valida da preparare per il render.	No valid regions to prepare for rendering.
+Niente da annullare. Doppio clic su Svuota lista: azzera tutti i nomi.	Nothing to undo. Double-click Clear list to clear all names.
+No = continua senza copia\n	No = continue without copying\n
+No muti	Skip muted
+Nomi in bozza scartati.	Draft names discarded.
+Nomi incollabili/editabili	Names to paste/edit
+Nomi salvati nelle regioni: %d aggiornate, %d create.	Names saved to regions: %d updated, %d created.
+Nomi separati da \\n oppure ;,extrawidth=700	Names separated by \\n or ;,extrawidth=700
+Non ora	Not now
+Non riesco a creare la cartella:\n	Cannot create folder:\n
+Non riesco ad aprire Region/Marker Manager.	Cannot open Region/Marker Manager.
+Non riesco ad avviare ZP Render & Copy:\n	Cannot start ZP Render & Copy:\n
+Non so dove copiare i file secondari: in questo progetto non c'e' una cartella di consegna.	Cannot copy secondary files: this project has no delivery folder.
+Non so dove copiare i file: in questo progetto non c'e' una cartella di consegna.	Cannot copy files: this project has no delivery folder.
+Non trovo ZP Render & Copy:\n	Cannot find ZP Render & Copy:\n
+Non trovo la lista del Region/Marker Manager.	Cannot find the Region/Marker Manager list.
+Non trovo regioni gia' create/allineate nel progetto.\n\nPrima usa 'Crea regioni', oppure verifica che le regioni esistenti combacino con l'anteprima.	Cannot find existing/aligned regions in the project.\n\nUse 'Create Regions' first, or check that existing regions match the preview.
+OK = continua senza copia\n	OK = continue without copying\n
+PULSANTE	BUTTON
+Padding fine (s)	End padding (s)
+Padding inizio (s)	Start padding (s)
+Passa il puntatore su un pulsante per leggerne la funzione.	Hover over a button to read its function.
+Prepara il mixdown selezionato e apre la finestra Render to File.	Prepares the selected mixdown and opens Render to File.
+Preset rapido	Quick preset
+Prima scegli una o piu' sezioni/marker con 'Selezione', oppure lascia attiva una riga marker Lane 1/Lane 2.\n\nLa queue lavora per cartella marker: ogni job contiene tutte le regioni della sua sezione.	First choose one or more sections/markers using 'Selection', or leave a Lane 1/Lane 2 marker row active.\n\nThe queue works by marker folder: each job contains all regions in its section.
+Progetto	Project
+Progetto in primo piano: 	Project in foreground: 
+Progetto non salvato	Unsaved project
+Progetto «%s»	Project «%s»
+Pronto. Copia automatica attiva: copia i nuovi file audio che compaiono in Mixdown.	Ready. Automatic copying on: copying new audio files appearing in Mixdown.
+Qualita'	Quality
+Questo progetto ha una cartella di consegna, ma ZP Render & Copy e' chiuso:\n	This project has a delivery folder, but ZP Render & Copy is closed:\n
+REAPER ha selezionato %d di %d regioni richieste e %d regioni fuori selezione.	REAPER selected %d of %d requested regions and %d regions outside the selection.
+REAPER ha selezionato %d regioni, ma il render ne richiede %d.	REAPER selected %d regions, but the render requires %d.
+REAPER non ha creato alcun job nella Render Queue.\n\nControlla che il progetto sia salvato e che il formato Render sia valido.	REAPER did not create a job in the Render Queue.\n\nCheck that the project is saved and the render format is valid.
+Regione %02d: %s	Region %02d: %s
+Regioni create o aggiornate. 	Regions created or updated. 
+Regioni create o aggiornate. Non sono riuscito a selezionarle nel Region Manager.	Regions created or updated. Could not select them in Region Manager.
+Regioni create o aggiornate. Selezionate %d regioni nel progetto.	Regions created or updated. Selected %d regions in the project.
+Regioni export: 	Export regions: 
+Render completato. Log Mixdown History disattivato: CSV storico non richiesto.	Render completed. Mixdown History logging is off: no history CSV requested.
+Render in chiusura: attendo che il file sia completo...	Render finishing: waiting for the file to be complete...
+Report CSV audio da generare dopo render/dry run.	Audio CSV report to generate after render/dry run.
+Report Mixdown CSV creato: 	Mixdown CSV report created: 
+Righe 1-%d vuote: non rinominano nulla.	Rows 1-%d empty: they will not rename anything.
+Rimuovere prima %d regioni export create da questo script?	Remove %d export regions previously created by this script first?
+Rimuovi export	Remove export
+Riproduce la regione selezionata.	Plays the selected region.
+SOSTITUISCI	REPLACE
+STATO	STATUS
+Salva nomi in bozza nelle regioni	Save draft names to regions
+Salva prima il progetto: la cartella Mixdown viene creata accanto al file .RPP.	Save the project first: the Mixdown folder is created beside the .RPP file.
+Salva stato	Save state
+Scegli cartella	Choose folder
+Sceglie la sezione o le regioni da preparare per il mixdown.	Chooses the section or regions to prepare for mixdown.
+Scrivi qui; seleziona una riga o una regione per incollare da li'.	Type here; select a row or region to paste from that point.
+Seleziona il formato MP3 per il mixdown.	Selects MP3 format for the mixdown.
+Seleziona il formato WAV per il mixdown.	Selects WAV format for the mixdown.
+Seleziona item, tracce con item, o una time selection con regioni.	Select items, tracks with items, or a time selection containing regions.
+Selezionate %d regioni export nel progetto.	Selected %d export regions in the project.
+Selezionati %d item sorgente per creare le regioni.	Selected %d source items to create regions.
+Selezione	Selection
+Selezione regioni non disponibile	Region selection unavailable
+Sezione 	Section 
+Sezione %d non trovata. Usa 0 per tutte oppure un numero tra 1 e %d.	Section %d not found. Use 0 for all or a number between 1 and %d.
+Sezione scelta: %s. Righe operative: %d.	Chosen section: %s. Working rows: %d.
+Sezioni disponibili:	Available sections:
+Si' = apri Render & Copy e continua\n	Yes = open Render & Copy and continue\n
+Sincronizza annullato.	Sync cancelled.
+Sincronizza ora	Sync now
+Sincronizza: %d file in copia%s.	Sync: copying %d files%s.
+Sincronizza: la consegna e' gia' aggiornata.	Sync: delivery folder is already up to date.
+Sono comparsi nuovi file in Mixdown, ma non so dove copiarli: questo progetto non ha una cartella di consegna.	New files appeared in Mixdown, but cannot copy them: this project has no delivery folder.
+Sorgente	Source
+Stato Gestore Progetto e progetto REAPER salvati.	Project Manager state and REAPER project saved.
+Stesso nome in consegna: 	Same name in delivery: 
+Stesso nome in consegna: il file che c'è resta, il nuovo viene copiato come «nome (vers 2)», «(vers 3)»…	Same name in delivery: existing files are kept; new files are copied as «name (vers 2)», «(vers 3)»…
+Stesso nome in consegna: il nuovo file sostituisce quello che c'è.	Same name in delivery: new files replace existing files.
+Svuota lista	Clear list
+TIENI LE VERSIONI	KEEP VERSIONS
+Tieni le versioni	Keep versions
+Tracce	Tracks
+Tutte	All
+Tutto il materiale: %d righe operative da %s.	All material: %d working rows from %s.
+Ultimo inserimento annullato. Doppio clic su Svuota lista: azzera tutti i nomi.	Last entry undone. Double-click Clear list to clear all names.
+Un clic: annulla l'ultimo inserimento. Doppio clic: azzera tutti i nomi della lista.	Single click: undo the last entry. Double-click: clear all names in the list.
+Una copia e' ancora in corso o in attesa.\n\nVuoi aspettare che finisca prima di chiudere?\n	A copy is still running or queued.\n\nWait for it to finish before closing?\n
+Usa gli item delle tracce selezionate come sorgente.	Uses items on selected tracks as the source.
+Usa gli item selezionati come sorgente.	Uses selected items as the source.
+Usa la frequenza di campionamento del progetto.	Uses the project sample rate.
+Usa le tracce selezionate e le relative sottotracce folder.	Uses selected tracks and their folder child tracks.
+Usa tutti gli item del progetto come sorgente.	Uses all project items as the source.
+Versione precedente conservata in 	Previous version kept in 
+Vista dal %02d: righe precedenti non interessate.	View starts at %02d: earlier rows remain unchanged.
+WAV 24 Progetto mono	WAV 24 Project mono
+ZP Render & Copy e' aperto con la copia automatica accesa: i render vanno anche nella cartella di consegna. Clic: mostra Render & Copy.	ZP Render & Copy is open with automatic copying on: renders also go to the delivery folder. Click to show Render & Copy.
+ZP Render & Copy e' aperto ma la copia automatica e' spenta:\n	ZP Render & Copy is open but automatic copying is off:\n
+ZP Render & Copy e' chiuso o ha la copia automatica spenta: i render restano solo in Mixdown. Clic: apre Render & Copy.	ZP Render & Copy is closed or automatic copying is off: renders stay in Mixdown only. Click to open Render & Copy.
+ZP Render & Copy e' gia' aperto.	ZP Render & Copy is already open.
+ZP Studio Suite v1.0.5 - Gestore Progetto	ZP Studio Suite v1.0.5 - Project Manager
+[Prima del primo marker]	[Before the first marker]
+aggiornate %d	%d updated
+aggiungendo la sezione alla Render Queue	adding the section to the Render Queue
+cartella con file	folder contains files
+cartella da creare	folder to create
+cartella pronta	folder ready
+create %d	%d created
+i file del 	files from the 
+item selezionati	selected items
+marker %d	%d markers
+nessuna modifica	no changes
+nessuna regione reale	no actual regions
+nessuna sezione	no section
+nome	name
+nomi	names
+preparando Render to File	preparing Render to File
+preparando il render	preparing the render
+progetto	project
+progetto non salvato	unsaved project
+render in coda	queued render
+salva progetto	save project
+senza nome	unnamed
+sistema non supportato	unsupported system
+su Windows serve l'estensione js_ReaScriptAPI (installala da ReaPack)	on Windows, js_ReaScriptAPI is required (install it with ReaPack)
+tracce selezionate	selected tracks
+tracce selezionate + sottotracce	selected tracks + child tracks
+tutte le regioni del progetto	all project regions
+tutte le tracce	all tracks
+«Sostituisci» lo rimpiazza. «Tieni le versioni» lascia quello che c'è e copia il nuovo come «nome (vers 2)», «(vers 3)»…	«Replace» replaces the existing file. «Keep versions» keeps it and copies the new file as «name (vers 2)», «(vers 3)»…
+” al mixdown.	” option to the mixdown.
+
+# MOV transcription
+Niente da trascrivere: gli item hanno gia' SRT o marker, o il formato non e' supportato.	Nothing to transcribe: items already have SRT/markers, or their format is unsupported.
+Niente da ritrascrivere: seleziona item WAV o MOV (altri formati audio su Windows/Linux).	Nothing to retranscribe: select WAV or MOV items (other audio formats on Windows/Linux).
+Audio o MOV: seleziona gli item e segui la strada.	Audio or MOV: select items and follow the path.
+MOV: prima traccia audio -> WAV temporaneo. Serve FFmpeg. Video originale conservato.	MOV: first audio track -> temporary WAV. FFmpeg required. Original video preserved.
+strumento SHA-256 non disponibile	SHA-256 tool not available
+risposta non riconosciuta	unrecognised answer
+Verifica SHA-256 non riuscita: 	SHA-256 check failed: 
+SHA-256 uguale: 	SHA-256 matches: 
+ERRORE: SHA-256 DIVERSO tra Mixdown e consegna: 	ERROR: SHA-256 DIFFERS between Mixdown and delivery: 
+ (ricopia il file)	 (copy the file again)
+Verifica SHA-256 completata.	SHA-256 check completed.
+Verifica SHA-256: %d file	SHA-256 check: %d files
+Render in corso o appena finito: copio quando il render e' fermo...	Render running or just finished: copying once the render is still...
+Verifica SHA-256: a fine copia confronto ogni file copiato con l'originale.	SHA-256 check: after copying, each copied file is compared with the original.
+Verifica SHA-256 spenta: resta il controllo della dimensione.	SHA-256 check off: only the size check remains.
+Led acceso: all'inizio di ogni regione si crea anche un marker.	LED on: a marker is also created at the start of each region.
+Led acceso: creando le regioni, prima si cancellano quelle gia' create da questo strumento (le regioni fatte a mano non si toccano), cosi' non restano doppioni. Chiede conferma.	LED on: when creating regions, the ones this tool created earlier are deleted first (regions made by hand are not touched), so no duplicates remain. Asks for confirmation.
+Led acceso: gli item sulle tracce mute sono inclusi. Spento: esclusi.	LED on: items on muted tracks are included. Off: excluded.
+Led acceso: i file video sono inclusi. Spento: solo audio.	LED on: video files are included. Off: audio only.
+Led acceso: il numero della regione viene aggiunto al nome.	LED on: the region number is added to the name.
+Muti	Muted
+Numera nomi	Number names
+Rimuovi vecchie	Remove old
+clic: cambia	click: change
+Led acceso: ZP Render & Copy e' aperto con la copia automatica accesa, i render vanno anche nella cartella di consegna. Clic: apre Render & Copy.	LED on: ZP Render & Copy is open with automatic copy on, renders also go to the delivery folder. Click: opens Render & Copy.
+Led spento: ZP Render & Copy e' chiuso o ha la copia automatica spenta, i render restano solo in Mixdown. Clic: apre Render & Copy per accenderla.	LED off: ZP Render & Copy is closed or has automatic copy off, renders stay in Mixdown only. Click: opens Render & Copy to turn it on.
+Spot / Voci	Spots / Voices
+Dialoghi	Dialogues
+Tutto il progetto	Whole project
+Set %d - %s: %s. Clic: applica. Maiusc+clic: salva qui le impostazioni attuali.	Set %d - %s: %s. Click: apply. Shift+click: save the current settings here.
+Set %d salvato con le impostazioni attuali.	Set %d saved with the current settings.
+Set %d applicato: %s.	Set %d applied: %s.
+Essenziale	Essential
+Carica file… (.docx, .odt, .rtf, .txt, .xlsx, .srt, .json)	Load file… (.docx, .odt, .rtf, .txt, .xlsx, .srt, .json)
+I file JSON sono esclusi dall'impostazione attuale (Solo SRT).\nCambiala dal menu del flusso testi → Sorgente file (SRT / JSON).	JSON files are excluded by the current setting (SRT only).\nChange it from the text flow menu → File source (SRT / JSON).
+Impossibile aprire il file JSON.	Could not open the JSON file.
+Impossibile caricare ZP_Montaggio.lua.	Could not load ZP_Montaggio.lua.
+File JSON non valido.	Invalid JSON file.
+I file SRT sono esclusi dall'impostazione attuale (Solo JSON).\nCambiala dal menu del flusso testi → Sorgente file (SRT / JSON).	SRT files are excluded by the current setting (JSON only).\nChange it from the text flow menu → File source (SRT / JSON).
+Sorgente file (SRT / JSON)	File source (SRT / JSON)
+Auto (SRT + JSON)	Auto (SRT + JSON)
+Solo SRT (escludi JSON)	SRT only (exclude JSON)
+Solo JSON (escludi SRT)	JSON only (exclude SRT)
+Render richiesto da Render & Copy: nessuna regione pronta, apro la finestra di render col formato del Gestore.	Render requested by Render & Copy: no region ready, opening the render dialog with the Project Manager format.
+Render richiesto da Render & Copy: finestra di render o report già in corso.	Render requested by Render & Copy: render dialog or report already in progress.
+Render (Gestore)	Render (Manager)
+Render delegato al Gestore Progetto	Render delegated to Project Manager
+Render delegato al Gestore Progetto (copia automatica spenta)	Render delegated to Project Manager (automatic copy off)
+Trascrizione (tutta la Suite)	Transcription (whole Suite)
+Modello:	Model:
+Lingua:	Language:
+Vale per Trascrizione, De-Breath e Montaggio	Applies to Transcription, De-Breath and Editing
+Note personaggio e ruoli in timeline.	Character notes and roles on the timeline.
+Actor / Note	Actor / Note
+Finestra Video	Video Window
+Spazia Item	Space Items
+ZP Spazia Item	ZP Space Items
+Imposta la distanza tra item selezionati tenendo uniti i gruppi.	Sets the gap between selected items while keeping groups together.
+Distanza (secondi)	Gap (seconds)
+In sequenza	In sequence
+Per traccia	Per track
+Applica distanza	Apply gap
+Nessun item selezionato.	No items selected.
+Selezione: %d item → 1 blocco (servono almeno 2).	Selection: %d items → 1 block (need at least 2).
+Selezione: %d item → %d blocchi (%d gruppi uniti).	Selection: %d items → %d blocks (%d grouped).
+Inserisci una distanza valida (numero ≥ 0).	Enter a valid gap (number ≥ 0).
+Un item o un gruppo selezionato è bloccato (Lock).	A selected item or group is locked.
+C'è un gruppo su più tracce: usa la modalità In sequenza.	A group spans multiple tracks: use In sequence mode.
+Seleziona almeno due item o gruppi diversi.	Select at least two distinct items or groups.
+Gli item sono già distanziati correttamente.	Items are already spaced as requested.
+Applicato: %d blocchi (%d gruppi uniti, %d item spostati).	Applied: %d blocks (%d grouped, %d items moved).
+Solo numero in secondi (doppio clic seleziona tutto, Invio applica).	Number in seconds only (double-click selects all, Enter applies).
+Imposta %d secondi tra un blocco e l'altro.	Set %d seconds between blocks.
+Ordina tutti i blocchi selezionati in sequenza (supporta gruppi su più tracce).	Spaces all selected blocks in sequence (supports multi-track groups).
+Spazia ogni traccia separatamente tenendo uniti i gruppi sulla stessa traccia.	Spaces each track separately while keeping same-track groups together.
+Applica la distanza impostata (un solo Undo). Tasto rapido: Invio.	Applies the chosen gap (single Undo). Shortcut: Enter.
+I gruppi restano uniti anche se selezioni un solo item del gruppo.	Groups stay together even if only one member is selected.
+Apre o chiude la finestra video di REAPER.	Shows or hides REAPER's video window.
+Video da tab in sfondo	Background tab video
+Mostra il video del progetto in sfondo se questa tab non ne ha.	Shows video from a background tab if this project lacks video.
+Guida rapida — SOLO Recorder / Telecomando	Quick guide — SOLO Recorder / Remote
+Suggerimento: passando il mouse sui comandi a finestra chiusa, la barra in basso spiega ogni pulsante.	Tip: hovering over controls with this guide closed explains each button in the bottom bar.
+1 · Testata	1 · Header
+2 · Trasporto	2 · Transport
+3 · Ingresso e Ritorno	3 · Input and Return
+4 · Traccia	4 · Track
+5 · Vai / Marker	5 · Go / Marker
+6 · Take	6 · Take
+7 · Etichette	7 · Labels
+8 · Navigatore	8 · Navigator
+Tipi file:	File types:
+Audio	Audio
+Video	Video
+Documenti	Documents
+Almeno un tipo di file deve restare attivo.	At least one file type must remain active.
+Tipi file copiati:	File types copied:
+✓ XML esportato	✓ XML exported
+Modifica nomi annullata.	Name edit undone.
+Apre la Render Queue nativa di REAPER (si accende quando ci sono render in coda).	Opens REAPER's native Render Queue (lights up when renders are queued).
+Led acceso: salva lo storico dei render in un file di log Mixdown History.	LED on: saves render history to a Mixdown History log file.
+Soglia di silenzio (s) oltre la quale due item consecutivi diventano file/regioni separati.	Silence gap (s) above which consecutive items become separate files/regions.
+Margine aggiunto prima dell'inizio di ogni regione di export (secondi).	Margin added before the start of each export region (seconds).
+Margine aggiunto dopo la fine di ogni regione di export (secondi).	Margin added after the end of each export region (seconds).
+Incolla un elenco di nomi (un nome per riga) partendo dalla riga o regione selezionata.	Pastes a list of names (one per line) starting from the selected row or region.
+Un clic: annulla l'ultimo inserimento (Cmd/Ctrl+Z). Doppio clic: azzera tutti i nomi in bozza.	Single click: undoes the last edit (Cmd/Ctrl+Z). Double-click: clears all draft names.
+Doppio clic o trascina per selezionare · Cmd/Ctrl+C/X/V/Z · Option/Alt+←/→ parola · Option/Alt+↑/↓ sposta riga.	Double-click or drag to select · Cmd/Ctrl+C/X/V/Z · Option/Alt+←/→ word · Option/Alt+↑/↓ move row.
+Clic: seleziona · Doppio clic: rinomina · ↑/↓: scorri · Option/Alt+clic o tasto destro: seleziona item in timeline.	Click: select · Double-click: rename · ↑/↓: step · Option/Alt+click or right-click: select items in timeline.
+Seleziona tutti gli item di questo marker	Select all items in this marker
+Seleziona tutti gli item del marker	Select all items in this marker
+Seleziona tutti gli item di tutti i marker	Select all items of all markers
+Seleziona tutte le righe in anteprima	Select all rows in preview
+Seleziona gli item di questa riga	Select items of this row
+Seleziona gli item delle righe selezionate	Select items of selected rows
+Selezionati %d item del marker «%s».	Selected %d items from marker "%s".
+Selezionati %d item di tutti i marker.	Selected %d items from all markers.
+Selezionati %d item in timeline.	Selected %d items in timeline.
+ (per file già presenti usa «Sincronizza ora»).	 (use "Sync now" for files already present).
+ATTENZIONE: audio vuoto / silenzioso	WARNING: empty / silent audio
+NON copiare (Consigliato)	DO NOT copy (Recommended)
+Copia comunque	Copy anyway
+\n\nSì = NON copiare (consigliato)\nNo = copia comunque	\n\nYes = DO NOT copy (recommended)\nNo = copy anyway
+Copia forzata su file silenzioso: 	Forced copy of silent file: 
+File audio silenziosi esclusi dalla consegna: rifai il render e riprova.	Silent audio files excluded from delivery: re-render and try again.
+ vs regione 	 vs region 
+ATTENZIONE: file audio vuoto/silenzioso NON copiato: 	WARNING: empty/silent audio file NOT copied: 
+Controllo audio anti-silenzio: %d file	Silence check on audio: %d file(s)
+I seguenti file audio risultano vuoti o silenziosi (picco <= %.0f dBFS) e NON sono stati copiati in consegna:	The following audio files appear empty or silent (peak <= %.0f dBFS) and were NOT copied to delivery:
+\n  … e altri %d	\n  … and %d more
+\n\nControlla il render in REAPER (es. Trim silence in Postprocess) e rifai il file prima di consegnarlo.	\n\nCheck the render in REAPER (e.g. Trim silence in Postprocess) and re-render the file before delivering it.

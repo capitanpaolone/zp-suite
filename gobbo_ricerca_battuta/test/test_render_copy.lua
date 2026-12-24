@@ -7,7 +7,8 @@ local function check(name, cond) print((cond and 'ok   ' or 'FAIL ') .. name); i
 local projects, active = {}, 1
 local env = setmetatable({}, {__index = _G}); env._G = env
 env.ZP_RENDER_COPY_TEST = true
-env.dofile = function() return {} end            -- ZP_UI non serve alla logica
+local Lingua = dofile('ZP Studio Suite/ZP_Lingua.lua')
+env.dofile = function() return { T = Lingua.T } end
 env.reaper = {
   GetResourcePath = function() return '/risorse' end,
   GetOS = function() return 'macOS-arm64' end,
@@ -93,5 +94,90 @@ do
   local s3, m3 = M.clamp_log_scroll(3.6, 12, 5)
   check('clamp: posizione intermedia valida', s3 == 4 and m3 == 7)
 end
+
+-- Filtro tipi file: Audio / Video / Documenti
+do
+  local def = {audio = true, video = false, docs = false}
+  check('filtro default: accetta wav e MP3', M.is_allowed_file('Spot.wav', def) and M.is_allowed_file('Spot.MP3', def))
+  check('filtro default: esclude video', not M.is_allowed_file('Spot.mp4', def))
+  check('filtro default: esclude documenti e sidecar',
+    not M.is_allowed_file('Report.pdf', def) and not M.is_allowed_file('ep.xml', def) and not M.is_allowed_file('mix.csv', def))
+  check('filtro default: esclude file di progetto e nascosti',
+    not M.is_allowed_file('Progetto.rpp', def) and not M.is_allowed_file('.DS_Store', def) and not M.is_allowed_file('.hidden.wav', def))
+
+  local vid = {audio = true, video = true, docs = false}
+  check('filtro video: accetta mp4, MOV, mxf',
+    M.is_allowed_file('clip.mp4', vid) and M.is_allowed_file('clip.MOV', vid) and M.is_allowed_file('master.mxf', vid))
+  check('filtro video: esclude pdf e rpp',
+    not M.is_allowed_file('doc.pdf', vid) and not M.is_allowed_file('proj.rpp', vid))
+
+  local docs = {audio = false, video = false, docs = true}
+  check('filtro documenti: accetta pdf, xml, csv, docx, srt, json, pages, pptx, html',
+    M.is_allowed_file('a.pdf', docs) and M.is_allowed_file('b.xml', docs) and M.is_allowed_file('c.csv', docs)
+    and M.is_allowed_file('d.docx', docs) and M.is_allowed_file('e.srt', docs) and M.is_allowed_file('f.json', docs)
+    and M.is_allowed_file('g.pages', docs) and M.is_allowed_file('h.pptx', docs) and M.is_allowed_file('i.html', docs))
+  check('filtro documenti: esclude rpp, reapeaks, zp-part e nascosti',
+    not M.is_allowed_file('proj.rpp', docs) and not M.is_allowed_file('a.wav.reapeaks', docs)
+    and not M.is_allowed_file('tmp.zp-part', docs) and not M.is_allowed_file('.note.txt', docs))
+  check('file copiato con mtime vecchio ma ctime nuovo viene rilevato',
+    M.file_seen_since({mtime = 100, ctime = 500, size = 10}, 400)
+    and not M.file_seen_since({mtime = 100, ctime = 200, size = 10}, 400))
+end
+
+-- Guardia anti-file audio vuoto/silenzioso
+do
+  check('guardia: riconosce estensioni audio e ignora documenti/video',
+    M.is_audio_file('P2.mp3') and M.is_audio_file('voce.WAV') and M.is_audio_file('mix.flac')
+    and not M.is_audio_file('script.pdf') and not M.is_audio_file('clip.mp4') and not M.is_audio_file('.P2.wav'))
+  check('guardia: formatta durate correttamente',
+    M.format_dur(73.91) == '1:14' and M.format_dur(198.49) == '3:18' and M.format_dur(nil) == '?')
+
+  local ff_sil = '  Duration: 00:03:18.49, start: 0.025057, bitrate: 128 kb/s\n[Parsed_volumedetect_0] mean_volume: -91.0 dB\n[Parsed_volumedetect_0] max_volume: -91.0 dB\n'
+  local db1, dur1 = M.parse_ffmpeg_volumedetect(ff_sil)
+  check('guardia: rileva MP3 silenzioso da volumedetect ffmpeg',
+    db1 == -91.0 and db1 <= M.SILENCE_MAX_DB and dur1 ~= nil and math.abs(dur1 - 198.49) < 0.05)
+
+  local ff_ok = '  Duration: 00:01:13.91, start: 0.025057, bitrate: 128 kb/s\n[Parsed_volumedetect_0] mean_volume: -19.9 dB\n[Parsed_volumedetect_0] max_volume: -3.3 dB\n'
+  local db2, dur2 = M.parse_ffmpeg_volumedetect(ff_ok)
+  check('guardia: riconosce MP3 valido sopra soglia da volumedetect ffmpeg',
+    db2 == -3.3 and db2 > M.SILENCE_MAX_DB and dur2 ~= nil and math.abs(dur2 - 73.91) < 0.05)
+
+  local function write_test_wav(p, samples)
+    local sr, ch, bps = 48000, 1, 16
+    local data_sz = #samples * 2
+    local f = assert(io.open(p, 'wb'))
+    f:write(string.pack('<c4I4c4c4I4I2I2I4I4I2I2c4I4',
+      'RIFF', 36 + data_sz, 'WAVE', 'fmt ', 16, 1, ch, sr, sr * ch * 2, ch * 2, bps, 'data', data_sz))
+    local buf = {}
+    for i = 1, #samples do buf[i] = string.pack('<i2', samples[i]) end
+    f:write(table.concat(buf))
+    f:close()
+  end
+  local p_sil = '/tmp/zp_rc_test_sil.wav'
+  local p_ok  = '/tmp/zp_rc_test_ok.wav'
+  local sil_s, ok_s = {}, {}
+  for i = 1, 4800 do sil_s[i] = 0; ok_s[i] = (i == 2400) and 16384 or 0 end
+  write_test_wav(p_sil, sil_s)
+  write_test_wav(p_ok, ok_s)
+  local wdb1, wdur1 = M.check_wav_peak_db(p_sil)
+  local wdb2, wdur2 = M.check_wav_peak_db(p_ok)
+  os.remove(p_sil); os.remove(p_ok)
+  check('guardia: WAV di soli zeri segnalato come silenzioso',
+    wdb1 ~= nil and wdb1 <= M.SILENCE_MAX_DB and wdur1 ~= nil and math.abs(wdur1 - 0.1) < 0.01)
+  check('guardia: WAV con impulso a -6 dBFS riconosciuto valido',
+    wdb2 ~= nil and math.abs(wdb2 - (-6.02)) < 0.1 and wdb2 > M.SILENCE_MAX_DB and wdur2 ~= nil and math.abs(wdur2 - 0.1) < 0.01)
+end
+
+-- La scelta lingua deve tradurre i testi di sistema senza cambiare i nomi dei progetti.
+Lingua.set_lingua('en')
+check('lingua EN: progetto non salvato', M.project_label('') == 'unsaved project')
+check('lingua EN: nome del progetto preservato', M.project_label('/lavori/Progetto italiano.rpp') == 'Progetto italiano')
+local help = assert(src:match('local HELP = %[%[(.-)%]%]'))
+local translated_help = Lingua.T(help)
+check('lingua EN: aiuto completo nel catalogo', translated_help ~= help and translated_help:find('1. Choose the delivery folder', 1, true) == 1)
+check('lingua EN: collegamento Gestore e conferme nell’aiuto', translated_help:find('Copy ON', 1, true) and translated_help:find('continue without copying', 1, true))
+Lingua.set_lingua('it')
+check('lingua IT: progetto non salvato', M.project_label('') == 'progetto non salvato')
+check('lingua IT: aiuto originale', Lingua.T(help) == help)
 
 print(fails == 0 and '\nTUTTI OK' or ('\nFALLITI: ' .. fails)); os.exit(fails == 0 and 0 or 1)

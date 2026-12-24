@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- ZP Studio Suite for REAPER
 -- 32 Installa toolbar ed effetti ZP: da lanciare dopo la prima installazione o un
@@ -50,34 +51,32 @@ M.PRESETS = {
 -- L'icona di riserva si usa se l'icona scelta non c'e' in questo REAPER (es. ReaPack non ancora
 -- aggiornato: restano le icone di prima). "-" = separatore.
 M.LAYOUT = {
+  -- Ordine aggiornato (2026-12-22): gestione progetto/report, gobbi, trascrizione/de-breath,
+  -- registrazione/pulizia, importa cartelle/SRT/marker, ZP Remote, consegna/consolidate/strumenti/colori/help.
+  -- Actor/Note e i due comandi Video stanno nella finestrella 43 ZP Strumenti insieme agli altri utility.
   { "18_Project_Viewer.lua", "Project Viewer", "ZP_tbB_18_Project_Viewer.png", "toolbar_item_arpeggiate.png" },
   { "17_Crea_Regioni_Export_da_Item_Nominati.lua", "Gestore Progetto", "ZP_tbB_17_Gestore_Progetto.png", "ZP_tb_17_Regioni_Item.png" },
-  { "37_ZP_Consolidate.lua", "ZP Consolidate", "ZP_tbB_37_Consolidate.png", "toolbar_color_load_disk.png" },
   { "19_Report_Minuti_Voce.lua", "Report minuti voce", "ZP_tbB_19_Report_Minuti.png", "toolbar_misc_calculate_numeric.png" },
-  "-",
-  { "29_ZP_Trascrizione.lua", "ZP Trascrizione", "ZP_tbB_29_Trascrizione.png", "ZP_tb_29_Pannello_Trascrizione.png" },
-  { "36_ZP_Montaggio_Parlato.lua", "Montaggio Parlato", "ZP_tbB_36_Montaggio_Parlato.png", "toolbar_misc_brush_broom_clean.png" },
   "-",
   { "02_Gobbo_Verticale.lua", "Gobbo verticale", "ZP_tbB_02_Gobbo_Verticale.png", "toolbar_item_selected_move_vertical_track.png" },
   { "03_Gobbo_Orizzontale.lua", "Gobbo orizzontale", "ZP_tbB_03_Gobbo_Orizzontale.png", "toolbar_item_selected_move_horizontal_position_time.png" },
+  "-",
+  { "29_ZP_Trascrizione.lua", "ZP Trascrizione", "ZP_tbB_29_Trascrizione.png", "ZP_tb_29_Pannello_Trascrizione.png" },
+  { "41_ZP_DeBreath.lua", "ZP De-Breath", "ZP_tbB_41_DeBreath.png", "toolbar_misc_mic.png" },
+  "-",
+  { "25_ZP_SOLO_Recorder.lua", "SOLO Recorder", "ZP_tb_25_SOLO_Recorder.png" },
+  { "22_Pulisci_Code_Silenzi_e_Separa_Item.lua", "Voice Cleaner", "ZP_tbB_22_Voice_Cleaner.png", "toolbar_misc_brush_broom_clean.png" },
   "-",
   { "20_Importa_Cartelle_Video_Mixdown.lua", "Importa cartelle", "ZP_tbB_20_Importa_Cartelle.png", "toolbar_color_load_disk.png" },
   { "30_ZP_SRT.lua", "ZP SRT", "ZP_tbB_30_ZP_SRT.png", "ZP_tb_30_ZP_SRT.png" },
   { "04_Crea_Marker_Item.lua", "Marker", "ZP_tbB_04_Marker.png", "toolbar_marker_renum.png" },
   "-",
-  { "07_Note_Personaggio.lua", "Actor / Note", "ZP_tbB_07_Actor_Note.png", "toolbar_misc_mic.png" },
-  { "22_Pulisci_Code_Silenzi_e_Separa_Item.lua", "Voice Cleaner", "ZP_tbB_22_Voice_Cleaner.png", "toolbar_misc_brush_broom_clean.png" },
-  { "23_ZP_Chain_Builder.lua", "Chain Builder", "ZP_tbB_23_Chain_Builder.png", "ZP_tb_23_Catena_FX.png" },
-  { "25_ZP_SOLO_Recorder.lua", "SOLO Recorder", "ZP_tb_25_SOLO_Recorder.png" },
-  "-",
-  { cmd = 50125, "Video: Show/hide video window", "ZP_tbB_Video.png", "toolbar_video_screen.png" },
-  { cmd = 42653, "Project tabs: Display video from background projects if active project lacks video", "ZP_tbB_Video_Sfondo.png", "ZP_tb_Importa_SRT_1_video.png" },
-  { "24_ZP_Probe_Guard.lua", "Probe Guard", "ZP_tbB_24_Probe_Guard.png", "toolbar_color_source_input_channel.png" },
-  "-",
-  { "35_ZP_Colori.lua", "ZP Colori", "ZP_tbB_35_Colori.png", "toolbar_color_random_question.png" },
-  { "34_ZP_Set_Comandi.lua", "Set Comandi", "ZP_tbB_34_Set_Comandi.png" },
-  { "render_copy/ZP_RenderCopy.lua", "ZP Render & Copy", "ZP_RenderCopy.png" },
   { "remote/ZP_Remote_Crea_Pacchetto.lua", "ZP Remote · Pacchetto", "ZP_Remote_Crea_Pacchetto.png" },
+  "-",
+  { "render_copy/ZP_RenderCopy.lua", "ZP Render & Copy", "ZP_RenderCopy.png" },
+  { "37_ZP_Consolidate.lua", "ZP Consolidate", "ZP_tbB_37_Consolidate.png", "toolbar_color_load_disk.png" },
+  { "43_ZP_Strumenti.lua", "ZP Strumenti", "ZP_tbB_43_Strumenti.png", "toolbar_item_arpeggiate.png" },
+  { "35_ZP_Colori.lua", "ZP Colori", "ZP_tbB_35_Colori.png", "toolbar_color_random_question.png" },
   { "00_Apri_Help_ZP_Studio_Suite.lua", "Help", "ZP_tbB_00_Help.png", "ZP_tb_00_Help.png" },
 }
 

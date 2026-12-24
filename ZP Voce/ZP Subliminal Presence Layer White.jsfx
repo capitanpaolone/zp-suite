@@ -1,6 +1,6 @@
 // @description ZP Subliminal Presence Layer White
-// @version 3.2.4
-// @author Paolo Balestri
+// @version 3.2.5
+// @author ZP Suite by Paolo Balestri
 // @license GPL-3.0-or-later
 // @about
 //   ### ZP Subliminal Presence Layer White
@@ -13,11 +13,13 @@
 //   Sviluppata su un'idea di Paolo Balestri · Lato Cardioide (latocardioide.it)
 //   Guida completa: ZP Studio Suite/help/index.html#plugin-subliminal
 // @changelog
+//   3.2.5: Sviluppatore dichiarato: ZP Suite by Paolo Balestri (riga author: letta da REAPER). DSP e grafica invariati.
 //   Grafica zoomabile: allargando la finestra del plugin tutta l'interfaccia scala in proporzione (ZP Proportional Zoom Engine). Solo grafica: audio, parametri e preset invariati.
 //   Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suite (con il Cue Navigator acceso;
 //     altrimenti dice dove trovarla). Testi di aiuto in italiano o inglese secondo la lingua della Suite.
 //   Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.
 desc:ZP Subliminal Presence Layer White · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
 options:no_menu gmem=ZPVoiceoverSharedBus
 // Autore: Paolo Balestri · Lato Cardioide
 // Contatto: paolo@latocardioide.it

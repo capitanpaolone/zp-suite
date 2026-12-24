@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- ZP Studio Suite for REAPER
 -- 31 SRT dall'audio: i take marker degli item selezionati diventano un SRT,

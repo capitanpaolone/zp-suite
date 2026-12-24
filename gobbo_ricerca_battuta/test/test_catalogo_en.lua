@@ -123,6 +123,9 @@ if p_cmd then
   p_cmd:close()
 end
 
+-- Render & Copy vive in una sottocartella: includerlo nel controllo dei testi.
+table.insert(lua_files, suite_dir .. "render_copy/ZP_RenderCopy.lua")
+
 local t_totali = 0
 local t_mancanti = 0
 

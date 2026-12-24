@@ -1,4 +1,5 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 
 -- ZP Studio Suite for REAPER
 -- ZP Colori: la logica dietro la toolbar "ZP Colori" (clicca e colora).

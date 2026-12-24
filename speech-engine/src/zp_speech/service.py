@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import parse_qs, urlsplit
 
+from zp_speech.media import transcribe_media
 from zp_speech.providers import ENGINE_CHOICES, ProviderError, detect_provider, zp_data_root
 from zp_speech.validation import validate_document
 
@@ -175,7 +176,8 @@ class SpeechService:
             job.status = "running"
         try:
             provider = self._resolve_provider(engine, model)
-            result = provider.transcribe(
+            result = transcribe_media(
+                provider,
                 source,
                 language=language,
                 model=model,

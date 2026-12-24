@@ -305,7 +305,7 @@ end
 local function setup_subtitle_track(track)
   if not track then return end
   reaper.SetMediaTrackInfo_Value(track, "B_FREEMODE", 1)
-  reaper.SetMediaTrackInfo_Value(track, "I_FREEMODE", 1)
+  reaper.SetMediaTrackInfo_Value(track, "I_FREEMODE", 2)
   reaper.SetMediaTrackInfo_Value(track, "I_HEIGHTOVERRIDE", 120)
   set_track_color(track, COLOR_SUBS)
 end
@@ -1031,22 +1031,56 @@ local function main()
   end
   local saved_msg = result.saved and "\nProgetto salvato." or "\nProgetto non salvato."
 
-  reaper.ShowMessageBox(
-    "Gestione SRT completata.\n\nOperazione: " .. tostring(result.operation) ..
-    "\nTraccia: " .. tostring(result.target_track_name) ..
-    "\nBlocchi aggiornati: " .. tostring(result.videos_with_srt) ..
-    (result.mode == "selected" and ("\nVecchi item cancellati: " .. result.deleted_items) or "") ..
-    "\nSottotitoli importati: " .. result.total_cues ..
-    "\nCue sovrapposte in rosso: " .. result.total_overlap_cues ..
-    "\nCue saltate: " .. result.total_skipped_cues ..
-    skipped_msg ..
-    item_backup_msg ..
-    used_srt_msg ..
-    file_backup_msg ..
-    "\n" .. saved_msg,
-    "ZP Studio Suite",
-    0
-  )
+  local ui_ok, ZP_UI_MOD = pcall(dofile, SCRIPT_DIR .. "/ZP_UI.lua")
+  if ui_ok and ZP_UI_MOD and ZP_UI_MOD.show_scrollable_dialog then
+    local rows = {
+      { idx = "1", left = "Operazione",               right = tostring(result.operation),          right_tone = "blue" },
+      { idx = "2", left = "Traccia",                  right = tostring(result.target_track_name),  right_tone = "blue" },
+      { idx = "3", left = "Blocchi aggiornati",       right = tostring(result.videos_with_srt),    right_tone = "green" },
+      { idx = "4", left = "Sottotitoli importati",    right = tostring(result.total_cues),         right_tone = "green" },
+      { idx = "5", left = "Cue sovrapposte in rosso", right = tostring(result.total_overlap_cues), right_tone = (result.total_overlap_cues or 0) > 0 and "amber" or "blue" },
+      { idx = "6", left = "Cue saltate",              right = tostring(result.total_skipped_cues), right_tone = (result.total_skipped_cues or 0) > 0 and "amber" or "blue" },
+    }
+    if result.mode == "selected" then
+      rows[#rows + 1] = { idx = "•", left = "Vecchi item cancellati", right = tostring(result.deleted_items), right_tone = "blue" }
+    end
+    if #result.skipped_videos > 0 then
+      rows[#rows + 1] = { idx = "!", left = "Video senza SRT", right = tostring(#result.skipped_videos), right_tone = "amber" }
+    end
+    if (result.backup_items or 0) > 0 then
+      rows[#rows + 1] = { idx = "B", left = "Item backup", right = tostring(result.backup_items) .. ((result.backup_tracks and result.backup_tracks[1]) and (" → " .. result.backup_tracks[1]) or ""), right_tone = "blue" }
+    end
+    for i, path in ipairs(result.used_srts or {}) do
+      rows[#rows + 1] = { idx = tostring(i), left = "SRT usato", right = tostring(path), right_tone = "green" }
+    end
+    for i, path in ipairs(result.file_backups or {}) do
+      rows[#rows + 1] = { idx = "B" .. tostring(i), left = "Backup SRT", right = tostring(path), right_tone = "blue" }
+    end
+    ZP_UI_MOD.show_scrollable_dialog({
+      title    = "ZP Studio Suite — Riepilogo Gestione SRT",
+      subtitle = result.saved and "Gestione SRT completata. Progetto salvato." or "Gestione SRT completata. Progetto non salvato.",
+      badge    = string.format("%d battute", result.total_cues or 0),
+      rows     = rows,
+      buttons  = { { id = "ok", label = "Chiudi", style = "green" } },
+    })
+  else
+    reaper.ShowMessageBox(
+      "Gestione SRT completata.\n\nOperazione: " .. tostring(result.operation) ..
+      "\nTraccia: " .. tostring(result.target_track_name) ..
+      "\nBlocchi aggiornati: " .. tostring(result.videos_with_srt) ..
+      (result.mode == "selected" and ("\nVecchi item cancellati: " .. result.deleted_items) or "") ..
+      "\nSottotitoli importati: " .. result.total_cues ..
+      "\nCue sovrapposte in rosso: " .. result.total_overlap_cues ..
+      "\nCue saltate: " .. result.total_skipped_cues ..
+      skipped_msg ..
+      item_backup_msg ..
+      used_srt_msg ..
+      file_backup_msg ..
+      "\n" .. saved_msg,
+      "ZP Studio Suite",
+      0
+    )
+  end
 end
 
 main()

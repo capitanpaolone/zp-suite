@@ -1,5 +1,15 @@
 -- @noindex
+-- ZP Suite by Paolo Balestri
 -- Editor gfx comune. Nessuna scrittura in timeline: Salva/Annulla restano al chiamante.
+local gfx = gfx
+if rawget(_G, "ZP_GFX_SCALE_FN") then
+  local dir = (debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*)[/\\]") or ".")
+  local load_ok, chunk = pcall(loadfile, dir .. package.config:sub(1, 1) .. "ZP_GfxScale.lua")
+  if load_ok and chunk then
+    local run_ok, mod = pcall(chunk)
+    if run_ok and type(mod) == "table" and mod.wrap then gfx = mod.wrap(gfx) end
+  end
+end
 local M={}
 function M.draw(e,c)
     local ui,T=c.ui,c.T
@@ -63,8 +73,22 @@ function M.draw(e,c)
     if pressed and over then
         c.cursor_point(gfx.mouse_x,gfx.mouse_y)
         local now=c.time()
-        if e.last_click_time and now-e.last_click_time<0.35 then c.select_word() else e.drag_anchor=e.cursor; e.dragging=true end
-        e.last_click_time=now
+        local same_spot=e.last_click_x and math.abs(gfx.mouse_x-e.last_click_x)<=12 and math.abs(gfx.mouse_y-e.last_click_y)<=12
+        if e.last_click_time and now-e.last_click_time<0.35 and same_spot then
+            e.click_count=(e.click_count or 1)+1
+        else
+            e.click_count=1
+        end
+        e.last_click_time=now; e.last_click_x=gfx.mouse_x; e.last_click_y=gfx.mouse_y
+        if e.click_count>=3 then
+            c.set_selection(1,#(e.text or '')+1)
+            e.dragging=false
+        elseif e.click_count==2 then
+            c.select_word()
+            e.dragging=false
+        else
+            e.drag_anchor=e.cursor; e.dragging=true
+        end
     end
     if (gfx.mouse_cap&1)==1 and e.dragging then
         if gfx.mouse_y<top then e.scroll=math.max(0,e.scroll-1) elseif gfx.mouse_y>bottom then e.scroll=math.min(maxscroll,e.scroll+1) end

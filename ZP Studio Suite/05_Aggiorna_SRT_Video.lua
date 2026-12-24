@@ -269,7 +269,7 @@ end
 local function setup_subtitle_track(track)
   if not track then return end
   reaper.SetMediaTrackInfo_Value(track, "B_FREEMODE", 1)
-  reaper.SetMediaTrackInfo_Value(track, "I_FREEMODE", 1)
+  reaper.SetMediaTrackInfo_Value(track, "I_FREEMODE", 2)
   reaper.SetMediaTrackInfo_Value(track, "I_HEIGHTOVERRIDE", 120)
   set_track_color(track, COLOR_SUBS)
 end
@@ -382,13 +382,11 @@ local function open_srt_bridge()
     elseif suffix_active and ch == 6647396 then
       suffix_cursor = #reference_suffix + 1
       suffix_select_all = false
-    elseif suffix_active and ch >= 32 and ch <= 1114111 then
+    elseif suffix_active and ch >= 32 then
       if (caps_lock_on() or (gfx.mouse_cap & 8) == 8) and ch >= 97 and ch <= 122 then
         ch = ch - 32
       end
-      local ok, typed = false, nil
-      if utf8 and utf8.char then ok, typed = pcall(utf8.char, ch) end
-      if not ok and ch <= 255 then typed = string.char(ch) end
+      local typed = ZP_UI.char_from_code(ch)
       if typed and #reference_suffix < 24 and typed:match("[^/\\:%*%?\"<>|,]") then
         if suffix_select_all then
           reference_suffix = ""

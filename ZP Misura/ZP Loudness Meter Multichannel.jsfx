@@ -1,7 +1,9 @@
 // @description ZP Loudness Meter Multichannel
-// @version 45.3
-// @author Paolo Balestri
+// @version 45.4
+// @author ZP Suite by Paolo Balestri
 // @license LGPL-2.1-or-later
+// @changelog
+//   45.4: Layout Studio con barrette LED analogiche fitte (stile Master Pro) allineate al pixel sull'asse dB e divisorio regolabile.
 // @about
 //   ### ZP Loudness Meter Multichannel
 //   Meter loudness e True Peak multicanale (fino a 64 ch) progettato in formato verticale anti-deriva
@@ -38,6 +40,7 @@
 // License: LGPL - http://www.gnu.org/licenses/lgpl.html
 
 desc:ZP Loudness Meter Multichannel · latocardioide.it · dubbertools.com
+author: ZP Suite by Paolo Balestri
 //tags: analysis loudness meter cockos
 // Autore: Cockos/Paolo Balestri 2026
 // Contatto: paolo@latocardioide.it
@@ -226,6 +229,7 @@ ref_edit=0;
 last_click_t2=0;
 last_click_target2=0;
 help_bridge_last_alive_t=-10;
+drift_meter_split <= 0 ? drift_meter_split = 0.62;
 
 function alloc(sz) global()
 (
@@ -788,7 +792,7 @@ rval=lval=0;
 );
 
 
-@gfx 268 580
+@gfx 760 440
 <? do_all_channels("ch%d.copypks(); ");?>;
 
 t = time_precise();
@@ -1491,7 +1495,7 @@ local(top_band, ax_w, lufs_w, ch_box_x, ch_box_w, bar_top, bar_bot, bar_h, gap_c
   );
 
   ax_w = w >= 185 ? 24 : 18;
-  lufs_w = w >= 210 ? 54 : w >= 165 ? 44 : 36;
+  lufs_w = clamp(floor(w * 0.24), 38, 74);
   ch_box_x = x + ax_w + 2;
   ch_box_w = max(32, w - ax_w - lufs_w - 8);
   bar_top = y + top_band + 18;
@@ -1516,15 +1520,16 @@ local(top_band, ax_w, lufs_w, ch_box_x, ch_box_w, bar_top, bar_bot, bar_h, gap_c
     k += 1;
   );
 
-  // Calcolo larghezza barre canali
+  // Calcolo larghezza barre canali (scala con la larghezza scelta dal trascinamento)
   gap_c = vis_ch <= 2 ? 8 : vis_ch <= 4 ? 5 : 3;
-  bar_w = clamp(floor((ch_box_w - 8 - (vis_ch - 1) * gap_c) / vis_ch), 7, 36);
+  bar_w = clamp(floor((ch_box_w - 10 - (vis_ch - 1) * gap_c) / vis_ch), 7, 56);
   tot_w = vis_ch * bar_w + (vis_ch - 1) * gap_c;
   bx0 = ch_box_x + floor((ch_box_w - tot_w) * 0.5);
 
-  seg_n = clamp(floor(bar_h / 3.5), 10, 44);
-  seg_g = 1;
-  seg_h = max(1.2, (bar_h - (seg_n - 1) * seg_g) / seg_n);
+  // Barrette LED analogiche fitte (stile ZP Master Pro, passo costante ~4 px anche a finestra alta)
+  seg_g = 1.2;
+  seg_n = clamp(floor(bar_h / 4.0), 18, 220);
+  seg_h = max(1.6, (bar_h - (seg_n - 1) * seg_g) / seg_n);
 
   i = 0;
   loop(vis_ch,
@@ -1535,21 +1540,31 @@ local(top_band, ax_w, lufs_w, ch_box_x, ch_box_w, bar_top, bar_bot, bar_h, gap_c
     norm_v = meter_db_to_norm(cur_db);
     ch_has_clip = cfg_peak > 0 && clip_cnt[ch] > 0;
 
-    gfx_r = well_r; gfx_g = well_g; gfx_b = well_b; gfx_a = 1.0;
-    l_rect(cx_c, bar_top, bar_w, bar_h);
+    gfx_r = dark ? 0.035 : well_r; gfx_g = dark ? 0.040 : well_g; gfx_b = dark ? 0.046 : well_b; gfx_a = 1.0;
+    l_rect(cx_c - 1, bar_top - 1, bar_w + 2, bar_h + 2);
 
     si = 0;
     loop(seg_n,
-      sdb = -60.0 + (si / max(1, seg_n - 1)) * 63.0;
+      // Inversa esatta di meter_db_to_norm (esponente 1.55): ogni LED combacia al pixel con l'asse dB
+      sdb = -60.0 + pow((si + 0.5) / seg_n, 1.0 / 1.55) * 63.0;
       lit = cfg_peak > 0 && cur_db >= sdb;
       sdb >= cfg_tp_red ? ( sr = red_r; sg = red_g; sb = red_b; ) :
       sdb >= cfg_tp_red - cfg_tp_yellow_margin ? ( sr = amb_r; sg = amb_g; sb = amb_b; ) :
                                                  ( sr = grn_r; sg = grn_g; sb = grn_b; );
-      gfx_r = sr; gfx_g = sg; gfx_b = sb;
-      gfx_a = lit ? 0.96 : (dark ? 0.14 : 0.16);
+      lit ? (
+        gfx_r = sr; gfx_g = sg; gfx_b = sb; gfx_a = 0.96;
+      ) : (
+        gfx_r = sr * (dark ? 0.14 : 0.22); gfx_g = sg * (dark ? 0.14 : 0.22); gfx_b = sb * (dark ? 0.14 : 0.22);
+        gfx_a = dark ? 0.36 : 0.24;
+      );
       sy = bar_bot - (si + 1) * (seg_h + seg_g) + seg_g;
       l_rect(cx_c + 1, sy, max(2, bar_w - 2), seg_h);
       si += 1;
+    );
+    // Leggero alone analogico dietro la porzione accesa
+    cfg_peak > 0 && norm_v > 0.005 ? (
+      gfx_r = grn_r; gfx_g = grn_g; gfx_b = grn_b; gfx_a = 0.10;
+      l_rect(cx_c + 1, bar_bot - norm_v * bar_h, max(2, bar_w - 2), norm_v * bar_h);
     );
 
     // Floating Peak Hold cap
@@ -1589,15 +1604,15 @@ local(top_band, ax_w, lufs_w, ch_box_x, ch_box_w, bar_top, bar_bot, bar_h, gap_c
     l_line(bx0 - 3, tp_y, bx0 + tot_w + 3, tp_y);
   );
 
-  // Separatore verticale e colonna dedicata LUFS-S / I centrata su TARGET (±tol verde)
+  // Separatore verticale e colonna dedicata LUFS-S / I centrata su TARGET (±tol verde) con LED fitti
   lufs_x = x + w - lufs_w - 2;
   gfx_r = brd_r; gfx_g = brd_g; gfx_b = brd_b; gfx_a = 0.55;
   l_line(lufs_x, y + top_band + 6, lufs_x, y + h - 6);
 
-  lufs_bw = clamp(lufs_w - 16, 12, 24);
+  lufs_bw = clamp(lufs_w - 16, 12, 34);
   lufs_bx = lufs_x + floor((lufs_w - lufs_bw) * 0.5);
-  gfx_r = well_r; gfx_g = well_g; gfx_b = well_b; gfx_a = 1.0;
-  l_rect(lufs_bx, bar_top, lufs_bw, bar_h);
+  gfx_r = dark ? 0.035 : well_r; gfx_g = dark ? 0.040 : well_g; gfx_b = dark ? 0.046 : well_b; gfx_a = 1.0;
+  l_rect(lufs_bx - 1, bar_top - 1, lufs_bw + 2, bar_h + 2);
 
   // Fascia verde ±tol centrata sul target (scala finestra: tgt-16 .. tgt+8)
   ly_0 = bar_bot - lufs_col_norm(tgt - tol, tgt, 16.0, 8.0) * bar_h;
@@ -1605,12 +1620,25 @@ local(top_band, ax_w, lufs_w, ch_box_x, ch_box_w, bar_top, bar_bot, bar_h, gap_c
   gfx_r = grn_r; gfx_g = grn_g; gfx_b = grn_b; gfx_a = dark ? 0.22 : 0.20;
   l_rect(lufs_bx - 4, ly_1, lufs_bw + 8, max(2, ly_0 - ly_1));
 
-  // Barra live LUFS-S
-  val_s > -95 ? (
-    s_norm = lufs_col_norm(val_s, tgt, 16.0, 8.0);
-    sy_s = bar_bot - s_norm * bar_h;
-    set_target_col(val_s, tgt, tol); gfx_a = 0.92;
-    l_rect(lufs_bx + 2, sy_s, max(4, lufs_bw - 4), max(1, bar_bot - sy_s));
+  // Barra live LUFS-S a barrette LED analogiche fitte
+  s_norm = val_s > -95 ? lufs_col_norm(val_s, tgt, 16.0, 8.0) : -1;
+  si = 0;
+  loop(seg_n,
+    sdb = (tgt - 16.0) + ((si + 0.5) / seg_n) * 24.0;
+    lit = val_s > -95 && ((si + 0.5) / seg_n) <= s_norm;
+    sdb > tgt + tol + 2.0 ? ( sr = red_r; sg = red_g; sb = red_b; ) :
+    sdb > tgt + tol ? ( sr = amb_r; sg = amb_g; sb = amb_b; ) :
+    sdb >= tgt - tol ? ( sr = grn_r; sg = grn_g; sb = grn_b; ) :
+                       ( sr = acc_r; sg = acc_g; sb = acc_b; );
+    lit ? (
+      gfx_r = sr; gfx_g = sg; gfx_b = sb; gfx_a = 0.94;
+    ) : (
+      gfx_r = sr * (dark ? 0.14 : 0.22); gfx_g = sg * (dark ? 0.14 : 0.22); gfx_b = sb * (dark ? 0.14 : 0.22);
+      gfx_a = dark ? 0.34 : 0.22;
+    );
+    sy = bar_bot - (si + 1) * (seg_h + seg_g) + seg_g;
+    l_rect(lufs_bx + 1, sy, max(4, lufs_bw - 2), seg_h);
+    si += 1;
   );
 
   // Tacca centrale Target e cursore orizzontale LUFS-I
@@ -2019,11 +2047,12 @@ while (k_raw > 0) (
 
 !(mouse_cap & 1) ? ( ui_drag = 0; );
 
-// Partizione delle 4 viste responsive
+// Layout fisso unificato: numeri sempre a sinistra, DERIVA (opzionale) + maniglia divisoria + METER a destra.
+// Solo quando embedded in TCP/MCP usa la vista mini embedded.
 is_embedded = (gfx_ext_flags & 1) != 0;
-is_strip    = !is_embedded && (W >= 460 && H < 220);
-is_wide     = !is_embedded && !is_strip && (W >= 460 && W > H * 1.05);
-is_side     = !is_embedded && !is_strip && !is_wide;
+is_strip    = 0;
+is_wide     = !is_embedded;
+is_side     = 0;
 
 // Selezione canali visibili / banchi
 chan_bank_size = (is_side && W < 280) ? 4 : 8;
@@ -2292,19 +2321,23 @@ is_strip ? (
   l_font(3, 12.5, 'b'); gfx_r = txt_r; gfx_g = txt_g; gfx_b = txt_b; gfx_a = 1.0;
   l_txt(pad + 2, 10, "ZP LOUDNESS");
 
-  // Controlli a destra
+  // Controlli a destra (si adattano senza sovrapporsi se la finestra viene stretta)
   draw_help_btn(W - pad - 22, 7, 22, 20, ui_allow, is_dark);
   draw_gear_btn(W - pad - 48, 7, 22, 20, ui_allow, is_dark);
   draw_rst_btn(W - pad - 96, 7, 44, 20, ui_allow, is_dark);
-  thm_x = W - pad - 156;
-  ui_allow && l_hit(thm_x, 7, 56, 20) ? (
-    tip_active = 1;
-    #tip_msg = is_dark ? msg("Clic per passare al tema CHIARO.", "Click to switch to LIGHT theme.") : msg("Clic per passare al tema SCURO.", "Click to switch to DARK theme.");
+  W >= 520 ? (
+    thm_x = W - pad - 156;
+    ui_allow && l_hit(thm_x, 7, 56, 20) ? (
+      tip_active = 1;
+      #tip_msg = is_dark ? msg("Clic per passare al tema CHIARO.", "Click to switch to LIGHT theme.") : msg("Clic per passare al tema SCURO.", "Click to switch to DARK theme.");
+    );
+    draw_btn(thm_x, 7, 56, 20, is_dark ? msg("CHIARO", "LIGHT") : msg("SCURO", "DARK"), 8.5, 0, acc_r, acc_g, acc_b, ui_allow) ? (
+      set_sl(43, is_dark ? 0 : 1); has_click = 0;
+    );
+    drv_x = thm_x - 58;
+  ) : (
+    drv_x = W - pad - 154;
   );
-  draw_btn(thm_x, 7, 56, 20, is_dark ? msg("CHIARO", "LIGHT") : msg("SCURO", "DARK"), 8.5, 0, acc_r, acc_g, acc_b, ui_allow) ? (
-    set_sl(43, is_dark ? 0 : 1); has_click = 0;
-  );
-  drv_x = thm_x - 58;
   ui_allow && l_hit(drv_x, 7, 54, 20) ? (
     tip_active = 1;
     #tip_msg = msg("DERIVA: mostra o nasconde il grafico storico 60s (LUFS-S vs Target).",
@@ -2316,27 +2349,29 @@ is_strip ? (
 
   // Target + SEGUI QUI in testata (il rotore 9 scatti sta fisso sopra la colonna sinistra, sempre visibile)
   sx = pad + 106;
-  draw_target_pill(sx, 7, 102, 20, tgt, ui_allow, is_dark);
-  draw_lock_btn(sx + 106, 7, 72, 20, ui_allow, is_dark);
+  W >= 460 ? (
+    draw_target_pill(sx, 7, 102, 20, tgt, ui_allow, is_dark);
+    draw_lock_btn(sx + 106, 7, 72, 20, ui_allow, is_dark);
+  ) : W >= 360 ? (
+    draw_target_pill(sx, 7, 86, 20, tgt, ui_allow, is_dark);
+  );
 
-  // Area contenuto: colonna sinistra FISSA (numeri stabili) + eventuale DERIVA + meter canali che si allargano
+  // Area contenuto: colonna sinistra FISSA (numeri stabili) + DERIVA e METER bilanciabili con maniglia a trascinamento
   cy = hdr_h + 8; ch = max(120, H - cy - 8);
-  left_w = clamp(floor(min(248, W * 0.48)), 198, 248);
-  right_min_w = clamp(vis_ch <= 2 ? 156 : 112 + vis_ch * 18, 150, floor((W - pad * 2 - left_w - gap * 2) * 0.60));
-  show_hist_w = cfg_show_history >= 0.5 && (W - pad * 2 - left_w - right_min_w - gap * 2) >= 130;
+  left_w = clamp(floor(min(248, W * 0.44)), 176, 248);
 
   // Rotore target a 9 scatti fisso in cima alla colonna sinistra (-24 / -21 / -18 / -16 / -14 / -12 / -10 / -8 / -6)
   p5_h = 36;
   draw_target_rotor(pad, cy, left_w, p5_h, tgt, ui_allow, is_dark);
 
-  // Colonna sinistra: Hero LUFS-I + griglia S/TP/M/LRA/RMS (larghezza fissa, mai galleggiante)
+  // Colonna sinistra: Hero LUFS-I + griglia S/TP/M/LRA/RMS (larghezza e proporzioni stabili, mai deformate)
   cy_l = cy + p5_h + 5;
   ch_l = max(100, ch - p5_h - 5);
-  hero_hw = H < 300 ? 60 : clamp(floor(ch_l * 0.30), 68, 108);
+  hero_hw = H < 300 ? 60 : clamp(floor(ch_l * 0.28), 64, 104);
   draw_hero_card(pad, cy_l, left_w, hero_hw, _hdr_lufs_i, tgt, tol, is_dark, H < 300);
   sy_w = cy_l + hero_hw + 6;
-  rem_h = ch_l - hero_hw - 6;
-  row3_h = clamp(floor((rem_h - 12) / 3), 36, 68);
+  rem_h = max(90, ch_l - hero_hw - 6);
+  row3_h = clamp(floor((rem_h - 12) / 3), 34, 68);
   cw_l = (left_w - 6) * 0.5;
 
   set_target_col(_hdr_lufs_s, tgt, tol);
@@ -2355,17 +2390,64 @@ is_strip ? (
   draw_stat_card(pad + cw_l + 6, sy_w, cw_l, row3_h, "LRA", #hdr_lra, acc_r, acc_g, acc_b, "", 0, 0, 0, 0, is_dark);
 
   sy_w += row3_h + 6;
-  draw_stat_card(pad, sy_w, left_w, max(28, ch - (sy_w - cy)), "RMS-M", #hdr_rms_m, sub_r, sub_g, sub_b, "", 0, 0, 0, 0, is_dark);
+  draw_stat_card(pad, sy_w, left_w, clamp(row3_h, 34, 68), "RMS-M", #hdr_rms_m, sub_r, sub_g, sub_b, "", 0, 0, 0, 0, is_dark);
 
-  // Centro (Deriva opzionale) + Destra (Meter canali: unica zona che si allarga per multicanale)
+  // Centro (Deriva opzionale) + Maniglia divisoria trascinabile + Destra (Meter canali LED)
+  mid_x = pad + left_w + gap;
+  right_area_w = max(80, W - pad - mid_x);
+  split_w = 10;
+  show_hist_w = cfg_show_history >= 0.5 && right_area_w >= 210;
+
   show_hist_w ? (
-    mid_x = pad + left_w + gap;
-    mid_w = W - pad * 2 - left_w - right_min_w - gap * 2;
-    draw_history_ribbon(mid_x, cy, mid_w, ch, tgt, tol, _hdr_lufs_i, is_dark, 10.0, 1);
-    draw_v_meters(W - pad - right_min_w, cy, right_min_w, ch, vis_ch, chan_start, full_ch, tgt, tol, _hdr_lufs_s, _hdr_lufs_i, is_dark, ui_allow);
+    avail_w = max(180, right_area_w - split_w);
+    min_deriva = 90;
+    min_meter = clamp(vis_ch <= 2 ? 104 : 96 + vis_ch * 10, 96, floor(avail_w * 0.55));
+    drift_meter_split = clamp(drift_meter_split, 0.15, 0.85);
+    mid_w = clamp(floor(avail_w * drift_meter_split), min_deriva, max(min_deriva, avail_w - min_meter));
+    split_x = mid_x + mid_w;
+    vm_x = split_x + split_w;
+    vm_w = max(min_meter, W - pad - vm_x);
+
+    // Gestione trascinamento maniglia divisoria DERIVA <-> METER
+    sp_hov = ui_allow && l_hit(split_x - 3, cy, split_w + 6, ch);
+    sp_hov || ui_drag == 90 ? (
+      tip_active = 1;
+      #tip_msg = msg("Trascina lateralmente per bilanciare larghezza di DERIVA e METER.",
+                     "Drag sideways to balance DRIFT and METER widths.");
+    );
+    sp_hov && has_click ? (
+      ui_drag = 90;
+      has_click = 0;
+    );
+    ui_allow && ui_drag == 90 && (mouse_cap & 1) ? (
+      drift_meter_split = clamp((mx - mid_x - split_w * 0.5) / max(1, avail_w), 0.15, 0.85);
+      mid_w = clamp(floor(avail_w * drift_meter_split), min_deriva, max(min_deriva, avail_w - min_meter));
+      split_x = mid_x + mid_w;
+      vm_x = split_x + split_w;
+      vm_w = max(min_meter, W - pad - vm_x);
+    );
+
+    draw_history_ribbon(mid_x, cy, mid_w, ch, tgt, tol, _hdr_lufs_i, is_dark, 10.0, mid_w >= 160);
+
+    // Disegno maniglia divisoria (binario sottile + 5 puntini centrali)
+    sp_cx = split_x + split_w * 0.5;
+    sp_cy = cy + ch * 0.5;
+    gfx_r = sp_hov || ui_drag == 90 ? acc_r : brd_r;
+    gfx_g = sp_hov || ui_drag == 90 ? acc_g : brd_g;
+    gfx_b = sp_hov || ui_drag == 90 ? acc_b : brd_b;
+    gfx_a = sp_hov || ui_drag == 90 ? 0.22 : 0.08;
+    l_rect(split_x + 1, cy + 2, split_w - 2, ch - 4);
+    gfx_a = sp_hov || ui_drag == 90 ? 0.95 : 0.55;
+    l_line(sp_cx, cy + 8, sp_cx, cy + ch - 8);
+    _dk = -2;
+    loop(5,
+      l_rect(sp_cx - 1.5, sp_cy + _dk * 6 - 1.5, 3, 3);
+      _dk += 1;
+    );
+
+    draw_v_meters(vm_x, cy, vm_w, ch, vis_ch, chan_start, full_ch, tgt, tol, _hdr_lufs_s, _hdr_lufs_i, is_dark, ui_allow);
   ) : (
-    vm_x = pad + left_w + gap;
-    draw_v_meters(vm_x, cy, W - pad - vm_x, ch, vis_ch, chan_start, full_ch, tgt, tol, _hdr_lufs_s, _hdr_lufs_i, is_dark, ui_allow);
+    draw_v_meters(mid_x, cy, right_area_w, ch, vis_ch, chan_start, full_ch, tgt, tol, _hdr_lufs_s, _hdr_lufs_i, is_dark, ui_allow);
   );
 );
 
@@ -2387,5 +2469,12 @@ gear_open && !is_embedded ? (
 // SERIALIZE — salva/carica versione serializzata nel progetto REAPER
 // ============================================================
 @serialize
+_ser_ver = 2;
 file_var(0, _ser_ver);
-_ser_ver != 1 ? _ser_ver = 1;
+_ser_ver >= 2 ? (
+  file_var(0, drift_meter_split);
+  drift_meter_split = min(0.85, max(0.15, drift_meter_split));
+) : (
+  drift_meter_split = 0.62;
+  _ser_ver = 2;
+);

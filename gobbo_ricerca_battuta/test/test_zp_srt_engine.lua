@@ -209,6 +209,66 @@ do
   assert(kept.str["P_EXT:RythmoBand_HIGHLIGHT"]:find("andare") and kept.str["P_EXT:RythmoBand_HIGHLIGHT"]:find("subito"), "highlight preservate")
 end
 
+-- 6b. Mock REAPER: merge_two_items (divisorio "⇄ Unisci" di 30 ZP SRT) fonde due battute
+--     e chiude sempre Undo e PreventUIRefresh (regressione audit 2.7.0: chiamava una funzione inesistente)
+do
+  local track_obj = { name = "Testi", items = {} }
+  local undo_open, refresh = 0, 0
+  local function make_item(pos, len, notes)
+    local it = { track = track_obj, D_POSITION = pos, D_LENGTH = len,
+      str = { ["P_NOTES"] = notes, ["P_NAME"] = notes, ["P_EXT:ZP_GOBBO_ANCHORS"] = "",
+              ["P_EXT:RythmoBand_HIGHLIGHT"] = "", ["P_EXT:ZP_SYNC_KEY"] = "" } }
+    track_obj.items[#track_obj.items + 1] = it
+    return it
+  end
+  local a = make_item(1.0, 2.0, "Prima battuta")
+  local b = make_item(3.2, 1.0, "seconda battuta.")
+  _G.reaper = {
+    GetOS = function() return "OSX64" end,
+    ValidatePtr2 = function(_, ptr, kind)
+      if kind == "MediaItem*" then for _, x in ipairs(track_obj.items) do if x == ptr then return true end end end
+      return false
+    end,
+    GetMediaItemNumTakes = function() return 0 end,
+    GetMediaItem_Track = function(it) return it.track end,
+    GetMediaItemInfo_Value = function(it, k) return it[k] or 0 end,
+    SetMediaItemInfo_Value = function(it, k, v) it[k] = v; return true end,
+    GetSetMediaItemInfo_String = function(it, k, v, set)
+      if set then it.str[k] = v; return true, v end
+      return true, it.str[k] or ""
+    end,
+    DeleteTrackMediaItem = function(tr, it)
+      for i, x in ipairs(tr.items) do if x == it then table.remove(tr.items, i); return true end end
+      return false
+    end,
+    UpdateItemInProject = function() end,
+    UpdateArrange = function() end,
+    PreventUIRefresh = function(n) refresh = refresh + n end,
+    Undo_BeginBlock = function() undo_open = undo_open + 1 end,
+    Undo_EndBlock = function() undo_open = undo_open - 1 end,
+  }
+  local ENG_REAPER = dofile(suite_dir .. "ZP_SRT_Engine.lua")
+  local merged, err = ENG_REAPER.merge_two_items(a, b)
+  assert(merged, err)
+  assert_eq(merged, a, "merge_two_items tiene il primo item")
+  assert_eq(#track_obj.items, 1, "merge_two_items lascia un solo item")
+  assert_eq(a.str["P_NOTES"], "Prima battuta seconda battuta.", "merge_two_items testo fuso")
+  assert_eq(a.D_LENGTH, 3.2, "merge_two_items durata fino alla fine della seconda")
+  assert_eq(undo_open, 0, "merge_two_items chiude il blocco Undo")
+  assert_eq(refresh, 0, "merge_two_items riabilita il ridisegno")
+
+  -- Item con take audio: rifiutato con messaggio, Undo e ridisegno comunque chiusi
+  local c = make_item(10.0, 1.0, "Terza")
+  local d = make_item(11.5, 1.0, "quarta")
+  _G.reaper.GetMediaItemNumTakes = function(it) return it == d and 1 or 0 end
+  local m2, err2 = ENG_REAPER.merge_two_items(c, d)
+  assert_eq(m2, nil, "merge_two_items rifiuta item con take")
+  assert(err2 and err2 ~= "", "merge_two_items restituisce un messaggio d'errore")
+  assert_eq(undo_open, 0, "Undo chiuso anche quando l'unione e' rifiutata")
+  assert_eq(refresh, 0, "ridisegno riabilitato anche quando l'unione e' rifiutata")
+  _G.reaper = nil
+end
+
 -- 7. Marker audio puri (senza aprire 31_SRT_da_Marker_Audio.lua in REAPER!)
 do
   assert_eq(ENG.is_service_marker("#HSC 01"), true, "marker #HSC filtrato")

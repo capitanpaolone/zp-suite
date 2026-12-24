@@ -1,6 +1,6 @@
 -- @description ZP Harmonic Space Carver Cue Navigator (background helper)
--- @version 1.17
--- @author Paolo Balestri / Codex
+-- @version 1.18
+-- @author ZP Suite by Paolo Balestri
 -- @about Collega i Carver a REAPER: salti tra i cue, punto del cursore a trasporto fermo,
 --   verifica del routing sidechain e cue come marker #HSC sul righello (seguono l'editing).
 -- @changelog
@@ -1448,13 +1448,35 @@ local function serve_bridge()
   if req_seq > 0 and req_seq ~= ack_seq then
     local plugin_num = math.floor(reaper.gmem_read(Bridge.GMEM_REQ_PLUGIN) + 0.5)
     local res_path = reaper.GetResourcePath and reaper.GetResourcePath() or ""
-    local info = debug.getinfo(1, "S")
-    local script_src = info and info.source or ""
-    local url = Bridge.resolve_url(plugin_num, lang_str, res_path, script_src)
-    Bridge.open_url(url)
-    local status = (url == Bridge.FALLBACK_URL) and 2 or 1
-    reaper.gmem_write(Bridge.GMEM_ACK_STATUS, status)
-    reaper.gmem_write(Bridge.GMEM_ACK_SEQ, req_seq)
+    if plugin_num == 101 or plugin_num == 102 or plugin_num == 103 then
+      -- 101 = ZP De-Breath Live -> 41_ZP_DeBreath.lua
+      -- 102 = ZP Audition Noise Monitor -> 42_ZP_Monitor_Tally.lua (spia persistente ascolto simulato)
+      -- 103 = ZP BrownSlope Prism -> 44_ZP_Prism_Carica_Riferimento.lua (carica file audio di riferimento)
+      local sep = package.config:sub(1, 1)
+      local target_name = (plugin_num == 103) and "44_ZP_Prism_Carica_Riferimento.lua"
+        or ((plugin_num == 102) and "42_ZP_Monitor_Tally.lua" or "41_ZP_DeBreath.lua")
+      local lua_path = res_path .. sep .. "Scripts" .. sep .. "ZP Suite" .. sep .. "ZP Studio Suite" .. sep .. target_name
+      local f = io.open(lua_path, "r")
+      local status = 2
+      if f then
+        f:close()
+        local cmd_id = reaper.AddRemoveReaScript(true, 0, lua_path, true)
+        if cmd_id and cmd_id > 0 then
+          reaper.Main_OnCommand(cmd_id, 0)
+          status = 1
+        end
+      end
+      reaper.gmem_write(Bridge.GMEM_ACK_STATUS, status)
+      reaper.gmem_write(Bridge.GMEM_ACK_SEQ, req_seq)
+    else
+      local info = debug.getinfo(1, "S")
+      local script_src = info and info.source or ""
+      local url = Bridge.resolve_url(plugin_num, lang_str, res_path, script_src)
+      Bridge.open_url(url)
+      local status = (url == Bridge.FALLBACK_URL) and 2 or 1
+      reaper.gmem_write(Bridge.GMEM_ACK_STATUS, status)
+      reaper.gmem_write(Bridge.GMEM_ACK_SEQ, req_seq)
+    end
   end
 end
 
