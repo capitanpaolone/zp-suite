@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="ZP Suite" commit="120b92068e45e238f4f52807ac5a9d9e38077d21">
+<index version="1" name="ZP Suite" commit="ab662350e0fc59701f0e676b6c16db341fef2bd3">
   <category name="ZP Lab">
     <reapack name="ZP BrownSlope Dynamic Guard.jsfx" type="effect" desc="ZP BrownSlope Dynamic Guard · latocardioide.it · dubbertools.com">
       <metadata>
@@ -21,6 +21,12 @@
       <version name="0.5.2-assist-dev" author="Paolo Balestri" time="2026-11-28T00:55:33Z">
         <changelog><![CDATA[v0.5.1-assist-dev: telemetria ZP Shared Bus v3 multi-istanza verso Master Pro (correzioni dinamiche 4 bande, trim e bypass).]]></changelog>
         <source>https://github.com/capitanpaolone/zp-suite/raw/120b92068e45e238f4f52807ac5a9d9e38077d21/ZP%20Lab/ZP%20BrownSlope%20Dynamic%20Guard.jsfx</source>
+      </version>
+      <version name="0.6.0-assist-dev" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[v0.6.0-assist-dev: Restyling grafico ispirato a ZP BrownSlope Prism (grafico centrato su 0 dB ±12 dB con corridoio verde ±TOL, riempimento differenziale +Eccesso/-Carenza, 2 tracce pulite Segnale + EQ attiva senza linee incrociate) e comandi raggruppati con etichette esplicite in italiano. DSP e slider invariati.
+v0.5.3-assist-dev: Sviluppatore dichiarato: ZP Suite by Paolo Balestri (riga author: letta da REAPER). DSP e grafica invariati.
+v0.5.1-assist-dev: telemetria ZP Shared Bus v3 multi-istanza verso Master Pro (correzioni dinamiche 4 bande, trim e bypass).]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Lab/ZP%20BrownSlope%20Dynamic%20Guard.jsfx</source>
       </version>
     </reapack>
     <reapack name="ZP Click &amp; Attack Softener.jsfx" type="effect" desc="ZP Click &amp; Attack Softener · latocardioide.it · dubbertools.com">
@@ -68,6 +74,34 @@ v0.2: telemetria ZP Shared Bus v3 multi-istanza verso Master Pro (Macro Click GR
 v0.1: Prima versione tarata su ripresa microfonica e catena voce di Paolo.]]></changelog>
         <source>https://github.com/capitanpaolone/zp-suite/raw/ba9ce21ba36ea923f117aab39cbf6bce70570d17/ZP%20Lab/ZP%20Click%20&amp;%20Attack%20Softener.jsfx</source>
       </version>
+      <version name="1.6.2" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[v1.6.2: Esteso il minimo di Freq. Taglio di 2 · Attack Softener da 600 Hz a 180 Hz (default 1200 Hz invariato) per controllare anche gli attacchi/onde di energia mediobassi.
+v1.6.1: Switch unico tema Chiaro/Scuro con icona sole/luna e tooltip dinamico in testata.
+v1.6: Calibrazione anti-blur su tutti e 3 gli stadi per preservare brillantezza e aria del parlato pulito:
+  - 1B MICRO-CLICK: stretta su trigger asimmetrici attacco/coda (e_on/e_off) e riferimento st_ref ancorato al corpo consonantico
+    (non piu' verso il silenzio adiacente), soglia base piu' selettiva per zero opacizzazione su 's/f/t/c/p' e consonanti nette.
+  - 1A MACRO CLICK: release accorciato (3,8 ms -> 1,8 ms) e maggior peso alla simmetria pre/post per non smussare gli attacchi dopo pausa.
+  - 2 ATTACK SOFTENER: soglia crest alzata (4,5 dB -> 8,0 dB) per intervenire solo sugli spigoli veri; spento di default nel preset PRE-CHAIN (Pulizia).
+v1.5: Stadio 1A MACRO CLICK potenziato con finestra pre corta simmetrica (-3..-1 ms, speculare al post) a zero latenza aggiunta:
+  cattura anche i micro-click sub-millisecondo subito a ridosso di consonanti/sibilanti (prima mascherati dall'inviluppo pre lento da 18 ms),
+  mantenendo intatta la protezione consonanti e il corpo vocale.
+v1.4: MICRO-CLICK aggiornato a coerenza locale a tasche scorrevoli (~940 Hz / 5 bin) + guardia glottica sulle vocali piene (< 800 Hz):
+  cattura anche i micro-sfrigolii risonanti stretti (es. 5-9 kHz tra consonanti come "l -> g") prima diluiti nella media larga 4-16 kHz,
+  mantenendo 0,00 dB di opacizzazione sul parlato pulito.
+v1.3: Nuovo controllo continuo Freq Skew (-10..+10, Low <-> Air, slider22) in stile RX per calibrare pavimento (380 Hz..2,6 kHz)
+  e bilanciamento spettrale di Macro Click e Micro-Click in base alla ripresa (cattura anche i click bassi 450-1000 Hz senza toccare la fondamentale);
+  slider5 mantenuto per retrocompatibilita' dei progetti esistenti.
+v1.2: Corretta la scala di ricostruzione ifft_real (0.25/N per guadagno unitario 0,00 dB e null DELTA esatto su MICRO-CLICK);
+  grafica uniformata al linguaggio hardware della ZP Suite (tasti retroilluminati con barra LED, LED gioiello cliccabili, pomelli hardware e pannelli satinati).
+v1.1: Sostituito il motore time-domain AR(6) con il nuovo motore spettrale STFT MICRO-CLICK (fft_real/ifft_real 75% Hann-COLA,
+  banda protetta < 1 kHz per zero micro-distorsioni sulla fondamentale, attenuazione morbida verso il contesto locale per zero opacizzazione);
+  nomenclatura tecnica trasversale (MACRO CLICK, MICRO-CLICK + Micro %, Focus Mid-High 1-4k / Air 4k+).
+v1.0: Primo stadio dedicato ai micro-impulsi nelle consonanti + controllo Amount (%) automatizzabile e uscita dalla beta.
+v0.3: Rilevamento cambio samplerate in @block (ext_noinit=1) con azzeramento ring buffer e ricalcolo lookahead/coefficienti SVF.
+v0.2: telemetria ZP Shared Bus v3 multi-istanza verso Master Pro (Macro Click GR, Attack GR, Click/s e alert DELTA).
+v0.1: Prima versione tarata su ripresa microfonica e catena voce di Paolo.]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Lab/ZP%20Click%20&amp;%20Attack%20Softener.jsfx</source>
+      </version>
     </reapack>
   </category>
   <category name="ZP Master">
@@ -77,9 +111,9 @@ v0.1: Prima versione tarata su ripresa microfonica e catena voce di Paolo.]]></c
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel2 \b \fs28 ZP Audition Noise Monitor (Monitor FX)\par}
-{\pard \ql \f0 \sa180 \li0 \fi0 Simulatore di ascolto in auto e ambienti rumorosi + simulatore diffusori da inserire nella catena Monitor FX di REAPER (non entra mai nel mix ne' nei render). Offre 4 profili acustici calibrati a 0 dBFS RMS (Auto Citta', Autostrada, Ambiente Rosa, Treno/Aereo), livello riferito al programma (SNR -24..+6 dB), 4 profili diffusore Monitor FX (Studio Flat, Auto / Furgone, Soffitto / Ufficio mono, Cuffiette Open con filtro passivo sul rumore), gate automatico allo stop, soft-limiter di sicurezza (-0.3 dBFS) e telecomando da ZP Master Pro via gmem[3670..3683].\par}
-{\pard \ql \f0 \sa180 \li0 \fi0 Car and noisy-environment audition simulator + Monitor FX speaker simulator for REAPER's Monitor FX chain (never printed to the mix or renders). Features 4 RMS-calibrated acoustic profiles (City Car, Highway, Pink Environment, Train/Cabin), program-referenced SNR (-24..+6 dB), 4 Monitor FX speaker sims (Studio Flat, Car / Van, Ceiling / Office mono, Open Earbuds), stop auto-mute, -0.3 dBFS safety soft-limiter and remote control from ZP Master Pro over ZP Shared Bus (gmem[3670..3683]).\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel2 \b \fs28 ZP Audition & Phase Monitor (Monitor FX)\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Console compatta di ascolto simulato, diffusori e verifica fase/M-S per la catena Monitor FX di REAPER (non entra mai nel mix ne' nei render). Include 4 ambienti rumorosi calibrati a 0 dBFS RMS (Auto Citta', Autostrada, Ambiente Rosa, Treno/Aereo) con SNR -24..+6 dB, 4 simulazioni diffusore (Studio Flat, Auto/Furgone, Soffitto Mono, Cuffiette Open), selettore di monitoraggio fase/M-S mutuamente esclusivo (Stereo, Mono/Mid L+R, Side/Diff L-R, Controfase \u216 ? R, Solo L, Solo R, Swap L/R), Correlation Meter reale (-1..+1), soft-limiter protettivo -0.3 dBFS e telecomando bidirezionale da ZP Master Pro via gmem[3670..3689].\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Compact audition, speaker sim and stereo/phase monitor console for REAPER's Monitor FX chain (never printed to mix or renders). Features 4 RMS-calibrated noise profiles, SNR -24..+6 dB, 4 speaker simulations, mutually-exclusive phase/M-S monitor selector (Stereo, Mono/Mid, Side/Diff, Phase Flip \u216 ? R, Solo L, Solo R, Swap L/R), real-time Correlation Meter, -0.3 dBFS safety limiter and bidirectional remote control from ZP Master Pro over gmem[3670..3689].\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 Sviluppata su un'idea di Paolo Balestri \u183 ? Lato Cardioide (latocardioide.it)\par}
 }
 ]]></description>
@@ -92,6 +126,39 @@ v0.1: Prima versione tarata su ripresa microfonica e catena voce di Paolo.]]></c
 1.0: Prima versione — 4 profili calibrati (Auto Citta', Autostrada, Ambiente Rosa, Treno/Aereo),
   stereofonia decorrelata, calibrazione SNR rispetto al target LUFS, gate allo stop e ponte gmem con ZP Master Pro.]]></changelog>
         <source>https://github.com/capitanpaolone/zp-suite/raw/ba9ce21ba36ea923f117aab39cbf6bce70570d17/ZP%20Master/ZP%20Audition%20Noise%20Monitor.jsfx</source>
+      </version>
+      <version name="1.2" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[1.2: Nuova console compatta hardware stile ZP Magic Voice LAB (slider nativi nascosti + vista GUI/JSFX per OSARA),
+  selettori rotativi per Ambiente/Diffusore/Fase, manopola SNR continua, ascolto Fase/M-S mutuamente esclusivo
+  (Stereo, Mono/Mid L+R, Side/Diff L-R, Controfase Ø R, Solo L, Solo R, Swap L/R — risolto il conflitto DIFF+ØR),
+  simulazione fisica diffusori potenziata per Auto/Furgone (24 dB/oct + risonanza portiera/scavo plancia +
+  crossfeed 28% + prime riflessioni abitacolo) e Soffitto/Ufficio (24 dB/oct 320 Hz-4.2 kHz + risonanza cono 100V +
+  riflessioni ambiente e coda corta ~0.4 s decorrelata L/R, volume pareggiato RMS),
+  Correlation Meter reale e telecomando diretto da ZP Master Pro 2.53 via gmem[3684..3689].
+1.1: Calibrazione RMS reale 0 dBFS per i 4 profili ambiente (+24.8 dB di allineamento al target LUFS/dBFS),
+  range SNR esteso a +6 dB, simulazione diffusori Monitor FX e soft-limiter protettivo (-0.3 dBFS).
+1.0: Prima versione — 4 profili calibrati, stereofonia decorrelata, gate allo stop e ponte gmem con Master Pro.]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Master/ZP%20Audition%20Noise%20Monitor.jsfx</source>
+      </version>
+    </reapack>
+    <reapack name="ZP M-S Phase Matrix.jsfx" type="effect" desc="ZP M/S Phase Matrix (MSED + Vocal Cut)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel2 \b \fs28 ZP M/S Phase Matrix\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Matrice Mid/Side e controllo fase a latenza zero (alternativa nativa a Voxengo MSED) con strumento dedicato Vocal Cut Linkwitz-Riley 24 dB/oct a somma coerente di fase per attenuare o rimuovere voci centrali da tracce stereo/video preservando bassi e ambiente. Modalita' Inline, Encode e Decode; guadagni Mid/Side (-48..+12 dB) con Mute, Solo e \u216 ? Fase; ingresso \u216 ? L / \u216 ? R, Swap L/R e Center Balance Trim (\u177 ?6 dB); doppio clic su manopole e pulsante FLAT per reset immediato; Vectorscope stereo live + meter IN/OUT Mid/Side + Correlation Meter.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Zero-latency Mid/Side & Phase matrix (native Voxengo MSED alternative) with phase-coherent 24 dB/oct LR4 Vocal Cut for muting center vocals in stereo/video mixes while preserving low-end and stereo ambience. Supports Inline/Encode/Decode, Mid/Side Gain+Mute+Solo+\u216 ?, Input \u216 ? L/R, Swap, Center Balance Trim, double-click reset & FLAT button, live Stereo Vectorscope + IN/OUT Mid/Side & Correlation metering.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Sviluppata su un'idea di Paolo Balestri \u183 ? Lato Cardioide (latocardioide.it)\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0.0" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[1.0.0: Prima release — Inline/Encode/Decode, Mid/Side Gain+Mute+Solo+Ø, Input ØL/ØR/Swap/Balance Trim,
+  Vocal Cut LR4 24 dB/oct a somma esatta di fase, doppio clic reset + tasto FLAT, Vectorscope stereo live,
+  barre IN vs OUT Mid/Side, Correlation Meter e GUI hardware stile ZP Magic Voice LAB.]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Master/ZP%20M-S%20Phase%20Matrix.jsfx</source>
       </version>
     </reapack>
     <reapack name="ZP Master Pro.jsfx" type="effect" desc="ZP Master Pro">
@@ -145,6 +212,42 @@ Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suit
 Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]></changelog>
         <source>https://github.com/capitanpaolone/zp-suite/raw/ba9ce21ba36ea923f117aab39cbf6bce70570d17/ZP%20Master/ZP%20Master%20Pro.jsfx</source>
       </version>
+      <version name="2.54" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[2.54: Pulsanti COPIA / INCOLLA con icone, stato pronto/vuoto e tooltip nella barra in basso.
+2.53: CPY|PST incolla tutti i parametri e lo stato interno che cambia il suono (curve Tone, Link, preset uscita).
+2.53: Telecomando Monitor FX esteso a Stereo / Fase (ST, MONO, DIFF L-R, SOLO L, SOLO R, SWAP + controfase Ø R) sincronizzato in tempo reale con ZP Audition Noise Monitor 1.2 via gmem[3684..3689] (mai renderizzato nel mix).
+2.52: Aggiornamento meter LIVE e target alta loudness (fino a -6 LUFS): barre M/S/I/RMS/TP/IN allineate esattamente alla scala dB non lineare dell'asse, soglie colore adattate al Target attivo (niente falso giallo a -8 LUFS), linee orizzontali verdi di Target su M/S/I/RMS e linea rossa Ceiling + peak-hold flottante su TP stereo, preset rapido SPT (-8 LUFS) accanto a POD/AUD/MIX/BRD/RAD e lettura I/PK colorata rispetto a Target/Ceiling.
+2.51: Profilo TRANSPARENT potenziato per spot radio e alta loudness (fino a -8 LUFS): nuovo Pre-Clipper trasparente 2x oversampled prima del Precision Limiter (slider74 PRECLIP 0-100%, retrocompatibile a 0), oversampling 2x sullo shaper ENHANCE (fino a +7.5 dB, zero aliasing medio-alte) con guardia anti-asprezza 2.4-6.2 kHz (fino a -3.2 dB), Input esteso fino a +30 dB e Target LUFS/RMS/L+R fino a -6 dB.
+2.50: Doppio profilo mastering ANALOG | TRANSPARENT (nuovo motore trasparente con Precision Limiter dual-stage Auto-Release, Soft Knee, ISP 4x e dosatore ENHANCE per densita' percepita senza colorazione analogica; profilo ANALOG invariato) + controllo diretto via gmem[3670..3683] del simulatore Monitor FX ZP Audition Noise (Auto Citta', Autostrada, Ambiente Rosa, Treno/Aereo — mai renderizzato nel mix).
+2.49: ZP Shared Bus v3.1 — connessione verde anche senza BUS Chain quando sono attivi nodi v3 (Magic Voice LAB, Spoken Finish, Probe) senza falsi 'DATI PARZIALI / VECCHI'; pubblicazione riferimento Master Tone/Output (gmem[410..425] e nodo ptype=13) e lettura sintesi ZP Telemetry Engine (gmem[3600..3619]). DSP e slider invariati.
+2.48: ZP Shared Bus v3 — telemetria multi-istanza da tutti i canali e bus verso Master Pro, nuova scheda CATENA nel Navigator (ordine monte->valle, alert DELTA/SOLO/CHECK, Music Probe/Carver e click-per-aprire FX via Cue Navigator).
+Grafica zoomabile: allargando la finestra del plugin tutta l'interfaccia scala in proporzione (ZP Proportional Zoom Engine). Solo grafica: audio, parametri e preset invariati.
+Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suite (con il Cue Navigator acceso;
+  altrimenti dice dove trovarla). Testi di aiuto in italiano o inglese secondo la lingua della Suite.
+Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Master/ZP%20Master%20Pro.jsfx</source>
+      </version>
+    </reapack>
+    <reapack name="ZP Phase &amp; Time Align.jsfx" type="effect" desc="ZP Phase &amp; Time Align (Mono/Stereo Rotator &amp; Micro-Delay)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel2 \b \fs28 ZP Phase & Time Align\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Strumento compatto di allineamento fase e tempo per tracce MONO e STEREO (stile Little Labs IBP + micro-delay). Include inversione polarita' 180\u176 ?, rotazione continua di fase 0\u176 ?-360\u176 ? tramite rete All-Pass a risposta piatta (0.00 dB) con frequenza pivot regolabile (ideale per allineare due microfoni o simmetrizzare voci mono asimmetriche), micro-delay frazionario in millisecondi e campioni (modalita' Zero-Latency 0..+20 ms oppure Advance \u177 ?20 ms con PDC), selettore canale (Both/L/R), Vectorscope di fase live (L/R o Out vs Sidechain 3/4), Waveform Symmetry Meter (+PK vs -PK) per voci mono e Correlation Meter.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Compact phase & time alignment tool for MONO and STEREO tracks (Little Labs IBP style all-pass rotator + micro-delay). Features 180\u176 ? polarity flip, continuous 0\u176 ?-360\u176 ? flat-magnitude All-Pass phase rotation with adjustable pivot frequency (great for dual-mic alignment or voice peak-asymmetry reduction), fractional ms & sample micro-delay (Zero-Latency 0..+20 ms or Advance \u177 ?20 ms with PDC), channel selector (Both/L/R), live Phase Vectorscope (L/R or Out vs Sidechain 3/4), Mono Waveform Symmetry Meter (+PK/-PK), and live Correlation Meter.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Sviluppata su un'idea di Paolo Balestri \u183 ? Lato Cardioide (latocardioide.it)\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0.1" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[1.0.1: Aggiunto Vectorscope di fase live (L/R o automatico Out vs Sidechain Ch 3/4) nel pannello Analisi Live,
+  allineato allo stile di ZP Audition Noise Monitor e ZP M-S Phase Matrix.
+1.0.0: Prima release — Polarita' 180°, rotazione All-Pass 0°-360° + Pivot Hz, micro-delay ms + samples
+  (Zero-Latency / Advance PDC), target Both/L/R, Symmetry Meter (+PK/-PK) e Correlation Meter (L/R o Sidechain 3/4).]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Master/ZP%20Phase%20&amp;%20Time%20Align.jsfx</source>
+      </version>
     </reapack>
     <reapack name="ZP Reference Tone Mirror EQ Pro.jsfx" type="effect" desc="ZP Reference Tone Mirror EQ Pro · latocardioide.it · dubbertools.com">
       <metadata>
@@ -180,6 +283,11 @@ Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]
       <version name="1.0.0" author="Paolo Balestri" time="2026-11-27T23:24:46Z">
         <changelog><![CDATA[v1.0.0: Interfaccia hardware ZP Suite completa (vista FULL senza slider nativi sovrapposti + vista JSFX per OSARA), grafico live della curva EQ a 31 bande, 3 pannelli con pomelli rotativi (Match & Shape, Tone & Harmonics, Level & Output), Debug Overlay spento di default. DSP e slider 1..109 invariati.]]></changelog>
         <source>https://github.com/capitanpaolone/zp-suite/raw/ba9ce21ba36ea923f117aab39cbf6bce70570d17/ZP%20Master/ZP%20Reference%20Tone%20Mirror%20EQ%20Pro.jsfx</source>
+      </version>
+      <version name="1.0.1" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[v1.0.1: Sviluppatore dichiarato: ZP Suite by Paolo Balestri (riga author: letta da REAPER). DSP e grafica invariati.
+v1.0.0: Interfaccia hardware ZP Suite completa (vista FULL senza slider nativi sovrapposti + vista JSFX per OSARA), grafico live della curva EQ a 31 bande, 3 pannelli con pomelli rotativi (Match & Shape, Tone & Harmonics, Level & Output), Debug Overlay spento di default. DSP e slider 1..109 invariati.]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Master/ZP%20Reference%20Tone%20Mirror%20EQ%20Pro.jsfx</source>
       </version>
     </reapack>
   </category>
@@ -222,6 +330,21 @@ Prima versione distribuita: analizzatore passivo con riferimenti a -18 e -24 LUF
 Prima versione distribuita: analizzatore passivo con riferimenti a -18 e -24 LUFS, confronto Livello o Forma,
   pomelli Media, Pendenza e Scala, Calibra sul proprio file di riferimento, guida con ? e vista JSFX per OSARA.]]></changelog>
         <source>https://github.com/capitanpaolone/zp-suite/raw/ba9ce21ba36ea923f117aab39cbf6bce70570d17/ZP%20Misura/ZP%20BrownSlope%20Prism.jsfx</source>
+      </version>
+      <version name="1.3.1" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[1.3.1: Nuovo pulsante "Carica" nella sezione Calibrazione Rif. per caricare direttamente un file audio di riferimento (WAV/AIFF/FLAC/MP3 ecc.) tramite 44_ZP_Prism_Carica_Riferimento.lua senza doverlo mandare in play.
+1.3.0: Nuova finestra Media "Molto lunga (voce)" (slider3=4: ~45 s di parlato attivo con gate pause -52 dB / -26 dB, smoothing letture e isteresi sul verdetto per evitare oscillazioni in assenza di musica); invertita la gerarchia visiva del grafico con la linea Live in primo piano brillante sopra la media e la traccia Brown piu' discreta sullo sfondo.
+1.2.1: Sviluppatore dichiarato: ZP Suite by Paolo Balestri (riga author: letta da REAPER). DSP e grafica invariati.
+1.2: Telemetria passiva ZP Shared Bus v3.1 (ptype=11: 4 zone Brown, pendenza residua, livello, esito) con rilevatore
+  cepstrale reale di comb filtering (0.33-8 ms, gmem[zp3_b+30/+31], badge COMB in testata e alert verso Telemetry Engine);
+  ricalcolo tabelle e pulizia buffer al cambio samplerate (rebuild_sr_tables) e griglia spettro moderna con crosshair al passaggio mouse.
+1.1: Restyling grafico comunicativo: corridoio di tolleranza ±1,5 e ±3 dB intorno al riferimento, curva smussata
+  con riempimento differenziale caldo (eccesso) / freddo (carenza), traccia Live opzionale dietro la media lunga,
+  etichette di zona nel grafico, barre bipolari nei 4 box inferiori, livella per la pendenza residua, badge esito,
+  bugfix griglia verticale adattiva a ogni Scala e selettore tema Scuro / Chiaro. DSP passivo e slider OSARA invariati.
+Prima versione distribuita: analizzatore passivo con riferimenti a -18 e -24 LUFS, confronto Livello o Forma,
+  pomelli Media, Pendenza e Scala, Calibra sul proprio file di riferimento, guida con ? e vista JSFX per OSARA.]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Misura/ZP%20BrownSlope%20Prism.jsfx</source>
       </version>
     </reapack>
     <reapack name="ZP Loudness Meter Multichannel.jsfx" type="effect" desc="ZP Loudness Meter Multichannel">
@@ -279,6 +402,23 @@ Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]
   - Cassetto impostazioni a comparsa, tema Scuro/Chiaro, Barra Orizzontale Bassa, Vista Studio Larga e Embedded TCP/MCP con LUFS-I e True Peak.]]></changelog>
         <source>https://github.com/capitanpaolone/zp-suite/raw/ba9ce21ba36ea923f117aab39cbf6bce70570d17/ZP%20Misura/ZP%20Loudness%20Meter%20Multichannel.jsfx</source>
       </version>
+      <version name="45.4" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[45.3 — Rotore target a 9 scatti discreti (-24..-6 LUFS) al posto dei pulsanti preset (DSP/slider invariati):
+  - Nuovo selettore rotativo a scatti con trascinamento, rotella mouse, tasti -/+ e scala cliccabile su -24, -21, -18, -16, -14, -12, -10, -8 e -6 LUFS.
+  - TARGET libero (drag/doppio clic/rotella) e SEGUI QUI (LOCK NOW) restano sempre attivi per valori intermedi personalizzati (es. -23.0).
+45.2 — Miglioramento leggibilita' e comandi UX (DSP BS.1770-4 / Shared Bus v3.1 invariati):
+  - Numeri grandi e scalabili proporzionalmente con larghezza e altezza finestra (LUFS-I, LUFS-S, TRUE PK, LUFS-M, LRA, RMS-M).
+  - Finestra DERIVA 60s ora opzionale (OFF di default) con pulsante diretto DERIVA in testata (oltre al cassetto) e legenda/tooltip espliciti.
+  - Aggiunta scorciatoia target -10 LUFS (-23 / -18 / -16 / -14 / -10) in tutte le viste.
+  - Pulsante tema Chiaro/Scuro orientato all'azione (mostra CHIARO quando sei in tema scuro e SCURO quando sei in tema chiaro).
+45.1 — Telemetria passiva ZP Shared Bus v3.1 (ptype=12: LUFS-S, LUFS-I, LUFS-M, True Peak, LRA e target/tolleranza verso Master Pro e ZP Telemetry Engine). DSP, grafica e slider invariati.
+45.0 — Restyling grafico completo vertical-first anti-deriva (motore BS.1770-4 / 4x TP / 64 ch invariato):
+  - Nuova vista predefinita Side Dock (268x580, leggibile fino a 180 px): LUFS-I hero, griglia S/TP/M/LRA sempre visibile, barra livella +/-6 LU e nastro deriva 60s.
+  - TARGET libero (drag/doppio clic/rotella) + pulsante SEGUI QUI / LOCK NOW + 4 scorciatoie (-23 / -18 / -16 / -14).
+  - Meter canali con peak-hold reale (1.8 s + decadimento), linea TP RED, clic su TRUE PK per azzerare solo picchi/clip e colonna LUFS-S/I dedicata centrata sul target.
+  - Cassetto impostazioni a comparsa, tema Scuro/Chiaro, Barra Orizzontale Bassa, Vista Studio Larga e Embedded TCP/MCP con LUFS-I e True Peak.]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Misura/ZP%20Loudness%20Meter%20Multichannel.jsfx</source>
+      </version>
     </reapack>
     <reapack name="ZP Oscilloscope 16ch.jsfx" type="effect" desc="ZP Oscilloscope 16ch · latocardioide.it · dubbertools.com">
       <metadata>
@@ -333,6 +473,14 @@ Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suit
 Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]></changelog>
         <source>https://github.com/capitanpaolone/zp-suite/raw/ba9ce21ba36ea923f117aab39cbf6bce70570d17/ZP%20Misura/ZP%20Oscilloscope%2016ch.jsfx</source>
       </version>
+      <version name="12.3.1" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[12.3.1: Sviluppatore dichiarato: ZP Suite by Paolo Balestri (riga author: letta da REAPER). DSP e grafica invariati.
+La grafica scala in proporzione alla finestra del plugin; finestra predefinita 980x620. Solo grafica: audio invariato.
+Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suite (con il Cue Navigator acceso;
+  altrimenti dice dove trovarla). Testi di aiuto in italiano o inglese secondo la lingua della Suite.
+Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Misura/ZP%20Oscilloscope%2016ch.jsfx</source>
+      </version>
     </reapack>
     <reapack name="ZP Voice-Music Probe.jsfx" type="effect" desc="ZP Voice-Music Probe - Passive Bus Telemetry · latocardioide.it · dubbertools.com">
       <metadata>
@@ -381,6 +529,58 @@ Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suit
   altrimenti dice dove trovarla). Testi di aiuto in italiano o inglese secondo la lingua della Suite.
 Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]></changelog>
         <source>https://github.com/capitanpaolone/zp-suite/raw/ba9ce21ba36ea923f117aab39cbf6bce70570d17/ZP%20Misura/ZP%20Voice-Music%20Probe.jsfx</source>
+      </version>
+      <version name="1.6.1" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[1.6.1: Sviluppatore dichiarato: ZP Suite by Paolo Balestri (riga author: letta da REAPER). DSP e grafica invariati.
+1.6: profili acustici distinti VOICE (85-250 / 250-800 / 800-4k / 4k-14k Hz + monitor rumble <80 Hz su gmem +30) e FULL/MUS+FX (40-160 / 160-800 / 800-4k / 4k-14k Hz) per integrarsi con ZP Telemetry Engine e ZP Harmonic Space Carver.
+1.5: stato connessione sganciato da ZP BUS Chain (riconosce Master Pro, Telemetry Engine e tutti i nodi Shared Bus v3 vivi senza falsi 'DATI BUS VECCHI'); misura passiva 4 zone Brown (-4,5 dB/oct) e tilt residuo su Shared Bus v3.
+1.4: telemetria ZP Shared Bus v3 multi-istanza verso Master Pro (supporto completo Voice Probe e Music Probe).
+Grafica zoomabile: allargando la finestra del plugin tutta l'interfaccia scala in proporzione (ZP Proportional Zoom Engine). Solo grafica: audio, parametri e preset invariati.
+Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suite (con il Cue Navigator acceso;
+  altrimenti dice dove trovarla). Testi di aiuto in italiano o inglese secondo la lingua della Suite.
+Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Misura/ZP%20Voice-Music%20Probe.jsfx</source>
+      </version>
+    </reapack>
+  </category>
+  <category name="ZP Reverb">
+    <reapack name="ZP Reverb TSAR.jsfx" type="effect" desc="ZP Reverb TSAR (riverbero algoritmico ispirato al Softube TSAR-1R)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel2 \b \fs28 ZP Reverb TSAR\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Riverbero algoritmico ZP ispirato al Softube TSAR-1R: stessi 5 controlli, nello stesso ordine: Predelay, Reverb Time, Color, Reverb Mix, Output Vol. In piu': Stereo Width, Early Reflections, Wet Low Cut. Meter pre-fader IN / WET / OUT con picco, RMS e tenuta del picco; GAIN MATCH che pareggia il volume dell'uscita con quello dell'ingresso; BYPASS morbido per il confronto A/B; grafico del decadimento (medi e acuti) che si aggiorna mentre si girano le manopole. Si abbina allo script "ZP_Sostituisci_TSAR-1R_con_ZP_Reverb_TSAR.lua" (stessa categoria ZP Reverb), che trova i TSAR-1R nel progetto e li sostituisce con questo riverbero convertendo i parametri. ZP Suite by Paolo Balestri.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 TSAR-1R e' un marchio di Softube; ZP Reverb TSAR e' un plugin indipendente, non affiliato a Softube. Algoritmo originale ZP (non e' una copia del codice Softube): predelay -> early reflections (8+8 tap) + 4+4 allpass di diffusione -> FDN a 8 linee, matrice di Hadamard, damping per-linea calcolato dal tempo di riverbero (Jot), leggera modulazione delle linee. NON cambiare l'ordine degli slider: i progetti salvati e lo script di sostituzione dipendono dagli indici.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.1.0" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[1.1.0: Si chiama ZP Reverb TSAR. Interfaccia stile ZP Suite con manopole, grafico del decadimento,
+  meter pre-fader IN / WET / OUT, GAIN MATCH e BYPASS A/B. Controlli e suono uguali alla 1.0.0.]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Reverb/ZP%20Reverb%20TSAR.jsfx</source>
+      </version>
+    </reapack>
+    <reapack name="ZP_Sostituisci_TSAR-1R_con_ZP_Reverb_TSAR.lua" type="script" desc="ZP - Sostituisci TSAR-1R con ZP Reverb TSAR (JSFX)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 Cerca nel progetto aperto ogni istanza del Softube TSAR-1R Reverb, inserisce subito dopo "ZP Reverb TSAR" (JSFX) con i parametri convertiti e lascia l'originale BYPASSATO e OFFLINE nella catena (niente viene cancellato). Tutto in un unico passo di Undo. Ordine dei valori: 1) parametri letti dal plugin se e' online, 2) stato salvato noto (per FXID o per nome preset, tabelle in testa allo script), 3) valori di fabbrica + avviso. Il nuovo ZP Reverb TSAR eredita dal TSAR-1R: bypass attivo/disattivo e manopola Wet della catena. ZP Suite by Paolo Balestri.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.2.0" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[Trova ZP Reverb TSAR sia nella cartella della ZP Suite (Effects/ZP Suite/ZP Reverb, installazione ReaPack)
+sia nella vecchia cartella Effects/ZP Reverb.
+Inserisce ZP Reverb TSAR (il riverbero ora si chiama cosi'); riconosce come gia' convertite anche le istanze del vecchio ZP Reverb 1R.
+Riconosce il TSAR-1R dall'identificativo del plugin e non confonde ZP Reverb TSAR con l'originale.
+Si puo' rilanciare: le istanze gia' convertite vengono saltate.
+Il nuovo riverbero eredita bypass e Wet del TSAR-1R; lo stato salvato si ritrova anche per nome preset.
+Controlla prima di iniziare che ZP Reverb TSAR sia installato e segnala i TSAR-1R negli FX di take/ingresso.]]></changelog>
+        <source main="main">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Reverb/ZP_Sostituisci_TSAR-1R_con_ZP_Reverb_TSAR.lua</source>
       </version>
     </reapack>
   </category>
@@ -6196,6 +6396,382 @@ Report Minuti Voce esporta in CSV. ZP Colori gestisce item, tracce, marker e reg
         <source type="data" file="toolbar_icons/ZP_tbB_35_Colori.png">https://github.com/capitanpaolone/zp-suite/raw/120b92068e45e238f4f52807ac5a9d9e38077d21/ZP%20Studio%20Suite/icons/ZP_tbB_35_Colori.png</source>
         <source type="data" file="toolbar_icons/200/ZP_tbB_35_Colori.png">https://github.com/capitanpaolone/zp-suite/raw/120b92068e45e238f4f52807ac5a9d9e38077d21/ZP%20Studio%20Suite/icons/200/ZP_tbB_35_Colori.png</source>
       </version>
+      <version name="2.7.0" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[2.7.0 (2026-12-24)
+IT — Gobbo & 29 Trascrizione: i sidecar .zpwords.json si suddividono in battute leggibili su pause/punteggiatura, 29 riabbina SRT/JSON in un clic e 02 scorre fluido in editing senza rallentamenti di sincronia.
+EN — Teleprompters & 29 Transcribe: .zpwords.json sidecars split into readable cues on pauses/punctuation, 29 relinks SRT/JSON in one click and 02 scrolls smoothly while editing without sync lag.
+IT — 47 ZP Spazia Item in 43 ZP Strumenti: spazia gli item selezionati (default 10 s, preset 0..30 s, In sequenza / Per traccia) tenendo uniti i gruppi interi anche su più tracce (un solo Undo).
+EN — 47 ZP Space Items in 43 ZP Tools: spaces selected items apart (default 10 s, presets 0..30 s, In sequence / Per track) keeping full groups together across tracks (single Undo).
+IT — 17 Gestore Progetto: rimosso ioreg (digitazione reattiva su macOS), selezione parziale/drag, Option/Alt+←/→ parola, scroll orizzontale inline, Cmd/Ctrl+C/X/V intelligente (singola parola o lista), Cmd/Ctrl+Z multi-livello (30 livelli), Option/Alt+↑/↓ sposta riga e barra suggerimenti completa.
+EN — 17 Project Manager: removed ioreg subprocess (snappy macOS typing), partial/drag selection, Option/Alt+←/→ word jump, horizontal inline scroll, smart Cmd/Ctrl+C/X/V (word or list), 30-level Cmd/Ctrl+Z undo, Option/Alt+↑/↓ row reorder and complete hover help bar.
+IT — 41 ZP De-Breath 1.1.8: '2 · AGGIORNA ENVELOPE' rianalizza e ricalcola l'elenco zone prima di riscrivere l'envelope; firma selezione con geometria item.
+EN — 41 ZP De-Breath 1.1.8: '2 · AGGIORNA ENVELOPE' re-analyzes and recomputes zones before rewriting the envelope; selection signature includes item geometry.
+IT — 45 XML Sidecar crea schede di consegna per progetto o per regione con profili locali, riepilogo durata/Hz/regioni in testata e stato pulsante '✓ XML esportato'.
+EN — 45 XML Sidecar exports one XML file per project or region using local profiles, header duration/Hz/regions pill and '✓ XML exported' button state.
+IT — 46 ZP Glue Across Lanes in 43 ZP Strumenti. Somma gli item anche nella selezione temporale e chiede conferma su più tracce.
+EN — 46 ZP Glue Across Lanes in 43 ZP Tools. Mix selected items within an optional time selection and confirm the destination across tracks.
+IT — Rifiniture JSFX 2.7.0: Magic Voice LAB 1.2.11 (anti-overshoot, anti-ripple e guardia transitori rapida su consonanti dure, 0 PDC), Spoken Finish Pro 1.0.2, BUS Chain 1.3.10, Master Pro 2.54, Harmonic Space Carver 2.6.15 e Click & Attack Softener 1.6.2 (Freq. Taglio da 180 Hz) con switch tema e COPIA/INCOLLA sicuri.
+EN — JSFX 2.7.0 polish: Magic Voice LAB 1.2.11 (anti-overshoot, anti-ripple and fast transient guard on hard consonants, 0 PDC), Spoken Finish Pro 1.0.2, BUS Chain 1.3.10, Master Pro 2.54, Harmonic Space Carver 2.6.15 and Click & Attack Softener 1.6.2 (Cut freq from 180 Hz) with unified theme switch and safe COPY/PASTE.
+IT — ZP Render & Copy: nuova guardia anti-file audio silenzioso (<= -65 dBFS, blocca la copia in consegna con avviso e confronto durata regione) e rimozione RENDER_TRIM dai template VoiceOver e Mix-Spot.
+EN — ZP Render & Copy: new silent-audio guard (<= -65 dBFS, blocks delivery copy with alert and region duration check) and RENDER_TRIM removed from VoiceOver and Mix-Spot templates.
+IT — 44 Carica riferimento per Prism, più cartelle per progetto nel 20, ricerca nei gobbi ed editor aggiornati, nuovi template Mix Spot e VoiceOver.
+EN — 44 Load Reference for Prism, multiple project folders in 20, updated prompter search and script editor, revised Mix Spot and VoiceOver templates.
+IT — 17 Gestore Progetto mostra se ZP Render & Copy copiera' i render in consegna (Copia ON/OFF) e lo dice prima di Render e + Queue.
+EN — 17 Project Manager shows whether ZP Render & Copy will copy renders to the delivery folder (Copia ON/OFF) and warns before Render and + Queue.
+IT — De-Breath e Monitor Tally, conferme SRT e ricerca dei media spostati in Consolidate. Vedi le guide per i pacchetti separati.
+EN — De-Breath and Monitor Tally, SRT confirmations and relocated media search in Consolidate. See the guides for separate packages.
+EN — ZP Audition Noise Monitor 1.2 + ZP Master Pro 2.53: Studio Stereo/Phase Monitor (Stereo, Mono L+R, Diff L-R, Solo L, Solo R, Swap L/R + Ø R phase flip + real-time Correlation Meter) integrated in Monitor FX and remotely controlled from ZP Master Pro.
+IT — ZP Audition Noise Monitor 1.2 + ZP Master Pro 2.53: ascolto Stereo / Fase in Monitor FX (Stereo, Mono L+R, Diff L-R, Solo L, Solo R, Swap L/R + controfase Ø R + Correlation Meter reale) integrato nel simulatore Monitor FX e pilotabile direttamente da ZP Master Pro.
+EN — New ZP Reverb category: ZP Reverb TSAR 1.1.0 (algorithmic FDN reverb with the five TSAR-1R controls, pre-fader IN/WET/OUT meters, GAIN MATCH and soft A/B BYPASS) plus the action that replaces Softube TSAR-1R instances in the project.
+IT — Nuova categoria ZP Reverb: ZP Reverb TSAR 1.1.0 (riverbero algoritmico FDN con i 5 controlli del TSAR-1R, meter pre-fader IN/WET/OUT, GAIN MATCH e BYPASS A/B morbido) piu' l'azione che sostituisce i Softube TSAR-1R del progetto.
+EN — Every ZP JSFX now declares its developer: REAPER shows "ZP Suite by Paolo Balestri" in the FX browser; every ReaPack @author uses the same value.
+IT — Ogni JSFX ZP dichiara lo sviluppatore: REAPER mostra "ZP Suite by Paolo Balestri" nel browser FX; tutti gli @author ReaPack hanno lo stesso valore.
+EN — Streamlined ZP toolbar by workflow (18 buttons): new 41 ZP De-Breath button and 43 ZP Tools window (stays open by default, shared Speech selector) grouping Montaggio Parlato, Glue Across Lanes, Space Items, Chain Builder, Probe Guard, Command Sets, Monitor Tally, XML Sidecar, Actor / Notes and the two Video commands.
+IT — Toolbar ZP alleggerita per fasi di lavoro (18 pulsanti): nuovo pulsante 41 ZP De-Breath e finestrella 43 ZP Strumenti (resta aperta di default, scelta Speech condivisa) che raccoglie Montaggio Parlato, Glue Across Lanes, Spazia Item, Chain Builder, Probe Guard, Set Comandi, Monitor Tally, XML Sidecar, Actor / Note e i due comandi Video.
+2.6.9.1 (2026-11-28)
+EN — Complete 2.6.9 ReaPack release: 39 ZP Telemetry Engine, ZP_SRT_Engine + redesigned 30 ZP SRT, 36 ZP Montaggio Parlato button in 32 Toolbar installer, updated EN catalog, and calibrated VoiceOver (-18 LUFS) / Mix-Spot (-8 LUFS) project templates.
+IT — Distribuzione ReaPack completa 2.6.9: 39 ZP Telemetry Engine, ZP_SRT_Engine + 30 ZP SRT ridisegnato, pulsante 36 ZP Montaggio Parlato in 32 Installa Toolbar, catalogo EN aggiornato e template di progetto VoiceOver (-18 LUFS) / Mix-Spot (-8 LUFS).
+2.6.9 (2026-11-22)
+EN — ZP Shared Bus v3 (Master Pro 2.48 + 9 voice/bus/music JSFX + Cue Navigator 1.16): multi-instance telemetry from every active channel and bus ordered upstream->downstream, CATENA view in Master Pro Navigator, upstream DELTA/SOLO/CHECK alerts, Music Probe/Carver context, and click-to-open FX via Cue Navigator.
+IT — ZP Shared Bus v3 (Master Pro 2.48 + 9 JSFX voce/bus/musica + Cue Navigator 1.16): telemetria multi-istanza da tutti i canali e bus ordinata da monte a valle, scheda CATENA nel Navigator di Master Pro, alert a monte DELTA/SOLO/CHECK, contesto Music Probe/Carver e apertura diretta FX al clic con Cue Navigator.
+EN — Carver 2.6.12 + Cue Navigator 1.16: select a cue when its #HSC marker is clicked while stopped.
+IT — Carver 2.6.12 + Cue Navigator 1.16: il cue si seleziona cliccando il suo marker #HSC a trasporto fermo.
+EN — Magic Voice LAB 1.2.4: LINK OUTPUT, project-saved A/B memory and ±24 dB output range.
+IT — Magic Voice LAB 1.2.4: LEGA OUTPUT, memoria A/B salvata nel progetto e uscita ±24 dB.
+EN — The four separate packages (Clean & Paint, Montaggio Parlato, BrownSlope Dynamic Guard, Click & Attack Softener) lose the BETA label; their documented requirements are retained.
+IT — I quattro pacchetti separati (Clean & Paint, Montaggio Parlato, BrownSlope Dynamic Guard, Click & Attack Softener) perdono l'etichetta BETA; restano i requisiti documentati.
+EN — Two ready-calibrated ZP Suite Project Templates (ZP plugins only): VoiceOver (-18 LUFS) and Mix-Spot (-8 LUFS), offered in 33 Welcome, 23 Chain Builder and REAPER Project Templates.
+IT — Due template di progetto ZP già calibrati (solo plugin ZP): VoiceOver (-18 LUFS) e Mix-Spot (-8 LUFS), proposti in 33 Benvenuto, 23 Chain Builder e nei Project Templates di REAPER.
+2.6.8 (2026-11-21)
+EN — Beta packages: ZP Clean & Paint, ZP Montaggio Parlato, ZP BrownSlope Dynamic Guard, and ZP Click & Attack Softener.
+IT — Pacchetti Beta: ZP Clean & Paint, ZP Montaggio Parlato, ZP BrownSlope Dynamic Guard e ZP Click & Attack Softener.
+EN — ZP Render & Copy: scrollable STATO message log (mouse wheel, keyboard, draggable scrollbar, per-tab position and jump-to-top counter).
+IT — ZP Render & Copy: storico messaggi nel pannello STATO ora scorrevole con rotella, tastiera e barra laterale trascinabile (posizione per tab e salto rapido in cima).
+EN — ZP Loudness Meter Multichannel 45.0: vertical-first anti-drift UI with free TARGET + LOCK NOW, ±LU green band, 60s drift ribbon, peak-hold, clickable TRUE PK reset, 4 responsive layouts (incl. LUFS-I/TP embedded), settings drawer & Dark/Light themes (BS.1770-4 core preserved).
+IT — ZP Loudness Meter Multichannel 45.0: interfaccia vertical-first anti-deriva con TARGET libero + SEGUI QUI, fascia verde ±LU, nastro deriva 60s, peak-hold, azzeramento clip da TRUE PK, 4 viste responsive (incluso embedded LUFS-I/TP), cassetto impostazioni e tema Scuro/Chiaro (motore BS.1770-4 invariato).
+EN — Marker embedding now uses only selected timeline markers; operational markers such as #HSC remain on the timeline.
+IT — Fissa negli item usa solo i marker selezionati sulla timeline; i marker operativi come #HSC restano in timeline.
+EN — ZP Magic Voice LAB 1.2.3: DYN EQ and DYN BAL monitors now render exact continuous complex transfer-function curves with centered ±5/±12 dB and ±6/±12 dB zoom.
+IT — ZP Magic Voice LAB 1.2.3: monitor DYN EQ e DYN BAL con curve reali continue delle funzioni di trasferimento complesse e zoom centrato ±5/±12 dB e ±6/±12 dB.
+EN — ZP Magic Voice LAB 1.2.2: DRC FREQ (center Hz) and OCT (octave width) knobs mapped to existing HP/LP sliders, plus real dynamic SVF bell curves in DRC monitor.
+IT — ZP Magic Voice LAB 1.2.2: rotori DRC FREQ (centro Hz) e OCT (ampiezza in ottave) retrocompatibili su HP/LP, piu' curve a campana SVF reali dinamiche nel monitor DRC.
+EN — ZP Magic Voice LAB 1.2.1: flashing DELTA with 30 s auto-off, extended spring-loaded S·DELTA per stage, 4 s speech-block suggestions, zoomable DYN EQ monitor (±5/±12 dB), color-only LIGHT/DARK theme, straight auto-compensated INPUT and recalibrated DRC.
+IT — ZP Magic Voice LAB 1.2.1: DELTA lampeggiante con auto-off 30 s, D·MOLLA per stadio, suggerimenti su blocchi da 4 s, monitor DYN EQ zoomabile (±5/±12 dB), tema solo cromatico CHIARO/SCURO, INPUT dritto auto-compensato e DRC ritarato.
+EN — ZP BrownSlope Prism 1.1: ±1.5/±3 dB green target corridor, smoothed curve with warm/cool differential fill, optional Live trace, bipolar zone bars, residual slope level, adaptive dB grid and Dark/Light toggle (DSP unchanged).
+IT — ZP BrownSlope Prism 1.1: corridoio verde ±1,5/±3 dB, curva smussata con riempimento caldo/freddo, traccia Live, barre bipolari per zona, livella pendenza residua, griglia adattiva e tema Scuro/Chiaro (DSP invariato).
+2.6.7 (2026-11-19)
+EN — Proportional zoom across all Lua tool windows (ZP_GfxScale.lua), redesigned Project Viewer (fixed Tipo column, auto-fit resizable columns, balanced 3x2 tool grid without Scroll), spacing fix in 07 Note Personaggio, and automatic installation of missing toolbar PNG icons in 32.
+IT — Zoom proporzionale su tutte le finestre Lua (ZP_GfxScale.lua), Project Viewer ridisegnato (colonna Tipo fissa, colonne auto-adattate e ridimensionabili, griglia 3x2 senza pulsante Scroll), correzione spaziatura in 07 Note Personaggio e copia automatica icone toolbar mancanti in 32.
+EN — Local REAPER reference updates: safer project-region selection, Voice Minutes 1.0.6, ZP Remote import/export updates, Harmonic Space Carver 2.6.10 and Cue Navigator 1.14.
+IT — Aggiornamenti dalla REAPER locale: selezione più sicura delle regioni, Report Minuti 1.0.6, aggiornamenti ZP Remote, Harmonic Space Carver 2.6.10 e Cue Navigator 1.14.
+EN — ZP Magic Voice LAB 1.2.0-lab3 is the distributed version; ZP Magic Voice 1.2.0 without LAB is an archived prototype and is excluded.
+IT — Si distribuisce ZP Magic Voice LAB 1.2.0-lab3; ZP Magic Voice 1.2.0 senza LAB è il prototipo archiviato ed è escluso.
+EN — ZP Consolidate copies referenced take sources and project-registered SRT/VTT files into Media without converting them; the 33 Welcome list now scrolls with bounded, damped motion.
+IT — ZP Consolidate raccoglie in Media le sorgenti dei take e gli SRT/VTT registrati nel progetto senza conversioni; lo scroll del 33 Benvenuto è smussato e limitato ai bordi.
+EN
+Render & Copy supports automatic copying and Sync now on Windows (js_ReaScriptAPI) and Linux (find and stat).
+Solo Recorder guide now explains that ZP Remote packages are intended for Dubbertools and distinguishes package delivery from the Web Remote recording controls.
+Added direct synchronization of the native REAPER pre-roll toolbar indicator when toggled from ZP SOLO Recorder or its web remote.
+Gobbo speaker colors can be applied from selected voice items and their paired Character Notes items.
+Italian REAPER language pack keeps the top-level Help label for native macOS menu search.
+Added Render & Copy, the ZP Remote REAPER tools for Dubbertools, and a Dubbertools link in SOLO Web.
+Voice Minutes Report exports CSV, and ZP Colors supports items, tracks, markers and regions.
+IT
+Render & Copy supporta la copia automatica e Sincronizza ora anche su Windows (js_ReaScriptAPI) e Linux (find e stat).
+La guida del Solo Recorder spiega che i pacchetti ZP Remote sono destinati a Dubbertools e distingue la consegna pacchetti dal telecomando web di registrazione.
+Il PRE di ZP SOLO Recorder e del telecomando web aggiorna anche la spia del pre-roll nella toolbar nativa di REAPER.
+I colori speaker del Gobbo si possono applicare selezionando item voce o note personaggio associate.
+Il language pack italiano mantiene la voce principale Help per la ricerca nativa nei menu di macOS.
+Aggiunti Render & Copy, lo strumento REAPER di ZP Remote per Dubbertools e il link in SOLO Web.
+Report Minuti Voce esporta in CSV. ZP Colori gestisce item, tracce, marker e regioni.]]></changelog>
+        <source main="main">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/00_Apri_Help_ZP_Studio_Suite.lua</source>
+        <source type="langpack" file="Italiano (ZP).ReaperLangPack">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/REAPER_Italiano/Italiano%20(ZP).ReaperLangPack</source>
+        <source main="main" file="01_Importa_Video_SRT.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/01_Importa_Video_SRT.lua</source>
+        <source main="main" file="02_Gobbo_Verticale.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/02_Gobbo_Verticale.lua</source>
+        <source main="main" file="03_Gobbo_Orizzontale.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/03_Gobbo_Orizzontale.lua</source>
+        <source main="main" file="04_Crea_Marker_Item.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/04_Crea_Marker_Item.lua</source>
+        <source main="main" file="05_Aggiorna_SRT_Video.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/05_Aggiorna_SRT_Video.lua</source>
+        <source main="main" file="06_Importa_SRT_Reference.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/06_Importa_SRT_Reference.lua</source>
+        <source main="main" file="07_Note_Personaggio.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/07_Note_Personaggio.lua</source>
+        <source main="main" file="08_Esporta_SRT.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/08_Esporta_SRT.lua</source>
+        <source main="main" file="09_OSARA_Battuta_Corrente.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/09_OSARA_Battuta_Corrente.lua</source>
+        <source main="main" file="10_OSARA_Battuta_Successiva.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/10_OSARA_Battuta_Successiva.lua</source>
+        <source main="main" file="11_OSARA_Battuta_Precedente.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/11_OSARA_Battuta_Precedente.lua</source>
+        <source main="main" file="12_OSARA_Lettura_Automatica.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/12_OSARA_Lettura_Automatica.lua</source>
+        <source main="main" file="13_Info_Item_SRT.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/13_Info_Item_SRT.lua</source>
+        <source main="main" file="14_Marker_da_Timeline_a_Item.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/14_Marker_da_Timeline_a_Item.lua</source>
+        <source main="main" file="17_Crea_Regioni_Export_da_Item_Nominati.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/17_Crea_Regioni_Export_da_Item_Nominati.lua</source>
+        <source main="main" file="18_Project_Viewer.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/18_Project_Viewer.lua</source>
+        <source main="main" file="19_Report_Minuti_Voce.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/19_Report_Minuti_Voce.lua</source>
+        <source main="main" file="20_Importa_Cartelle_Video_Mixdown.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/20_Importa_Cartelle_Video_Mixdown.lua</source>
+        <source main="main" file="22_Pulisci_Code_Silenzi_e_Separa_Item.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/22_Pulisci_Code_Silenzi_e_Separa_Item.lua</source>
+        <source main="main" file="23_ZP_Chain_Builder.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/23_ZP_Chain_Builder.lua</source>
+        <source main="main" file="24_ZP_Probe_Guard.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/24_ZP_Probe_Guard.lua</source>
+        <source main="main" file="25_ZP_SOLO_Recorder.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/25_ZP_SOLO_Recorder.lua</source>
+        <source main="main" file="26_SRT_Tools.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/26_SRT_Tools.lua</source>
+        <source main="main" file="27_Pulisci_Installazione_Precedente.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/27_Pulisci_Installazione_Precedente.lua</source>
+        <source main="main" file="29_ZP_Trascrizione.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/29_ZP_Trascrizione.lua</source>
+        <source main="main" file="30_ZP_SRT.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/30_ZP_SRT.lua</source>
+        <source main="main" file="31_SRT_da_Marker_Audio.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/31_SRT_da_Marker_Audio.lua</source>
+        <source main="main" file="32_Installa_Toolbar_ZP.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/32_Installa_Toolbar_ZP.lua</source>
+        <source main="main" file="33_Benvenuto_Controllo_Installazione.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/33_Benvenuto_Controllo_Installazione.lua</source>
+        <source main="main" file="34_ZP_Set_Comandi.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/34_ZP_Set_Comandi.lua</source>
+        <source main="main" file="35_ZP_Colori.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/35_ZP_Colori.lua</source>
+        <source main="main" file="37_ZP_Consolidate.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/37_ZP_Consolidate.lua</source>
+        <source main="main" file="38_ZP_Unisci_Battute.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/38_ZP_Unisci_Battute.lua</source>
+        <source main="main" file="39_ZP_Telemetry_Engine.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/39_ZP_Telemetry_Engine.lua</source>
+        <source main="main" file="40_Testo_su_Video.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/40_Testo_su_Video.lua</source>
+        <source main="main" file="43_ZP_Strumenti.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/43_ZP_Strumenti.lua</source>
+        <source main="main" file="44_ZP_Prism_Carica_Riferimento.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/44_ZP_Prism_Carica_Riferimento.lua</source>
+        <source main="main" file="45_ZP_XML_Sidecar.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/45_ZP_XML_Sidecar.lua</source>
+        <source main="main" file="46_ZP_Glue_Across_Lanes.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/46_ZP_Glue_Across_Lanes.lua</source>
+        <source main="main" file="47_ZP_Spazia_Item.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/47_ZP_Spazia_Item.lua</source>
+        <source file="ZP_Telemetry_Engine.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP_Telemetry_Engine.lua</source>
+        <source file="ZP_SRT_Progetto.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP_SRT_Progetto.lua</source>
+        <source file="ZP_SRT_Engine.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP_SRT_Engine.lua</source>
+        <source main="main" file="render_copy/ZP_RenderCopy.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/render_copy/ZP_RenderCopy.lua</source>
+        <source file="render_copy/assets/zp_render_copy.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/render_copy/assets/zp_render_copy.png</source>
+        <source main="main" file="remote/ZP_Remote_Crea_Pacchetto.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/remote/ZP_Remote_Crea_Pacchetto.lua</source>
+        <source main="main" file="remote/ZP_Remote_Importa_Consegna.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/remote/ZP_Remote_Importa_Consegna.lua</source>
+        <source main="main" file="remote/ZP_Remote_Imposta_ID_Progetto.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/remote/ZP_Remote_Imposta_ID_Progetto.lua</source>
+        <source main="main" file="remote/ZP_Remote_Importa_WAV_senza_manifest.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/remote/ZP_Remote_Importa_WAV_senza_manifest.lua</source>
+        <source file="remote/zp_remote_character_ids.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/remote/zp_remote_character_ids.lua</source>
+        <source file="remote/zp_remote_json.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/remote/zp_remote_json.lua</source>
+        <source file="remote/zp_remote_importer.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/remote/zp_remote_importer.lua</source>
+        <source file="remote/zp_remote_import_logic.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/remote/zp_remote_import_logic.lua</source>
+        <source file="remote/zp_remote_recupero.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/remote/zp_remote_recupero.lua</source>
+        <source file="remote/zp_remote_recupero_logic.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/remote/zp_remote_recupero_logic.lua</source>
+        <source file="remote/zp_remote_esporta.py">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/remote/zp_remote_esporta.py</source>
+        <source file="remote/zp_ffmpeg.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/remote/zp_ffmpeg.lua</source>
+        <source file="remote/zp_remote_identity.py">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/remote/zp_remote_identity.py</source>
+        <source file="remote/zp_remote_preflight.py">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/remote/zp_remote_preflight.py</source>
+        <source file="remote/assets/zp_remote_pacchetto.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/remote/assets/zp_remote_pacchetto.png</source>
+        <source type="data" file="toolbar_icons/ZP_RenderCopy.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_RenderCopy.png</source>
+        <source type="data" file="toolbar_icons/150/ZP_RenderCopy.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/150/ZP_RenderCopy.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_RenderCopy.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_RenderCopy.png</source>
+        <source type="data" file="toolbar_icons/ZP_Remote_Crea_Pacchetto.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_Remote_Crea_Pacchetto.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_37_Consolidate.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_37_Consolidate.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_37_Consolidate.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_37_Consolidate.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_Remote_Crea_Pacchetto.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_Remote_Crea_Pacchetto.png</source>
+        <source main="main" file="web/ZP_SOLO_Web_Motore.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/web/ZP_SOLO_Web_Motore.lua</source>
+        <source main="main" file="colori/ZP_Colori_01_Verde_lime.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_01_Verde_lime.lua</source>
+        <source main="main" file="colori/ZP_Colori_02_Crema.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_02_Crema.lua</source>
+        <source main="main" file="colori/ZP_Colori_03_Arancio.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_03_Arancio.lua</source>
+        <source main="main" file="colori/ZP_Colori_04_Rosa.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_04_Rosa.lua</source>
+        <source main="main" file="colori/ZP_Colori_05_Lilla.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_05_Lilla.lua</source>
+        <source main="main" file="colori/ZP_Colori_06_Viola.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_06_Viola.lua</source>
+        <source main="main" file="colori/ZP_Colori_07_Blu.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_07_Blu.lua</source>
+        <source main="main" file="colori/ZP_Colori_08_Azzurro.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_08_Azzurro.lua</source>
+        <source main="main" file="colori/ZP_Colori_09_Acqua.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_09_Acqua.lua</source>
+        <source main="main" file="colori/ZP_Colori_10_Verde.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_10_Verde.lua</source>
+        <source main="main" file="colori/ZP_Colori_11_Giallo.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_11_Giallo.lua</source>
+        <source main="main" file="colori/ZP_Colori_12_Salmone.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_12_Salmone.lua</source>
+        <source main="main" file="colori/ZP_Colori_13_Glicine.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_13_Glicine.lua</source>
+        <source main="main" file="colori/ZP_Colori_14_Celeste.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_14_Celeste.lua</source>
+        <source main="main" file="colori/ZP_Colori_15_Turchese.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_15_Turchese.lua</source>
+        <source main="main" file="colori/ZP_Colori_16_Salvia.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_16_Salvia.lua</source>
+        <source main="main" file="colori/ZP_Colori_17_Bianco.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_17_Bianco.lua</source>
+        <source main="main" file="colori/ZP_Colori_18_Nero.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_18_Nero.lua</source>
+        <source main="main" file="colori/ZP_Colori_19_Grigio.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_19_Grigio.lua</source>
+        <source main="main" file="colori/ZP_Colori_20_Rosso.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_20_Rosso.lua</source>
+        <source main="main" file="colori/ZP_Colori_Modo_Item.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_Modo_Item.lua</source>
+        <source main="main" file="colori/ZP_Colori_Modo_Traccia.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_Modo_Traccia.lua</source>
+        <source main="main" file="colori/ZP_Colori_Modo_Tutto.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_Modo_Tutto.lua</source>
+        <source main="main" file="colori/ZP_Colori_Modo_Marker.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_Modo_Marker.lua</source>
+        <source main="main" file="colori/ZP_Colori_Modo_Regione.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_Modo_Regione.lua</source>
+        <source main="main" file="colori/ZP_Colori_Auto.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_Auto.lua</source>
+        <source main="main" file="colori/ZP_Colori_Togli.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/colori/ZP_Colori_Togli.lua</source>
+        <source file="04_worker_Crea_Marker_Item.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/04_worker_Crea_Marker_Item.lua</source>
+        <source file="05_worker_Gestione_SRT.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/05_worker_Gestione_SRT.lua</source>
+        <source file="28_Collega_Marker.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/28_Collega_Marker.lua</source>
+        <source file="ZP_UI.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP_UI.lua</source>
+        <source file="ZP_GfxScale.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP_GfxScale.lua</source>
+        <source file="ZP_sincronizza_aggancio.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP_sincronizza_aggancio.lua</source>
+        <source file="ZP_cerca.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP_cerca.lua</source>
+        <source file="ZP_Testo_Copione.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP_Testo_Copione.lua</source>
+        <source file="ZP_Xlsx_Copione.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP_Xlsx_Copione.lua</source>
+        <source file="ZP_Testo_su_Video.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP_Testo_su_Video.lua</source>
+        <source file="ZP_Editor_Copione.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP_Editor_Copione.lua</source>
+        <source file="ZP_Colori.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP_Colori.lua</source>
+        <source file="ZP_Agenti.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP_Agenti.lua</source>
+        <source file="ZP_Lingua.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP_Lingua.lua</source>
+        <source file="lib_RythmoBand_Accessibile.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/lib_RythmoBand_Accessibile.lua</source>
+        <source file="web/zp_solo.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/web/zp_solo.html</source>
+        <source file="lang/en.txt">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/lang/en.txt</source>
+        <source file="img/lato_cardioide.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/img/lato_cardioide.png</source>
+        <source file="help/index.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/index.html</source>
+        <source file="help/toolbar.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/toolbar.html</source>
+        <source file="help/solo_recorder.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/solo_recorder.html</source>
+        <source file="help/voice_cleaner.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/voice_cleaner.html</source>
+        <source file="help/magic_voice_lab.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/magic_voice_lab.html</source>
+        <source file="help/pannello_trascrizione.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/pannello_trascrizione.html</source>
+        <source file="help/collega_marker.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/collega_marker.html</source>
+        <source file="help/master_pro_glue_matrix.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/master_pro_glue_matrix.html</source>
+        <source file="help/lab.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/lab.html</source>
+        <source file="help/ffmpeg.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/ffmpeg.html</source>
+        <source file="icons/ZP_tb_28_Collega_Marker.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_28_Collega_Marker.png</source>
+        <source file="help/en/index.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/en/index.html</source>
+        <source file="help/en/toolbar.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/en/toolbar.html</source>
+        <source file="help/en/solo_recorder.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/en/solo_recorder.html</source>
+        <source file="help/en/voice_cleaner.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/en/voice_cleaner.html</source>
+        <source file="help/en/magic_voice_lab.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/en/magic_voice_lab.html</source>
+        <source file="help/en/lab.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/en/lab.html</source>
+        <source file="help/en/pannello_trascrizione.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/en/pannello_trascrizione.html</source>
+        <source file="help/en/collega_marker.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/en/collega_marker.html</source>
+        <source file="help/en/master_pro_glue_matrix.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/en/master_pro_glue_matrix.html</source>
+        <source file="help/en/ffmpeg.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/help/en/ffmpeg.html</source>
+        <source file="fxchains/ZP_Bus_VoiceChain.RfxChain">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/fxchains/ZP_Bus_VoiceChain.RfxChain</source>
+        <source file="fxchains/ZP_MasterChain.RfxChain">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/fxchains/ZP_MasterChain.RfxChain</source>
+        <source file="presets/js-ZP Suite_ZP Voce_ZP BUS Chain_jsfx.ini">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/presets/js-ZP%20Suite_ZP%20Voce_ZP%20BUS%20Chain_jsfx.ini</source>
+        <source file="presets/js-ZP Suite_ZP Master_ZP Master Pro_jsfx.ini">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/presets/js-ZP%20Suite_ZP%20Master_ZP%20Master%20Pro_jsfx.ini</source>
+        <source file="tools/srt_tools.html">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/tools/srt_tools.html</source>
+        <source file="tools/LICENSE-SheetJS-Apache-2.0.txt">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/tools/LICENSE-SheetJS-Apache-2.0.txt</source>
+        <source file="ZP_NVDA_Speech.py">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP_NVDA_Speech.py</source>
+        <source file="nvdaControllerClient64.dll">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/nvdaControllerClient64.dll</source>
+        <source file="README.txt">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/README.txt</source>
+        <source file="VideoProcessor_Project_Timecode_Overlay.txt">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/VideoProcessor_Project_Timecode_Overlay.txt</source>
+        <source file="RB Voice Track.RTrackTemplate">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/RB%20Voice%20Track.RTrackTemplate</source>
+        <source file="SRT Track.RTrackTemplate">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/SRT%20Track.RTrackTemplate</source>
+        <source file="templates/ZP_Setup_VoiceOver_18LUFS.RPP">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/templates/ZP_Setup_VoiceOver_18LUFS.RPP</source>
+        <source file="templates/ZP_Setup_Mix_Spot_8LUFS.RPP">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/templates/ZP_Setup_Mix_Spot_8LUFS.RPP</source>
+        <source type="projecttpl" file="ZP Setup VoiceOver (-18 LUFS).RPP">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/templates/ZP_Setup_VoiceOver_18LUFS.RPP</source>
+        <source type="projecttpl" file="ZP Setup Mix-Spot (-8 LUFS).RPP">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/templates/ZP_Setup_Mix_Spot_8LUFS.RPP</source>
+        <source type="data" file="toolbar_icons/ZP_tb_00_Help.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_00_Help.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_01_Import_Video_SRT.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_01_Import_Video_SRT.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_02_Gobbo_Verticale.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_02_Gobbo_Verticale.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_03_Gobbo_Orizzontale.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_03_Gobbo_Orizzontale.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_04_Marker_Item.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_04_Marker_Item.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_05_Gestione_SRT.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_05_Gestione_SRT.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_06_Import_SRT_Reference.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_06_Import_SRT_Reference.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_07_Actor_Note.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_07_Actor_Note.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_08_Export_SRT.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_08_Export_SRT.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_09_OSARA_Corrente.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_09_OSARA_Corrente.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_10_OSARA_Successiva.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_10_OSARA_Successiva.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_11_OSARA_Precedente.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_11_OSARA_Precedente.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_12_OSARA_Auto.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_12_OSARA_Auto.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_13_Info_Item_SRT.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_13_Info_Item_SRT.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_14_Marker_TL_Item.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_14_Marker_TL_Item.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_17_Gestore_Progetto.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_17_Gestore_Progetto.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_18_Project_Viewer.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_18_Project_Viewer.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_19_Report_Minuti.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_19_Report_Minuti.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_20_Importa_Cartelle.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_20_Importa_Cartelle.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_22_Voice_Cleaner.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_22_Voice_Cleaner.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_23_Chain_Builder.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_23_Chain_Builder.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_24_Probe_Guard.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_24_Probe_Guard.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_25_SOLO_Recorder.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_25_SOLO_Recorder.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_26_SRT_Tools.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_26_SRT_Tools.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_29_Pannello_Trascrizione.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_29_Pannello_Trascrizione.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_30_ZP_SRT.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_30_ZP_SRT.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_Importa_SRT_1_video.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_Importa_SRT_1_video.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_17_Regioni_Item.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_17_Regioni_Item.png</source>
+        <source type="data" file="toolbar_icons/ZP_tb_23_Catena_FX.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tb_23_Catena_FX.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tb_17_Regioni_Item.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tb_17_Regioni_Item.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tb_23_Catena_FX.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tb_23_Catena_FX.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_00_Help.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_00_Help.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_02_Gobbo_Verticale.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_02_Gobbo_Verticale.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_03_Gobbo_Orizzontale.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_03_Gobbo_Orizzontale.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_04_Marker.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_04_Marker.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_07_Actor_Note.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_07_Actor_Note.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_17_Gestore_Progetto.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_17_Gestore_Progetto.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_18_Project_Viewer.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_18_Project_Viewer.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_19_Report_Minuti.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_19_Report_Minuti.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_20_Importa_Cartelle.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_20_Importa_Cartelle.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_22_Voice_Cleaner.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_22_Voice_Cleaner.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_23_Chain_Builder.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_23_Chain_Builder.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_24_Probe_Guard.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_24_Probe_Guard.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_29_Trascrizione.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_29_Trascrizione.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_30_ZP_SRT.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_30_ZP_SRT.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_Video.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_Video.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_Video_Sfondo.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_Video_Sfondo.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_00_Help.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_00_Help.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_02_Gobbo_Verticale.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_02_Gobbo_Verticale.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_03_Gobbo_Orizzontale.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_03_Gobbo_Orizzontale.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_04_Marker.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_04_Marker.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_07_Actor_Note.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_07_Actor_Note.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_17_Gestore_Progetto.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_17_Gestore_Progetto.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_18_Project_Viewer.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_18_Project_Viewer.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_19_Report_Minuti.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_19_Report_Minuti.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_20_Importa_Cartelle.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_20_Importa_Cartelle.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_22_Voice_Cleaner.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_22_Voice_Cleaner.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_23_Chain_Builder.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_23_Chain_Builder.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_24_Probe_Guard.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_24_Probe_Guard.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_29_Trascrizione.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_29_Trascrizione.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_30_ZP_SRT.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_30_ZP_SRT.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_Video.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_Video.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_Video_Sfondo.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_Video_Sfondo.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_01.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_01.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_02.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_02.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_03.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_03.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_04.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_04.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_05.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_05.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_06.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_06.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_07.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_07.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_08.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_08.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_09.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_09.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_10.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_10.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_11.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_11.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_12.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_12.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_13.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_13.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_14.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_14.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_15.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_15.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_16.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_16.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_17.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_17.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_18.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_18.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_19.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_19.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_20.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_20.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_Item.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_Item.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_Togli.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_Togli.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_Traccia.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_Traccia.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_Tutto.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_Tutto.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_Marker.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_Marker.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_Regione.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_Regione.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbC_Auto.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbC_Auto.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_Marker.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_Marker.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_Regione.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_Regione.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_Auto.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_Auto.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_01.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_01.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_02.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_02.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_03.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_03.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_04.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_04.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_05.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_05.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_06.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_06.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_07.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_07.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_08.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_08.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_09.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_09.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_10.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_10.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_11.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_11.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_12.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_12.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_13.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_13.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_14.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_14.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_15.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_15.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_16.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_16.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_17.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_17.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_18.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_18.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_19.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_19.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_20.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_20.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_Item.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_Item.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_Togli.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_Togli.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_Traccia.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_Traccia.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbC_Tutto.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbC_Tutto.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_34_Set_Comandi.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_34_Set_Comandi.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_34_Set_Comandi.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_34_Set_Comandi.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_35_Colori.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_35_Colori.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_35_Colori.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_35_Colori.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_36_Montaggio_Parlato.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_36_Montaggio_Parlato.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_36_Montaggio_Parlato.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_36_Montaggio_Parlato.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_41_DeBreath.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_41_DeBreath.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_41_DeBreath.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_41_DeBreath.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_42_Monitor_Tally.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_42_Monitor_Tally.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_42_Monitor_Tally.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_42_Monitor_Tally.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_43_Strumenti.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_43_Strumenti.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_45_XML_Sidecar.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_45_XML_Sidecar.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_46_Glue_Across_Lanes.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_46_Glue_Across_Lanes.png</source>
+        <source type="data" file="toolbar_icons/ZP_tbB_47_Spazia_Item.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/ZP_tbB_47_Spazia_Item.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_43_Strumenti.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_43_Strumenti.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_45_XML_Sidecar.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_45_XML_Sidecar.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_46_Glue_Across_Lanes.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_46_Glue_Across_Lanes.png</source>
+        <source type="data" file="toolbar_icons/200/ZP_tbB_47_Spazia_Item.png">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/icons/200/ZP_tbB_47_Spazia_Item.png</source>
+      </version>
     </reapack>
     <reapack name="36_ZP_Montaggio_Parlato.lua" type="script" desc="ZP Montaggio Parlato">
       <metadata>
@@ -6215,6 +6791,120 @@ Report Minuti Voce esporta in CSV. ZP Colori gestisce item, tracce, marker e reg
         <source main="main">https://github.com/capitanpaolone/zp-suite/raw/ba9ce21ba36ea923f117aab39cbf6bce70570d17/ZP%20Studio%20Suite/36_ZP_Montaggio_Parlato.lua</source>
         <source file="ZP_Montaggio.lua">https://github.com/capitanpaolone/zp-suite/raw/ba9ce21ba36ea923f117aab39cbf6bce70570d17/ZP%20Studio%20Suite/ZP_Montaggio.lua</source>
       </version>
+      <version name="0.2.2" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[0.2.2: Autore uniformato: ZP Suite by Paolo Balestri. Funzionamento invariato.]]></changelog>
+        <source main="main">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/36_ZP_Montaggio_Parlato.lua</source>
+        <source file="ZP_Montaggio.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP_Montaggio.lua</source>
+      </version>
+    </reapack>
+    <reapack name="41_ZP_DeBreath.lua" type="script" desc="ZP De-Breath (Gestione Respiri non distruttiva su Take Volume Envelope)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 IT. Gestione respiri e pause offline non distruttiva su Take Volume Envelope di REAPER, con supporto multi-item unificato (seleziona 1 o N item: li analizza e gestisce come un'unica lista continua in timeline). Dual-mode: guidata da trascrizione parola-per-parola (.zpwords.json di ZP Speech / Whisper) oppure acustica con riduzione fino a -60 dB, Head-Guard (10-200 ms), Tail-Guard (20-250 ms), fade S-curve (30-300 ms) live e correzione chirurgica su Razor Edit / Time Selection (Riapri 0 dB / Chiudi selezione a 4 punti). EN. Non-destructive multi-item offline breath & pause manager writing live S-curve Take Volume Envelopes.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.1.8" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[1.1.8: '2 · AGGIORNA ENVELOPE' rianalizza e ricalcola l'elenco zone prima di riscrivere l'envelope; applicazione preset ricalcola sempre le zone; firma selezione include posizione/durata/offset/rate e fix conteggio cache parziale.
+1.1.7: Filtro passa-alto sidechain 2° ordine a 110 Hz solo sul detector (elimina colpi d'aria/subsonici < 100 Hz che ritardavano l'inizio del taglio di ~90 ms), soglia ZCR minima su soft_voiced_in_word e cache promossa a ZPB3 (auto-rianalisi).
+1.1.6: Pulsante 'ONDA: ORIGINALE / CON ENV' (tasto O): spegne o riaccende la preferenza di REAPER che scala
+  la forma d'onda con gli envelope del take, per vedere che cosa e' stato abbassato (serve SWS).
+1.1.5: Il pulsante 'TRASCRIVI' ora invoca direttamente ZP Speech (zp-speech --format json) in background
+  per generare il sidecar parola-per-parola (.zpwords.json) accanto al WAV e attivare la vera modalita' GUIDATA
+  (ricaricando automaticamente l'analisi al termine); aggiunta protezione doppie consonanti italiane (min 150 ms
+  e guardia intra-parola anche in mezzo alla frase) in modalita' ACUSTICA.
+1.1.4: Diviso il controllo Razor/Time Selection in due pulsanti affiancati: 'RIAPRI RAZOR (0 dB)' e
+  'CHIUDI RAZOR' (che inserisce i 4 punti S-curve sulla Take Volume Envelope con l'attenuazione e la rampa correnti).
+1.1.3: Rimosso toggle 'SOLO TIME SEL' dalla plancia; potenziato 'RIAPRI ZONA (0 dB)' con supporto prioritario
+  a Razor Edit (seleziona solo un pezzetto di item senza toccare la Time Selection globale) e fallback su Time Selection,
+  spianando a 0.0 dB anche eventuali punti finiti sopra lo zero con raccordi morbidi da 15 ms.
+1.1.2: Scelta preset coerente al 100%: con uno o piu' item selezionati applica sempre subito il preset completo
+  (auto-analizzando eventuali item mancanti); riconoscimento automatico del preset gia' applicato sull'item selezionato;
+  lettura fresca dal file esterno ZP_DeBreath_Presets.ini prima di ogni salvataggio/eliminazione e conferma esplicita su Elimina preset.
+1.1.1: Risoluzione 1 ms su Fade S-curve, Tail-Guard e Head-Guard (con Shift+drag per regolazione fine);
+  risolto bug di sfasamento indice in gfx.showmenu (le intestazioni '#' contano nell'indice REAPER) che impediva
+  l'applicazione dei preset utente; salvataggio preset su singola riga in ExtState + copia di sicurezza dedicata
+  in ZP_DeBreath_Presets.ini nella cartella risorse REAPER (immune a riavvii e aggiornamenti script/ReaPack).
+1.1: Avvio immediato (prima verniciatura UI non bloccata dal caricamento cache/selezione) e cache in memoria
+  per preset utente e stato selezione (zero rallentamenti anche con decine di item); aggiornamento batch multi-item
+  con auto-analisi degli item mancanti, scrittura cache una sola volta per WAV e PreventUIRefresh;
+  elenco preset cliccabile nella finestra Salva con conferma esplicita prima di sovrascrivere;
+  stato per-item (APPLICATO / AGGIORNA / APPLICA), Riprendi settaggi da questo item e guardia intra-parola su geminate/finali sussurrate.
+0.4.1: Risolto bug critico su item tagliati da WAV lunghi (CreateTakeAudioAccessor restituiva zeri fuori dai bordi
+  dell'item salvandoli in cache come silenzio): nuova cache sparsa ZPB2 indicizzata per frame reale; aggiunta scrollbar
+  laterale trascinabile + contatore lista e fix etichetta Head-Guard.
+0.4.0: Riduzione respiri estesa a 0..-60 dB; nuovo slider Head-Guard (guardia attacco parola 10-200 ms) live;
+  correzione chirurgica su Time Selection ('Riapri zona 0 dB' + toggle 'Solo Time Sel' per ritoccare un tratto senza toccare il resto).
+0.3.0: Supporto multi-item unificato in una sola lista con tempi di timeline; Tail-Guard esteso a 250 ms
+  e Fade S-curve esteso a 300 ms; colori UI allineati all'automazione Take Volume (rosso/magenta);
+  aggiornamento live dell'envelope durante il drag e scalatura diretta di envelope gia' esistenti.
+0.2.0: Fusione pause+respiri, Gate Pause, fade asimmetrici S-curve (shape=5) e handoff da ZP De-Breath Live.
+0.1.0: Prima beta nella ZP Studio Suite 2.7.0.]]></changelog>
+        <source main="main">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/41_ZP_DeBreath.lua</source>
+        <source file="ZP_DeBreath.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP_DeBreath.lua</source>
+      </version>
+    </reapack>
+    <reapack name="42_ZP_Monitor_Tally.lua" type="script" desc="ZP Monitor Tally (Spia persistente stile Big Clock per Monitor FX)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 IT. Finestrella persistente compatta (sempre in primo piano) che legge via Shared Bus lo stato di ZP Audition Noise Monitor nel Monitor FX: resta discreta in verde quando sei in FLAT \u183 ? STEREO e si illumina in ambra/rosso ad alto contrasto appena e' attivo un ascolto simulato (Auto / Furgone, Soffitto / Ufficio, Cuffiette Open, Mono, Side, Controfase \u216 ?R o Rumore Ambiente). Include il tasto A/B per confrontare istantaneamente FLAT <-> profilo attivo. EN. Compact always-on-top tally window for ZP Audition Noise Monitor with instant FLAT <-> simulated A/B toggle.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.1.0" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[1.1.0: Aggiunto tasto A/B istantaneo tra FLAT e l'ultimo profilo simulato attivo (gmem[3695..3700]),
+  troncatura pulita fit_text anti-sovrapposizione e layout compatto 344x74.
+1.0.0: Prima release nella ZP Studio Suite 2.7.0 — spia persistente con 1-clic FLAT e Always-On-Top.]]></changelog>
+        <source main="main">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/42_ZP_Monitor_Tally.lua</source>
+      </version>
+    </reapack>
+    <reapack name="ZP De-Breath - Chiudi Razor (4 punti).lua" type="script" desc="ZP De-Breath - Chiudi Razor (4 punti)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 Chiude la zona Razor Edit (o la Time Selection sugli item selezionati) inserendo 4 punti S-curve sulla Take Volume Envelope (0 dB -> attenuazione -> attenuazione -> 0 dB), usando attenuazione e rampa correnti di ZP De-Breath (salvati in ExtState ZP_DEBREATH_PREFS). Da assegnare a una scorciatoia da tastiera o a un controller MIDI/OSC: funziona direttamente dall'Arrange anche con la finestra di ZP De-Breath chiusa.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <source main="main">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP%20De-Breath%20-%20Chiudi%20Razor%20(4%20punti).lua</source>
+      </version>
+    </reapack>
+    <reapack name="ZP De-Breath - Riapri Razor (0 dB).lua" type="script" desc="ZP De-Breath - Riapri Razor (0 dB)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 Riapre a 0.0 dB la Take Volume Envelope sulla zona Razor Edit (o sulla Time Selection sugli item selezionati), con raccordi S-curve morbidi da 15 ms e un solo blocco Undo. Da assegnare a una scorciatoia da tastiera o a un controller MIDI/OSC: funziona direttamente dall'Arrange anche con la finestra di ZP De-Breath chiusa.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <source main="main">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP%20De-Breath%20-%20Riapri%20Razor%20(0%20dB).lua</source>
+      </version>
+    </reapack>
+    <reapack name="ZP Onda originale (attiva-disattiva).lua" type="script" desc="ZP Onda originale (attiva-disattiva)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 Passa la forma d'onda degli item fra ORIGINALE (l'audio intero, con sopra la linea degli envelope che dice dove e quanto si abbassa) e SCALATA dagli envelope (mostra il volume risultante). E' la preferenza di REAPER "Scale peaks by pre-fx volume/pan and per-take envelopes" (Preferenze > Aspetto > Picchi/Forme d'onda): vale per tutta REAPER e non cambia l'audio. Pulsante acceso = onda originale. Da mettere su un tasto o in una toolbar. Serve l'estensione SWS. EN. Toggles REAPER's "Scale peaks by pre-fx volume/pan and per-take envelopes": lit = original waveform.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <source main="main">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Studio%20Suite/ZP%20Onda%20originale%20(attiva-disattiva).lua</source>
+      </version>
     </reapack>
   </category>
   <category name="ZP Voce">
@@ -6224,9 +6914,9 @@ Report Minuti Voce esporta in CSV. ZP Colori gestisce item, tracce, marker e reg
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \sa180 \li0 \fi0 Catena di dinamica e colore per voce parlata, podcast e doppiaggio. Integra espansore, compressori analogici modellati (1175, LA2 Clean/Gray, MajorTom), saturazione bus ANA (CALDO, CORPO, APERTO + PAD -6 dB), Brown Guard e limiter finale 2x oversampled.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Catena di dinamica e colore per voce parlata, podcast e doppiaggio. Integra espansore, compressori analogici modellati (1175 Clean/Rev E, LA2 Clean/Gray + Std/Hot, MajorTom), saturazione bus ANA (CALDO, CORPO, APERTO + PAD -6 dB + manometro reale SAT %), Brown Guard e limiter finale 2x oversampled.\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 Sviluppata su un'idea di Paolo Balestri \u183 ? Lato Cardioide (latocardioide.it) Guida completa: https://latocardioide.it/strumenti/ o dal pulsante '?'\par}
-{\pard \ql \f0 \sa180 \li0 \fi0 Dynamics and bus-color processor for spoken voice, podcast and dubbing. Combines expander, modeled analog compressors (1175, LA2 Clean/Gray, MajorTom), ANA bus saturation (CALDO, CORPO, APERTO + -6 dB PAD), Brown Guard and 2x oversampled safety limiter.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Dynamics and bus-color processor for spoken voice, podcast and dubbing. Combines expander, modeled analog compressors (1175 Clean/Rev E, LA2 Clean/Gray + Std/Hot, MajorTom), ANA bus saturation (CALDO, CORPO, APERTO + -6 dB PAD + live real SAT % meter), Brown Guard and 2x oversampled safety limiter.\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 Developed from an idea by Paolo Balestri \u183 ? Lato Cardioide (latocardioide.it) Complete documentation: https://latocardioide.it/strumenti/ or click '?'\par}
 }
 ]]></description>
@@ -6435,6 +7125,27 @@ Brown Guard: separati gli interruttori DYN (correzione che insegue il target Slo
   ed EQ (quattro punti manuali); entrambi restano indipendenti dal master Brown On.]]></changelog>
         <source>https://github.com/capitanpaolone/zp-suite/raw/ba9ce21ba36ea923f117aab39cbf6bce70570d17/ZP%20Voce/ZP%20BUS%20Chain.jsfx</source>
       </version>
+      <version name="1.3.10" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[1.3.10: Pulsanti COPIA / INCOLLA con icone, stato pronto/vuoto e tooltip nella barra in basso.
+1.3.9: Major Tom mostra DET RMS/PK sotto la barra IN, evitando la sovrapposizione con etichetta e valore del meter.
+1.3.9: I valori interni del preset Brown vengono salvati nel progetto (alla riapertura non tornano ai default); CPY|PST copia anche lo stato non-slider che cambia il suono. Allineamento di fase a 1 campione sul bus parallelo (» LIM) per 1175 REV E / LA2 GRAY e nuovo selettore in testata ATT SYNC (OFF / FAST / SOFT, slider84) attivo con >= 2 compressori accesi (1175/LA2/MT, paralleli o in serie, indipendente dal Limiter).
+1.3.9: Aggiunto manometro reale SAT % (residuo armonico/colore RMS |wet-dry|/|dry|) nel modulo 7 ANA + fix margine destro barra tooltip (non si sovrappone piu' ai pulsanti ? / DBG / GUI / JSFX).
+1.3.8: Aggiunto selettore carattere 1175 CLEAN / REV E (slider83) tarato strumentalmente su UADx 1176LN Rev E:
+  elettronica attiva FET 2N5457 + Class-A 2N3053 (H2 -61.7 dBc / H3 -75.1 dBc @ -18 dBFS, 2x OS sul solo residuo con 0.00 dB roll-off HF e MIX in fase),
+  modulazione dinamica H3 in compressione e rilascio program-dependent; aggiunto selettore sensibilita' LA2 STD / HOT +6dB (slider82) per retrocompatibilita' 100% sui progetti esistenti.
+1.3.7: Taratura strumentale LA2 GRAY su UAD Teletronix LA-2A Gray: eliminata l'opacizzazione HF e la cancellazione di fase in MIX parallelo tramite oversampling 2x sul solo residuo non lineare (0.00 dB roll-off lineare, DC blocker 6 Hz sul solo residuo), risposta trasformatore UTC A-24 con apertura aria +0.81 dB @ 20 kHz, armoniche valvolari 12AX7A/12BH7A ricalibrate (H2 -58.5 dBc @ -18 dBFS, headroom morbida senza schiacciamento), sidechain con enfasi aperta che risparmia i 6-10 kHz e inviluppo cella T4B reale (attacco rapido + rilascio 50% in 60 ms con memoria fosforo). CLEAN invariato al 100%.
+1.3.6: Headroom intermedio e oversampling 2x per mix caldi/spot radio (-8 LUFS): LA2 GRAY passa a stadio valvolare 2x oversampled con curva asintotica (rimosso hard clamp), ANA aggiunge guardia morbida pre-folding e pulsante PAD -6 dB auto-compensato (slider81), Voice Limiter usa oversampling 2x sulla saturazione/clipper eliminando l'aliasing sulle medio-alte.
+1.3.5: Stadio LA2 con selettore CLEAN | GRAY (nuovo motore opto-valvolare T4B Gray con trasformatori ingresso/uscita sempre in percorso anche a 0 dB GR, armoniche H2/H3 asimmetriche con DC blocker, cella T4B dual-stage con memoria fosforo, soft knee 12 dB e sidechain R37; CLEAN retrocompatibile) + rack auto-compatto con i 7 pulsanti di presenza modulo (clic = accendi/spegni e mostra solo attivi; tasto destro = isola quel solo modulo; rimossi gli ON/OFF duplicati nei pannelli).
+1.3.4: Rilevamento cambio samplerate in @block (ext_noinit=1) con aggiornamento finestre meter, azzeramento buffer ANA e compute_dsp_params().
+1.3.3: telemetria ZP Shared Bus v3 multi-istanza verso Master Pro (1175/LA2/MT/Gate/Brown/ANA/Limiter e RMS in/out).
+Grafica zoomabile: allargando la finestra del plugin tutta l'interfaccia scala in proporzione (ZP Proportional Zoom Engine). Solo grafica: audio, parametri e preset invariati.
+Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suite (con il Cue Navigator acceso;
+  altrimenti dice dove trovarla). Testi di aiuto in italiano o inglese secondo la lingua della Suite.
+Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.
+Brown Guard: separati gli interruttori DYN (correzione che insegue il target Slope)
+  ed EQ (quattro punti manuali); entrambi restano indipendenti dal master Brown On.]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Voce/ZP%20BUS%20Chain.jsfx</source>
+      </version>
     </reapack>
     <reapack name="ZP Clean &amp; Paint.lua" type="script" desc="ZP Clean &amp; Paint — REAPER 7">
       <metadata>
@@ -6457,6 +7168,32 @@ Brown Guard: separati gli interruttori DYN (correzione che insegue il target Slo
         <source main="main">https://github.com/capitanpaolone/zp-suite/raw/120b92068e45e238f4f52807ac5a9d9e38077d21/ZP%20Voce/ZP%20Clean%20&amp;%20Paint.lua</source>
         <source main="main" file="ZP_Clean_And_Paint_Reaper.lua">https://github.com/capitanpaolone/zp-suite/raw/120b92068e45e238f4f52807ac5a9d9e38077d21/ZP%20Voce/ZP_Clean_And_Paint_Reaper.lua</source>
         <source main="main" file="ZP_Importa_da_Clean_Paint.lua">https://github.com/capitanpaolone/zp-suite/raw/120b92068e45e238f4f52807ac5a9d9e38077d21/ZP%20Voce/ZP_Importa_da_Clean_Paint.lua</source>
+      </version>
+      <version name="1.0.3" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[1.0.3 — Autore uniformato: ZP Suite by Paolo Balestri. Funzionamento invariato.
+1.0.1 — prima distribuzione pubblica come BETA nella ZP Studio Suite 2.6.8.]]></changelog>
+        <source main="main">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Voce/ZP%20Clean%20&amp;%20Paint.lua</source>
+        <source main="main" file="ZP_Clean_And_Paint_Reaper.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Voce/ZP_Clean_And_Paint_Reaper.lua</source>
+        <source main="main" file="ZP_Importa_da_Clean_Paint.lua">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Voce/ZP_Importa_da_Clean_Paint.lua</source>
+      </version>
+    </reapack>
+    <reapack name="ZP De-Breath Live.jsfx" type="effect" desc="ZP De-Breath Live (Real-Time Vocal Breath &amp; Pause Reducer)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel2 \b \fs28 ZP De-Breath Live\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Riduttore di respiri e pause in tempo reale stile VST per voce parlata, doppiaggio, podcast e provini (da affiancare a 41_ZP_DeBreath.lua quando serve la pulizia chirurgica offline su Take Volume Envelope). Usa un lookahead reale da 15 ms (PDC dichiarato) per non tagliare mai gli attacchi delle parole, un detector a soglia di livello con aiuto spettrale (corpo vocale 120-750 Hz vs fruscio/respiro sopra 1,6 kHz: quando prevale il fruscio la soglia sale di 3,5 dB), AUTO VOCE (la soglia segue il livello della voce, cosi' lo stesso THRESHOLD vale su registrazioni piano o forti), tenuta della coda parola compensata sul lookahead, opzione GATE PAUSE per pulire anche le pause silenziose, ascolto DELTA (Solo Breath) per tarare la soglia in 3 secondi, grafico live forma d'onda + curva di riduzione e GUI stile Magic Voice LAB.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Real-time VST-style vocal breath and pause reducer for voiceover, dubbing and podcasting. Features 15 ms lookahead (PDC reported) for zero word-attack clipping, a level-threshold detector with spectral assist (vocal body vs breath hiss raises the threshold by 3.5 dB), AUTO VOICE (threshold follows the voice level, so one setting works on quiet or hot recordings), lookahead-compensated word-tail hold, optional pause gating, DELTA audition (listen to removed breaths only), live waveform + GR curve scope, and ZP Magic Voice LAB hardware UI.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Sviluppata su un'idea di Paolo Balestri \u183 ? Lato Cardioide (latocardioide.it)\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0.0" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[1.0.0: Prima release nella ZP Studio Suite 2.7.0 — lookahead 15 ms (PDC), detector a soglia con aiuto spettrale, AUTO VOCE (soglia relativa al livello della voce), coda parola compensata sul lookahead,
+  Gate Pause opzionale, ascolto DELTA (Solo Breath), grafico live onda + curva GR e GUI hardware Magic Voice LAB.]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Voce/ZP%20De-Breath%20Live.jsfx</source>
       </version>
     </reapack>
     <reapack name="ZP Harmonic Space Carver Cue Navigator.lua" type="script" desc="ZP Harmonic Space Carver Cue Navigator (background helper)">
@@ -6730,6 +7467,24 @@ Il ? di ZP BrownSlope Prism apre la sua sezione nella guida principale della Sui
 1.11: quando premi ? in un plugin ZP apre la sua sezione nella guida della Suite (italiano o inglese),
      e passa ai plugin la lingua scelta nella Suite. Tutto quello che faceva prima resta uguale.]]></changelog>
         <source main="main">https://github.com/capitanpaolone/zp-suite/raw/120b92068e45e238f4f52807ac5a9d9e38077d21/ZP%20Voce/ZP%20Harmonic%20Space%20Carver%20Cue%20Navigator.lua</source>
+      </version>
+      <version name="1.18" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[1.16: cliccando un marker #HSC a trasporto fermo il cue corrispondente si seleziona nel Carver;
+  Shared Bus v3 Track Directory + Open-FX Mailbox (nomi traccia/ruoli/folder e click-per-aprire da Master Pro).
+Marker #HSC cliccato sulla timeline (trasporto fermo): il cue si seleziona anche nei Carver.
+Il ? di ZP Magic Voice LAB apre la sua guida dedicata (magic_voice_lab.html).
+Rampa del cue fino a 1200 ms (formato di scambio con il Carver allargato); i preset C/S/M/L non contano piu'.
+Il ? di ZP BrownSlope Prism apre la sua sezione nella guida principale della Suite (non piu' la pagina di ZP Lab).
+2026-11-09: memoria per marker estesa a Rampa e durata Custom; sincronizzazione con JSFX e render.
+1.14: preset C/S/M/L salvati per marker nel progetto; il Carver riceve anche una copia nel suo stato
+     per mantenere le impostazioni cue-specifiche disponibili durante il render offline.
+1.13: l'item GUID diventa l'ancora primaria anche quando il take cambia; riferimenti mancanti
+     distinti dai cue spostati e comando ADOTTA POSIZIONE.
+1.12: dal Carver, un clic sull'avviso CUE FUORI POSTO riporta tutti i cue rossi sulla loro voce
+     e dice quanti ne ha riallineati (Ctrl+Z annulla).
+1.11: quando premi ? in un plugin ZP apre la sua sezione nella guida della Suite (italiano o inglese),
+     e passa ai plugin la lingua scelta nella Suite. Tutto quello che faceva prima resta uguale.]]></changelog>
+        <source main="main">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Voce/ZP%20Harmonic%20Space%20Carver%20Cue%20Navigator.lua</source>
       </version>
     </reapack>
     <reapack name="ZP Harmonic Space Carver.jsfx" type="effect" desc="ZP Harmonic Space Carver Ducker · latocardioide.it · dubbertools.com">
@@ -7123,6 +7878,42 @@ Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suit
 Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]></changelog>
         <source>https://github.com/capitanpaolone/zp-suite/raw/ba9ce21ba36ea923f117aab39cbf6bce70570d17/ZP%20Voce/ZP%20Harmonic%20Space%20Carver.jsfx</source>
       </version>
+      <version name="2.6.15" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[2.6.15: Switch unico tema Chiaro/Scuro con icona sole/luna in testata e tooltip dinamico (piu' spazio al banner stato).
+2.6.14: Tre micro-manopole trimmer indipendenti (SC1 3/4, SC2 5/6, SC3 7/8) con arco bipolare da 0 dB,
+  selettore modalita' sidechain FULL / PRIO (gerarchia esclusiva 1>2>3 senza somma, crossfade 5 ms, hold 60 ms),
+  meter pre-switch visibili anche da OFF, tacca soglia Voce su ciascuna barra ed evidenziazione attiva
+  dell'ingresso che comanda il ducker/carver. Rimossa la vista Simple: il selettore in testata
+  diventa il cambio tema CHIARO / SCURO (LIGHT / DARK) sull'interfaccia completa (stesso slider4, compatibilita' invariata).
+  Isolamento cue nei preset REAPER: caricare un preset salvato da un altro progetto non sovrascrive i cue #HSC del progetto aperto.
+2.6.13: Lookahead PDC onesto (0 campioni con Anticipo=0; fisso a 20 ms quando attivo >0 con dual-tap ring buffer
+  su musica/return e detector sidechain + crossfade 20 ms senza click o re-PDC al trascinamento slider)
+  e memset completo del ring buffer su @init e cambio samplerate.
+2.6.12: cliccando un marker #HSC sulla timeline a trasporto fermo si seleziona lo stesso cue nel Carver;
+  telemetria ZP Shared Bus v3 verso Master Pro (VCA duck, Carver multibanda, Glue, livelli musica/sidechain e delta).
+Cliccando un marker #HSC sulla timeline (trasporto fermo) il cue si seleziona anche nel Carver: il pomello Rampa mostra e salva quello.
+Cue: un solo comportamento. Rampa regolabile fino a 1200 ms (per marker), poi la musica resta a duck 0
+  finche' non arriva il primo suono dal sidechain dopo un silenzio. Tolti i preset C/S/M/L e la tenuta Custom.
+LOCK nel pannello Carver: attacco e rilascio del Carver comandati dal VCA (rispetta Voice Hold e il rientro GRADUAL).
+Grafica zoomabile: allargando la finestra del plugin tutta l'interfaccia scala in proporzione (ZP Proportional Zoom Engine). Solo grafica: audio, parametri e preset invariati.
+2026-11-09: Rampa e durata Custom salvate e richiamate per marker insieme a C/S/M/L.
+2026-11-09: ripristino proporzioni GUI compatte; preset sopra Rampa/Custom e Voice Ret leggibile.
+Corretta la parentesi mancante nel comando cue in Play; algoritmi DSP invariati.
+2.6.10: preset C/S/M/L salvati per singolo marker nel progetto.
+GUI cue riordinata: Voice Ret leggibile, preset sopra i controlli e timeline libera da sovrapposizioni.
+2.6.9: Tenuta cue selezionabile (Personalizzata/Breve/Media/Lunga); alla scadenza il detector torna attivo.
+Il cue apre indipendentemente dal detector per la Rampa e una tenuta Custom/Breve/Media/Lunga.
+Il contatore del cue avanza anche quando il VCA e' escluso o ha priorita' zero.
+Riferimento primario per item GUID: la sostituzione del take nello stesso item non fa scattare un falso allarme.
+Cue ambra quando il riferimento voce manca; selezione + ADOTTA POSIZIONE lo conferma dopo verifica.
+L'avviso rosso CUE FUORI POSTO in alto e' un pulsante: un clic riporta tutti i cue rossi sulla
+  loro voce (come il tasto ZP HSC Cue - Riallinea); Ctrl+Z annulla.
+Cue ambra = riferimento voce cambiato/mancante; selezionalo e usa ADOTTA POSIZIONE.
+Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suite (con il Cue Navigator acceso;
+  altrimenti dice dove trovarla). Testi di aiuto in italiano o inglese secondo la lingua della Suite.
+Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Voce/ZP%20Harmonic%20Space%20Carver.jsfx</source>
+      </version>
     </reapack>
     <reapack name="ZP HSC - Mostra tracce voce.lua" type="script" desc="ZP HSC - Mostra tracce voce">
       <metadata>
@@ -7142,6 +7933,12 @@ Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]
         <changelog><![CDATA[1.1: se ripremi il tasto mentre il messaggio e' ancora a schermo, riparte senza chiedere nulla.
 1.0: prima versione (Carver 2.6, helper Cue Navigator 1.5).]]></changelog>
         <source main="main">https://github.com/capitanpaolone/zp-suite/raw/8c70e4e6284fd010361835d9ecabe6f0f78a2b6c/ZP%20Voce/ZP%20HSC%20-%20Mostra%20tracce%20voce.lua</source>
+      </version>
+      <version name="1.2" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[1.2: Autore uniformato: ZP Suite by Paolo Balestri. Funzionamento invariato.
+1.1: se ripremi il tasto mentre il messaggio e' ancora a schermo, riparte senza chiedere nulla.
+1.0: prima versione (Carver 2.6, helper Cue Navigator 1.5).]]></changelog>
+        <source main="main">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Voce/ZP%20HSC%20-%20Mostra%20tracce%20voce.lua</source>
       </version>
     </reapack>
     <reapack name="ZP HSC Cue - Aggiungi o togli.lua" type="script" desc="ZP HSC Cue - Aggiungi o togli">
@@ -7176,6 +7973,14 @@ Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]
 1.0: prima versione (ZP Harmonic Space Carver 2.5).]]></changelog>
         <source main="main">https://github.com/capitanpaolone/zp-suite/raw/1c84c6ce991c5ca41de339f0f6197d77c37c8be8/ZP%20Voce/ZP%20HSC%20Cue%20-%20Aggiungi%20o%20togli.lua</source>
       </version>
+      <version name="1.4" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[1.4: Autore uniformato: ZP Suite by Paolo Balestri. Funzionamento invariato.
+1.3: se l'helper sta usando la casella dei comandi, aspetta che si liberi invece di perdere il comando.
+1.2: trova il Carver con il suo numero unico (Carver 2.6.3, helper 1.8).
+1.1: se ripremi il tasto mentre il messaggio e' ancora a schermo, riparte senza chiedere nulla.
+1.0: prima versione (ZP Harmonic Space Carver 2.5).]]></changelog>
+        <source main="main">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Voce/ZP%20HSC%20Cue%20-%20Aggiungi%20o%20togli.lua</source>
+      </version>
     </reapack>
     <reapack name="ZP HSC Cue - Annulla.lua" type="script" desc="ZP HSC Cue - Annulla">
       <metadata>
@@ -7209,6 +8014,14 @@ Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]
 1.0: prima versione (ZP Harmonic Space Carver 2.5).]]></changelog>
         <source main="main">https://github.com/capitanpaolone/zp-suite/raw/1c84c6ce991c5ca41de339f0f6197d77c37c8be8/ZP%20Voce/ZP%20HSC%20Cue%20-%20Annulla.lua</source>
       </version>
+      <version name="1.4" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[1.4: Autore uniformato: ZP Suite by Paolo Balestri. Funzionamento invariato.
+1.3: se l'helper sta usando la casella dei comandi, aspetta che si liberi invece di perdere il comando.
+1.2: trova il Carver con il suo numero unico (Carver 2.6.3, helper 1.8).
+1.1: se ripremi il tasto mentre il messaggio e' ancora a schermo, riparte senza chiedere nulla.
+1.0: prima versione (ZP Harmonic Space Carver 2.5).]]></changelog>
+        <source main="main">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Voce/ZP%20HSC%20Cue%20-%20Annulla.lua</source>
+      </version>
     </reapack>
     <reapack name="ZP HSC Cue - Precedente.lua" type="script" desc="ZP HSC Cue - Precedente">
       <metadata>
@@ -7235,6 +8048,13 @@ Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]
 1.0: prima versione (ZP Harmonic Space Carver 2.5).]]></changelog>
         <source main="main">https://github.com/capitanpaolone/zp-suite/raw/768f24a7ccab7468bac92aa6231b07c0c9afacc8/ZP%20Voce/ZP%20HSC%20Cue%20-%20Precedente.lua</source>
       </version>
+      <version name="1.3" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[1.3: Autore uniformato: ZP Suite by Paolo Balestri. Funzionamento invariato.
+1.2: trova il Carver con il suo numero unico (Carver 2.6.3, helper 1.8).
+1.1: se ripremi il tasto mentre il messaggio e' ancora a schermo, riparte senza chiedere nulla.
+1.0: prima versione (ZP Harmonic Space Carver 2.5).]]></changelog>
+        <source main="main">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Voce/ZP%20HSC%20Cue%20-%20Precedente.lua</source>
+      </version>
     </reapack>
     <reapack name="ZP HSC Cue - Riallinea.lua" type="script" desc="ZP HSC Cue - Riallinea">
       <metadata>
@@ -7254,6 +8074,12 @@ Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]
         <changelog><![CDATA[1.1: se ripremi il tasto mentre il messaggio e' ancora a schermo, riparte senza chiedere nulla.
 1.0: prima versione (ZP Harmonic Space Carver 2.6.1).]]></changelog>
         <source main="main">https://github.com/capitanpaolone/zp-suite/raw/8c70e4e6284fd010361835d9ecabe6f0f78a2b6c/ZP%20Voce/ZP%20HSC%20Cue%20-%20Riallinea.lua</source>
+      </version>
+      <version name="1.2" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[1.2: Autore uniformato: ZP Suite by Paolo Balestri. Funzionamento invariato.
+1.1: se ripremi il tasto mentre il messaggio e' ancora a schermo, riparte senza chiedere nulla.
+1.0: prima versione (ZP Harmonic Space Carver 2.6.1).]]></changelog>
+        <source main="main">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Voce/ZP%20HSC%20Cue%20-%20Riallinea.lua</source>
       </version>
     </reapack>
     <reapack name="ZP HSC Cue - Successivo.lua" type="script" desc="ZP HSC Cue - Successivo">
@@ -7280,6 +8106,13 @@ Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]
 1.1: se ripremi il tasto mentre il messaggio e' ancora a schermo, riparte senza chiedere nulla.
 1.0: prima versione (ZP Harmonic Space Carver 2.5).]]></changelog>
         <source main="main">https://github.com/capitanpaolone/zp-suite/raw/768f24a7ccab7468bac92aa6231b07c0c9afacc8/ZP%20Voce/ZP%20HSC%20Cue%20-%20Successivo.lua</source>
+      </version>
+      <version name="1.3" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[1.3: Autore uniformato: ZP Suite by Paolo Balestri. Funzionamento invariato.
+1.2: trova il Carver con il suo numero unico (Carver 2.6.3, helper 1.8).
+1.1: se ripremi il tasto mentre il messaggio e' ancora a schermo, riparte senza chiedere nulla.
+1.0: prima versione (ZP Harmonic Space Carver 2.5).]]></changelog>
+        <source main="main">https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Voce/ZP%20HSC%20Cue%20-%20Successivo.lua</source>
       </version>
     </reapack>
     <reapack name="ZP Magic Voice LAB.jsfx" type="effect" desc="ZP Magic Voice LAB - Vocal Homogenizer &amp; Resonance Controller · latocardioide.it · dubbertools.com">
@@ -7486,6 +8319,58 @@ v1.1.0
 v1.0.0 Prima release.]]></changelog>
         <source>https://github.com/capitanpaolone/zp-suite/raw/ba9ce21ba36ea923f117aab39cbf6bce70570d17/ZP%20Voce/ZP%20Magic%20Voice%20LAB.jsfx</source>
       </version>
+      <version name="1.2.11" author="ZP Suite by Paolo Balestri · Lato Cardioide" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[v1.2.7: Verifica strumentale completa, fix oversampling 2x sul solo residuo non lineare, ritaratura 5 cartucce UAD e restyling UI:
+  - Fix perdita HF e fase (Preamp, Dynamic Balance e Safety Limiter passano a oversampling 2x sul solo residuo non lineare f(x)-x: 0.00 dB roll-off lineare fino a Nyquist, crossover DynBal coerente al campione senza buco medio-alto e DELTA / D·MOLLA / MIX allineati al campione).
+  - Fix LEGA OUTPUT su Input/Peak (riferimento vocale realistico -19 dBFS senza sovra-spinta a vuoto su OUTPUT) + micro-attacco 0.35 ms sul Safety Limiter contro distorsioni sui picchi con PEAK CEIL basso; corretti indici telemetria Shared Bus v3.
+  - Banco 5 cartucce rinominato e ricalibrato su misure UAD a parità di RMS: GLUE (MagicFlow intatto), VOXBOX (Manley Classe A H2 pura), NEVE (1073 Marinair + 2N3055), VCA (console SSL/API), TAPE (Studer A800 15 IPS con head-bump 42 Hz e alte aperte).
+  - UI: spia dinamica reale sopra PEAK RED (senza testo sovrapposto), barra livello INPUT in tempo reale con tacca -18 dB, pulsanti LEGA OUTPUT compatti con simbolo '∞' (8 orizzontale) in pannello 1 e 3, titolo '3 · DYN EQ TONE & BALANCE'.
+v1.2.6: Headroom intermedio pulito e oversampling 2x per mix spinti (spot radio -8 LUFS) senza cambiare la calibrazione timbrica né la latenza (0 PDC):
+  - Preamp (profili 0..4 GLUE/TUBE/IRON/BCAST/TAPE): shaper H2/H3 in oversampling 2x (zero aliasing medio-alte con Input Drive alto).
+  - Dynamic Balance: saturazione armonica Low/Mid convertita da polinomio cubico aperto a curva razionale monotona in oversampling 2x (elimina il foldback digitale sopra 0 dBFS).
+  - Safety Limiter: rilevatore True Peak 4x cubico reale (Catmull-Rom) + soft-knee catcher 2x oversampled negli ultimi 1.5 dB sotto ceiling.
+  - LED ON/OFF cliccabili sui moduli PEAK, DYN EQ, TONE e DYN BAL + escursione libera FREQ DRC (24 Hz-19 kHz) anche con OCT largo.
+v1.2.5: Rilevamento esplicito cambio samplerate in @block con ricalcolo immediato dei coefficienti DSP (ext_noinit=1).
+v1.2.4: Hardware Insert (HW INS, slider57) a latenza zero con curva pre-dinamica e dispersione all-pass sui bassi
+  calibrata su MagicFlow AU; Preamp aggiornato con curva di trasformatore reale e saturazione dispari H3 senza DC offset;
+  banco interno a 5 firme hardware (slider58: GLUE, TUBE, IRON, BCAST, TAPE) per HW INS e Preamp (curve, all-pass, sag e H2/H3 con DC blocker);
+  taratura fine GLUE/catena (EQ/LPF e all-pass 6 stadi riallineati in fase/ampiezza, compensazione spettrale DRC, Dynamic EQ B bassa, soglia Peak Leveler);
+  LEGA OUTPUT su PEAK, DYN EQ, TONE e DYN BAL; memoria A/B salvata nel progetto; OUTPUT esteso a ±24 dB;
+  telemetria ZP Shared Bus v3 multi-istanza verso Master Pro (dinamica, tonalita', livelli e alert DELTA/SOLO);
+  restyling pannello hardware old-style (LED dedicati + targhette Dymo sulla striscia di catena e DRC,
+  pulsanti tattili serigrafati su INSERT/PREAMP/FILTERS/SOLO/GAIN MATCH/DELTA/D·MOLLA e barra LED sui selettori).
+Pulsante ? (accanto a FULL/MINI/JSFX): apre la guida di Magic Voice LAB nell'help della Suite, tramite il Cue Navigator.
+Memoria A/B di lavoro (barra USCITA): LEGA mette lo stato slegato in A e si prova in B; A/B per confrontare, A=B per chiudere.
+LEGA OUTPUT su Peak Leveler, Dynamic EQ, Tone EQ e Dynamic Balance (riferimento: media degli ultimi secondi di voce): cambiando il modulo, la manopola OUTPUT si corregge di quanto il modulo
+  alza o abbassa (calcolato dai parametri, non misurato); OUTPUT resta dov'e' quando si lega o si slega.
+v1.2.3: MONITOR Dynamic EQ e Dynamic Balance aggiornati con le curve reali continue delle rispettive funzioni di trasferimento complesse (5 bande SVF e 3 bande 1-pole), scala centrata zoomabile (±5/±12 dB su Dyn EQ, ±6/±12 dB su Dyn Bal) e telemetria per banda; DSP invariato.
+v1.2.2: 2·DRC aggiornato con rotori FREQ (centro logaritmico in Hz) e OCT (ampiezza in ottave, 0.12-3.50 oct) retrocompatibili sugli slider HP/LP esistenti; MONITOR DRC ridisegnato con le curve a campana SVF reali dinamiche (0..-12 dB), anteprima statica delle campane e somma complessiva.
+v1.2.1: DELTA globale con avviso lampeggiante "DELTA MODE" e auto-off a 30s; DELTA MOLLA esteso (D·MOLLA) che isola il delta del singolo stadio toccato/trascinato con ritorno automatico al rilascio; Suggerimenti calcolati su blocchi di 4s di parlato attivo (completamente esclusi durante DELTA/MOLLA/SOLO); MONITOR Dynamic EQ centrato e zoommato (±5 dB di default, toggle ±12 dB); selettore CHIARO / SCURO solo colore con controlli DRC HP/LP sempre visibili.
+LAB 5: INPUT riportato a drive dritto (-12..+12 dB, default 0 dB, auto-compensato), soglie DRC ripristinate al range utile per il parlato con release meter leggibile e spia BYPASSED cliccabile in pannello 2, suggerimenti bilanciamento timbrico su media lenta 1.8 s post-uscita con filtri del 2° ordine (stop falsi "Voce scura").
+LAB 4: selezione moduli piu' evidente (bordo, sfondo e badge MONITOR), separazione Input/Peak e Filtri nel pannello 1, pannello 3 con rotori in verticale e preset in fila a destra, isoletta dedicata Uscita/Output. DSP invariato.
+DYN-EQ PROTO 1: Stadio 4 (Dynamic EQ) ricostruito sulle misure strumentali di MagicFlow AU (59 freq x 5 livelli, curve A/B/C/D, partizione 5 bande a 2 SVF coerente di fase, lift +3 dB e tempi per curva/banda).
+LAB 2: modulo 2 e monitor indicano DRC; nome esteso nella riga di aiuto.
+LAB 1: frequenze logaritmiche e ingresso numerico; guida e misuratori aggiornati. DSP 1.1.1.
+v1.1.1
+- Nelle viste FULL e MINI la lista parametri di REAPER resta nascosta (tutta la finestra alla grafica).
+- Il MONITOR si allunga e usa tutto lo spazio verticale libero.
+- Riduzioni a zero mostrate come 0.0 dB (non piu' -0.0).
+- Etichette del monitor DRC/Dyn EQ non piu' sovrapposte alla nota.
+v1.1.0
+- Interfaccia scalabile: si adatta alla finestra FX (piu' grande e leggibile di default, @gfx 1240x900).
+- Spiegazioni solo nella barra in basso (nessuna sovrapposizione nei pannelli).
+- Pulsante SUGGERIMENTI in basso a destra: seconda barra con i suggerimenti dell'analisi in tempo reale.
+- Frequenze in formato k (1.6k, 18.6k).
+- Bande DRC generiche 20 Hz - 20 kHz (nome automatico LOW/BOX/HARSH/PRES/SIB/AIR secondo la frequenza).
+- Nuovo preset MAGIC 1 (da Magic1.mfp di Paolo).
+- MONITOR: clic su un modulo (titolo, knob, pulsante o scheda) per vederne l'azione reale:
+  curva dei filtri, riduzione Opto/RComp, bande DRC sullo spettro, Dynamic EQ, curva Tone EQ,
+  distribuzione spettrale del Dynamic Balance contro il target, livelli di uscita.
+- Corretto l'arco dei knob (ora coincide con l'indicatore).
+- Maschere slider oltre il 32 calcolate con 2^(n-1).
+v1.0.0 Prima release.]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Voce/ZP%20Magic%20Voice%20LAB.jsfx</source>
+      </version>
     </reapack>
     <reapack name="ZP Spoken Finish Pro.jsfx" type="effect" desc="ZP Spoken Finish Pro - Voice Harmonic Exciter / MAGIC · latocardioide.it · dubbertools.com">
       <metadata>
@@ -7506,6 +8391,13 @@ v1.0.0 Prima release.]]></changelog>
   - Generatore armonico Chebyshev normalizzato sull'inviluppo in banda (H2+H4 pari / H3+H5 dispari) con oversampling 2x sul solo residuo (0.00 dB perdita lineare fino a Nyquist) e architettura a 3 zone coerenti di fase.
   - Voice of God con rinforzo toracico 2a armonica, Cinema Air reale > 6.2 kHz, Gain Match (-6..+3 dB), DELTA puro con auto-off 30s, tema Chiaro/Scuro persistente, limiter True Peak 4x cubico e telemetria ZP Shared Bus v3.]]></changelog>
         <source>https://github.com/capitanpaolone/zp-suite/raw/ba9ce21ba36ea923f117aab39cbf6bce70570d17/ZP%20Voce/ZP%20Spoken%20Finish%20Pro.jsfx</source>
+      </version>
+      <version name="1.0.2" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[1.0.0: prima versione autonoma di ZP Spoken Finish Pro (evoluzione 3.11.0 affiancata al classico ZP Spoken Finish 3.10.2 per retrocompatibilita' totale delle sessioni):
+  - Modulo firma sonora MAGIC (OFF di default, attivo con un clic in Simple e Advanced) a 3 caratteri con morphing senza click: VELVET (calore H2 125-260 Hz + tasca anti-cartone 380 Hz + seta morbida), AIR SILK (aria armonica > 7 kHz stile Dolby-361 con S-Guard automatica anti-sibilanti) e 3D FOCUS (all-pass analogico 2 stadi + fuoco formantico 1.6-4.5 kHz).
+  - Generatore armonico Chebyshev normalizzato sull'inviluppo in banda (H2+H4 pari / H3+H5 dispari) con oversampling 2x sul solo residuo (0.00 dB perdita lineare fino a Nyquist) e architettura a 3 zone coerenti di fase.
+  - Voice of God con rinforzo toracico 2a armonica, Cinema Air reale > 6.2 kHz, Gain Match (-6..+3 dB), DELTA puro con auto-off 30s, tema Chiaro/Scuro persistente, limiter True Peak 4x cubico e telemetria ZP Shared Bus v3.]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Voce/ZP%20Spoken%20Finish%20Pro.jsfx</source>
       </version>
     </reapack>
     <reapack name="ZP Spoken Finish.jsfx" type="effect" desc="ZP Spoken Finish - Voice Harmonic Exciter / De-Exciter · latocardioide.it · dubbertools.com">
@@ -7550,6 +8442,15 @@ Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suit
   altrimenti dice dove trovarla). Testi di aiuto in italiano o inglese secondo la lingua della Suite.
 Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]></changelog>
         <source>https://github.com/capitanpaolone/zp-suite/raw/96a9c030c60f427cd0dfd32055855698df364af6/ZP%20Voce/ZP%20Spoken%20Finish.jsfx</source>
+      </version>
+      <version name="3.10.2.1" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[3.10.2.1: Sviluppatore dichiarato: ZP Suite by Paolo Balestri (riga author: letta da REAPER). DSP e grafica invariati.
+3.10.2: telemetria ZP Shared Bus v3 multi-istanza verso Master Pro (armoniche, VOG/body, aria, dynamic drive e livelli).
+Grafica zoomabile: allargando la finestra del plugin tutta l'interfaccia scala in proporzione (ZP Proportional Zoom Engine). Solo grafica: audio, parametri e preset invariati.
+Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suite (con il Cue Navigator acceso;
+  altrimenti dice dove trovarla). Testi di aiuto in italiano o inglese secondo la lingua della Suite.
+Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Voce/ZP%20Spoken%20Finish.jsfx</source>
       </version>
     </reapack>
     <reapack name="ZP Stagekeeper Dialogue Director.jsfx" type="effect" desc="ZP Stagekeeper Dialogue Director AutoMixer · latocardioide.it · dubbertools.com">
@@ -7614,6 +8515,17 @@ Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suit
 Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]></changelog>
         <source>https://github.com/capitanpaolone/zp-suite/raw/ba9ce21ba36ea923f117aab39cbf6bce70570d17/ZP%20Voce/ZP%20Stagekeeper%20Dialogue%20Director.jsfx</source>
       </version>
+      <version name="2.5.5" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[2.5.5: Sviluppatore dichiarato: ZP Suite by Paolo Balestri (riga author: letta da REAPER). DSP e grafica invariati.
+2.5.4: Lookahead Gate e Limiter con buffer ring a capacita' fissa (G_BUF_CAP / LIM_BUF_CAP disgiunti con memset su @init)
+  e dichiarazione PDC onesta in refresh_runtime() senza aliasing L/R.
+2.5.3: telemetria ZP Shared Bus v3 in sola lettura verso Master Pro (stato L/R/Neutral, riduzione, limiter, alert CHECK L/R); DSP e preset invariati.
+Grafica zoomabile: allargando la finestra del plugin tutta l'interfaccia scala in proporzione (ZP Proportional Zoom Engine). Solo grafica: audio, parametri e preset invariati.
+Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suite (con il Cue Navigator acceso;
+  altrimenti dice dove trovarla). Testi di aiuto in italiano o inglese secondo la lingua della Suite.
+Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Voce/ZP%20Stagekeeper%20Dialogue%20Director.jsfx</source>
+      </version>
     </reapack>
     <reapack name="ZP Subliminal Presence Layer White.jsfx" type="effect" desc="ZP Subliminal Presence Layer White · latocardioide.it · dubbertools.com">
       <metadata>
@@ -7656,6 +8568,14 @@ Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suit
   altrimenti dice dove trovarla). Testi di aiuto in italiano o inglese secondo la lingua della Suite.
 Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]></changelog>
         <source>https://github.com/capitanpaolone/zp-suite/raw/ba9ce21ba36ea923f117aab39cbf6bce70570d17/ZP%20Voce/ZP%20Subliminal%20Presence%20Layer%20White.jsfx</source>
+      </version>
+      <version name="3.2.5" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[3.2.5: Sviluppatore dichiarato: ZP Suite by Paolo Balestri (riga author: letta da REAPER). DSP e grafica invariati.
+Grafica zoomabile: allargando la finestra del plugin tutta l'interfaccia scala in proporzione (ZP Proportional Zoom Engine). Solo grafica: audio, parametri e preset invariati.
+Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suite (con il Cue Navigator acceso;
+  altrimenti dice dove trovarla). Testi di aiuto in italiano o inglese secondo la lingua della Suite.
+Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Voce/ZP%20Subliminal%20Presence%20Layer%20White.jsfx</source>
       </version>
     </reapack>
     <reapack name="ZP Voiceover Unified Chain.jsfx" type="effect" desc="ZP Voiceover Unified Chain - Voice Leveler · latocardioide.it · dubbertools.com">
@@ -7714,6 +8634,18 @@ Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suit
 Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]></changelog>
         <source>https://github.com/capitanpaolone/zp-suite/raw/ba9ce21ba36ea923f117aab39cbf6bce70570d17/ZP%20Voce/ZP%20Voiceover%20Unified%20Chain.jsfx</source>
       </version>
+      <version name="4.2.0" author="ZP Suite by Paolo Balestri" time="2026-12-24T08:36:40Z">
+        <changelog><![CDATA[4.2.0: Testata riordinata in stile ZP BUS Chain (rimossa la fila ridondante View, aggiunti SOLO ATTIVI / MOSTRA TUTTI, TUTTI OFF, tasto destro = SOLO modulo, ordine blocchi ORD: CLS/SMTH/TONE/DNS/BRN, mandata parallela » LIM su 1175/LA2/MT/BRN con PAR RT nel Limiter e selettore ATT SYNC OFF/FAST/SOFT in testata). Output: stato visivo congelato tra MAN e AUTO, fix sovrapposizione dBFS/MODE, avviso CHAIN CHANGE al cambio catena dopo LOCK e pulsante DEL accanto a NEW. Retrocompatibilita' totale su slider 1..67 e telemetria Shared Bus.
+4.1.12: Aggiunto selettore in testata ATT SYNC (OFF / FAST / SOFT, slider67) attivo con >= 2 compressori accesi (1175 / LA2 / MT), indipendente dal Limiter, per allineare gli attacchi ed eliminare gli scalini sulle consonanti.
+4.1.11: Sviluppatore dichiarato: ZP Suite by Paolo Balestri (riga author: letta da REAPER). DSP e grafica invariati.
+4.1.10: Rilevamento cambio samplerate in @block (ext_noinit=1) con aggiornamento finestre meter e compute_dsp_params().
+4.1.9: telemetria ZP Shared Bus v3 multi-istanza verso Master Pro e commit atomico del frame legacy.
+Grafica zoomabile: allargando la finestra del plugin tutta l'interfaccia scala in proporzione (ZP Proportional Zoom Engine). Solo grafica: audio, parametri e preset invariati.
+Pulsante ? che apre la sezione di questo plugin nella guida della ZP Studio Suite (con il Cue Navigator acceso;
+  altrimenti dice dove trovarla). Testi di aiuto in italiano o inglese secondo la lingua della Suite.
+Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]></changelog>
+        <source>https://github.com/capitanpaolone/zp-suite/raw/ab662350e0fc59701f0e676b6c16db341fef2bd3/ZP%20Voce/ZP%20Voiceover%20Unified%20Chain.jsfx</source>
+      </version>
     </reapack>
   </category>
   <metadata>
@@ -7727,6 +8659,28 @@ Descrizione (? di REAPER) in italiano e inglese, con i crediti Lato Cardioide.]]
 README in Italian
 }}}
 . The Suite itself is available in Italian and English.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel1 \b \fs32 2.7.0 \u183 ? changes since 2.6.9\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab Open {\b {\field{\*\fldinst{HYPERLINK "ZP%20Studio%20Suite/help/en/index.html#tool-46"}}{\fldrslt{\ul
+46 ZP Glue Across Lanes
+}}}
+} from {\b ZP Tools} on toolbar 32. Select items and an optional time range. The mix stays on the same track. With multiple tracks, confirm the destination first.\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab {\b {\field{\*\fldinst{HYPERLINK "ZP%20Studio%20Suite/help/en/index.html#tool-45"}}{\fldrslt{\ul
+45 XML Sidecar
+}}}
+} in {\b ZP Tools} exports one XML delivery file per project or region. Reusable profiles stay on your computer.\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab {\b {\field{\*\fldinst{HYPERLINK "ZP%20Studio%20Suite/help/en/index.html#tool-47"}}{\fldrslt{\ul
+47 ZP Space Items
+}}}
+} in {\b ZP Tools} inserts a uniform gap in seconds between selected items (default 10 s), keeping full groups together across tracks.\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab The {\field{\*\fldinst{HYPERLINK "ZP%20Studio%20Suite/help/en/toolbar.html"}}{\fldrslt{\ul
+toolbar
+}}}
+ starts with project tools and teleprompters. Its 18 buttons include {\b 41 De-Breath}; {\b Actor / Notes}, {\b Video Window}, {\b Background Tab Video}, and {\b 42 Monitor Tally} open from {\b 43 ZP Tools}. De-Breath and Tally are separate packages.\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab Teleprompters support manual scrolling and editable search fields. {\b 20 Import Folders} remembers multiple folders per project. {\b 30 SRT} asks for confirmation. {\b 37 Consolidate} locates other files moved under the same folder.\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab {\b 44 Load Reference} analyzes a file for BrownSlope Prism. New effects include De-Breath Live, M-S Phase Matrix, Phase & Time Align and Reverb TSAR. Voice chains, the VoiceOver and Mix-Spot templates and monitoring options have also changed. {\field{\*\fldinst{HYPERLINK "CHANGELOG.md"}}{\fldrslt{\ul
+Full changes and component versions
+}}}
+.\sa180\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel1 \b \fs32 Choose your language\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 After installing or updating, open {\b 33 Welcome} from REAPER's Action List. Under {\b Suite language}, choose {\b English} or {\b Italiano}. This preference is saved and is independent of REAPER's own language. The {\f1 ?} help buttons open the guide in the selected Suite language.\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel1 \b \fs32 Install with ReaPack\par}
@@ -7735,12 +8689,14 @@ README in Italian
 {\pard \ql \f0 \sa180 \li360 \fi0 {\f1 https://github.com/capitanpaolone/zp-suite/raw/master/index.xml}\par}
 {\pard \ql \f0 \sa180 \li360 \fi-360 3.\tx360\tab Choose {\b Extensions \u8594 ? ReaPack \u8594 ? Browse packages}, search for {\b ZP}, and install {\b ZP Studio Suite} and any ZP effects you need.\par}
 {\pard \ql \f0 \sa180 \li360 \fi-360 4.\tx360\tab Synchronize packages to receive updates.\sa180\par}
+{\pard \ql \f0 \sa180 \li720 \fi0 {\b Upgrading from 2.6.9:} 2.7.0 adds {\b 10 new separate packages} (including {\f1 41 ZP De-Breath}, {\f1 42 ZP Monitor Tally}, {\f1 ZP De-Breath Live}, {\f1 ZP M-S Phase Matrix}, {\f1 ZP Phase & Time Align}, and the new {\f1 ZP Reverb} category with {\f1 ZP Reverb TSAR}). ReaPack's {\f1 Synchronize packages} does not install newly added packages automatically: enable {\b Install new packages when synchronizing} in repository settings (or select them in {\b Browse packages} searching {\f1 ZP}), then re-run {\b {\f1 32 Installa Toolbar ZP}} (18 buttons, automatic menu backup; custom FX chains and presets are preserved) and update {\b ZP Speech} from {\b {\f1 33 Welcome}}.\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 The Suite works in a clean REAPER install. SWS, js_ReaScriptAPI and OSARA are optional; they add features where available.\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel1 \b \fs32 What is included\par}
 {\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab {\b ZP Studio Suite} \u8212- teleprompters, SRT import/export and references, project tools, mixdown preparation, voice-minute reports, Voice Cleaner and accessible workflows.\par}
 {\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab {\b ZP Voce} \u8212- voice chains, dialogue tools and voice/music processing.\par}
 {\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab {\b ZP Master} \u8212- mastering and reference-tone tools.\par}
-{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab {\b ZP Misura} \u8212- loudness meters, oscilloscope, passive signal probes and ZP BrownSlope Prism, a passive brown-slope analyzer.\sa180\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab {\b ZP Misura} \u8212- loudness meters, oscilloscope, passive signal probes and ZP BrownSlope Prism, a passive brown-slope analyzer.\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab {\b ZP Reverb} \u8212- ZP Reverb TSAR, an algorithmic reverb inspired by the Softube TSAR-1R (not affiliated with Softube), and the action that replaces Softube TSAR-1R instances in a project (from 2.7.0).\sa180\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 Version 2.6.6 adds automatic copying and Sync now in Render & Copy on Windows (requires js_ReaScriptAPI) and Linux (requires find and stat). Version 2.6.5 updates the Solo Recorder guide to explain how ZP Remote packages relate to Dubbertools. Version 2.6.4 added Render & Copy, a Dubbertools link in SOLO Web, and the ZP Remote REAPER tool for creating packages and importing deliveries. ZP Remote export requires Python 3 and ffmpeg.\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 Version 2.6.9 introduces {\b ZP Shared Bus v3.1}, the new {\b {\f1 39 ZP Telemetry Engine}}, the new {\b {\f1 ZP Spoken Finish Pro 1.0.0}} (shipped alongside classic {\f1 ZP Spoken Finish 3.10.2} with the {\f1 MAGIC} {\f1 VELVET \u183 ? AIR SILK \u183 ? 3D FOCUS} signature module), {\b {\f1 30 ZP SRT 2.0}} (unified 4-tab subtitle workstation with {\f1 Coalesce short cues}), two calibrated {\b Project Templates} ({\f1 -18 LUFS} VoiceOver and {\f1 -8 LUFS} Mix-Spot), {\b {\f1 ZP Master Pro 2.52}} ({\f1 TRANSP} transparent profile + {\f1 ENHANCE} + {\f1 2\u215 ? PRECLIP} + {\f1 SPT -8 LUFS} preset and {\b CATENA} tab), {\b {\f1 ZP BUS Chain 1.3.7}} (Teletronix LA-2A Gray-calibrated {\f1 LA2 GRAY} + {\f1 PAD -6} + {\f1 2\u215 ?} oversampling), {\b {\f1 ZP Magic Voice LAB 1.2.7}} ({\f1 20 kHz} linear transparency via residual-only 2\u215 ? oversampling and 5 UAD-calibrated hardware cartridges), {\b {\f1 ZP Click & Attack Softener 1.4}} (STFT spectral {\f1 MICRO-CLICK} with {\f1 ~940 Hz} local pocket coherence, continuous {\f1 Freq Skew} {\f1 Low \u8596 ? Air}, and automatable {\f1 Micro %}), {\b {\f1 ZP Loudness Meter Multichannel 45.3}}, {\b {\f1 ZP BrownSlope Prism 1.2}} (cepstral comb-filter detection), {\b {\f1 ZP Audition Noise Monitor 1.1}} (Monitor FX), and unified product branding ({\f1 latocardioide.it \u183 ? dubbertools.com}) across all Lua windows, JSFX plugins, and IT/EN guides.\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 ZP Studio Suite 2.6.7 distributes {\b ZP Magic Voice LAB 1.2.0-lab3}, the correct version, as a separate {\b ZP Voce} effect. {\b ZP Magic Voice 1.2.0} without LAB is an archived prototype and is excluded from the package. Install ZP Magic Voice LAB alongside ZP Studio Suite in ReaPack. {\field{\*\fldinst{HYPERLINK "ZP%20Studio%20Suite/help/en/magic_voice_lab.html"}}{\fldrslt{\ul
